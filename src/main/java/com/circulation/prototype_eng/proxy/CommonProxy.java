@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.proxy;
 
 import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
+import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.HatchConfig;
@@ -78,6 +79,7 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
@@ -103,6 +105,7 @@ public class CommonProxy implements IGuiHandler {
     }
 
     public void preInit(FMLPreInitializationEvent event) {
+        if (Loader.isModLoaded("theoneprobe")) TopIntegration.preInit();
         configRoot = event.getModConfigurationDirectory().toPath();
         HatchConfig.load(event.getModConfigurationDirectory());
         ControllerConfig.load(event.getModConfigurationDirectory());
@@ -147,6 +150,7 @@ public class CommonProxy implements IGuiHandler {
         MachineTypeRegistry.INSTANCE.resolveRuntime(structures, machines.assemblies());
         MinecraftForge.EVENT_BUS.post(new StructureConstructionRegistrationEvent());
         StructureConstructionRegistry.INSTANCE.freeze(MachineTypeRegistry.INSTANCE.structureCatalog());
+        TopIntegration.registerExtensions();
     }
 
     public final void serverAboutToStart(FMLServerAboutToStartEvent event) {

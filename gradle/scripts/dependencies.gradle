@@ -12,6 +12,7 @@ dependencies {
         transitive = false
     }
     modImplementation 'mezz:jei:4.35.1'
+    modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     // Script adapters are optional; the public Java API never links CraftTweaker classes.
     modCompileOnly 'CraftTweaker2:CraftTweaker2-API:4.1.20.718'
     modCompileOnly 'CraftTweaker2:CraftTweaker2-MC1120-Main:1.12-4.1.20.718'

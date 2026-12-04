@@ -381,6 +381,10 @@ ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, 
 
 `StructurePreviewSettings` 借用 sliceCounts、displayOptions、cellOptions，改变选择时建立新配置；`explicitOption(cell)` 的 `-1` 表示没有显式选择。`StructureProjectionOptions.layer()` 的 null 表示三维模式，层号为相对 Y 坐标且允许负数。`StructurePreviewModel.Builder.freeze(bounds)` 直接交付完成列表，调用后必须停止使用 builder。
 
+### TOP 探测扩展
+
+TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeInfoRegistrationEvent` 注册，支持按机器类型或方块实体类追加和替换显示，采集和正文直接采用 AE 的 `ServerDataProvider`、`BodyProvider`。机器采集经过安全边界，以独立 NBT 传递给正文方法；注册和方法引用示例见 [TOP 兼容与扩展](docs/top-integration.md)。
+
 ### 运行中替换配方与保存版本
 
 `RecipeProcessNbt` 负责保存和恢复配方进程。配方时长、需求行为或组件保存格式改变后，必须更新配方 revision，并保留仍要恢复的旧版 codec。机器装配的 revision 则标识机器组件布局和保存方式。
