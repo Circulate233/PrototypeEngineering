@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
+import java.math.BigInteger;
+import com.circulation.prototype_eng.recipe.requirement.RecipeOutputs;
+import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 
 import ae2.api.stacks.AEKey;
@@ -47,6 +50,8 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
+
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -64,6 +69,18 @@ import java.util.function.Supplier;
  */
 public final class RecipeProcess {
     private final MachineInstance owner;
+    private final RecipeOutputs outputs =
+        new RecipeOutputs();
+
+    public RecipeOutputs outputs() {
+        return outputs;
+    }
+
+    public List<GenericStack> heldInputs() {
+        var stage = activeSession == null ? null : activeSession.current;
+        return stage == null || stage.inputReceipts == null ? List.of() : stage.inputReceipts.heldInputs();
+    }
+
     private final MachineRecipe recipe;
     private final List<RecipeRequirement<?>> orderedRequirements;
     private @Nullable RecipeDefinitionIndex definitionIndex;
@@ -82,6 +99,20 @@ public final class RecipeProcess {
     private @Nullable MachineHatches groupedHatches;
     private @Nullable ResourceInputGroups.Capture groupCapture;
     private State state = new State(Lifecycle.NEW, 0, 0, ProcessResult.SUCCESS);
+    private BigInteger lastEnergyInput = BigInteger.ZERO;
+    private BigInteger lastEnergyOutput = BigInteger.ZERO;
+
+    public BigInteger lastTickEnergy(boolean input) {
+        return input ? lastEnergyInput : lastEnergyOutput;
+    }
+
+    public void recordEnergyTransfer(long input, long output) {
+        var stage = activeSession == null ? null : activeSession.current;
+        if (stage == null || stage.phase != RecipeStage.TICK) return;
+        stage.energyInput = stage.energyInput.add(BigInteger.valueOf(input));
+        stage.energyOutput = stage.energyOutput.add(BigInteger.valueOf(output));
+    }
+
     private boolean ticking;
     private int acquiredTransactions;
     private boolean persistenceFailure;
@@ -501,6 +532,7 @@ public final class RecipeProcess {
      * structural child. This reads only immutable capability/shape metadata and invokes no stage.
      */
     public boolean requiresOwnerThread() {
+        if (!recipe.resultEvents().isEmpty()) return true;
         if (ownerThreadRequirement == 0) {
             var pending = new ObjectArrayList<>(orderedRequirements);
             var visited = new ReferenceOpenHashSet<RecipeRequirement<?>>();
@@ -728,6 +760,7 @@ public final class RecipeProcess {
             state = new State(Lifecycle.CANCELLED, state.progress(), state.successfulTicks(), reason, state.started());
             clearPureFacts();
             RecipeAbortCleanup.run(this);
+            publishExecution(RecipeExecutionEvent.Kind.CANCELLED, null, reason);
             return true;
         } catch (RuntimeException | Error failure) {
             persistenceFailure = true;
@@ -735,6 +768,11 @@ public final class RecipeProcess {
         } finally {
             ticking = false;
         }
+    }
+
+    private void publishExecution(RecipeExecutionEvent.Kind kind, @Nullable RecipeStage stage, ProcessResult result) {
+        var type = owner.type();
+        if (type != null && type.hasMachineEvents()) type.dispatchEvent(new RecipeExecutionEvent(this, kind, stage, result));
     }
 
     private boolean workComplete() {
@@ -1784,6 +1822,8 @@ public final class RecipeProcess {
         private final RecipeStage phase;
         private final long version;
         private final State before;
+        private BigInteger energyInput = BigInteger.ZERO;
+        private BigInteger energyOutput = BigInteger.ZERO;
         private final long nextSuccessfulTicks;
         private final RecipeStageExecutor.Acquisition acquisition;
         private @Nullable ResourceInputReceipts.Ledger inputReceipts;
@@ -1835,6 +1875,7 @@ public final class RecipeProcess {
                         || transition != Resolution.REVERSIBLE || process.state != before) {
                         throw new IllegalStateException("Cannot commit a rejected or stale recipe stage");
                     }
+                    if (phase == RecipeStage.START) process.outputs.prepareStart(process);
                     process.state = next;
                 }
 
@@ -1853,6 +1894,7 @@ public final class RecipeProcess {
                     if (transition != Resolution.REVERSIBLE) {
                         throw new IllegalStateException("Recipe transition is terminal");
                     }
+                    if (phase == RecipeStage.START) process.outputs.discard();
                     process.state = before;
                     transition = Resolution.ROLLED_BACK;
                 }
@@ -2472,6 +2514,10 @@ public final class RecipeProcess {
                 return;
             }
             ProcessResult result = acquisition.result();
+            if (phase == RecipeStage.TICK) {
+                process.lastEnergyInput = committed ? energyInput : BigInteger.ZERO;
+                process.lastEnergyOutput = committed ? energyOutput : BigInteger.ZERO;
+            }
             if (!committed && result == ProcessResult.SUCCESS) {
                 result = RecipeText.StorageChanged.blocked();
             }
@@ -2506,6 +2552,13 @@ public final class RecipeProcess {
                     RecipeAbortCleanup.run(process);
                 }
             }
+            var kind = result instanceof ProcessResult.Failure ? RecipeExecutionEvent.Kind.FAILED
+                : result instanceof ProcessResult.Blocked ? RecipeExecutionEvent.Kind.BLOCKED : switch (phase) {
+                    case START -> RecipeExecutionEvent.Kind.STARTED;
+                    case TICK -> RecipeExecutionEvent.Kind.TICKED;
+                    case END -> RecipeExecutionEvent.Kind.FINISHED;
+                };
+            process.publishExecution(kind, phase, result);
         }
 
         private void requireSynchronousStart() {

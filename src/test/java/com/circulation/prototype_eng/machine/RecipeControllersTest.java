@@ -45,6 +45,7 @@ import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
@@ -199,7 +200,9 @@ class RecipeControllersTest {
         assertTrue(host.activeProcesses().stream().allMatch(process -> process.durationTicks() == 4));
         assertEquals(RecipeScanner.Status.PAUSED, scanner.scan(LIMITS).status());
         host.tickProcesses();
-        var codec = new MachineWorkSlotsNbt("cross-batch", List.of(RecipeProcessNbt.builder(first, "v1").build(), RecipeProcessNbt.builder(second, "v1").build()));
+        var keys = new ResourceKeyNbt(_ -> type);
+        var codec = new MachineWorkSlotsNbt("cross-batch", List.of(RecipeProcessNbt.builder(first, "v1").resources(keys).build(),
+            RecipeProcessNbt.builder(second, "v1").resources(keys).build()));
         var saved = codec.encode(host);
         var restoredOwner = new CrossRecipeController();
         allowance(restoredOwner, 6, 1);

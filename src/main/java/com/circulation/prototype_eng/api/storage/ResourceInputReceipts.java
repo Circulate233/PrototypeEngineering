@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey;
+import ae2.api.stacks.GenericStack;
 import ae2.api.stacks.AEKey2LongMap;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
@@ -45,6 +46,15 @@ public final class ResourceInputReceipts {
             var receipt = new Receipt(observer, identity, key, amount);
             receipts.add(receipt);
             return receipt;
+        }
+
+        public List<GenericStack> heldInputs() {
+            var held = new ObjectArrayList<GenericStack>();
+            for (var receipt : receipts) {
+                if (receipt.delegate != null && !receipt.rolledBack)
+                    held.add(new GenericStack(receipt.key, receipt.amount));
+            }
+            return List.copyOf(held);
         }
 
         public Publication complete() {
@@ -143,6 +153,7 @@ public final class ResourceInputReceipts {
         private final ReservationResult accepted = new ReservationResult(ReservationResult.Status.ACCEPTED, this);
         private ResourceReservation delegate;
         private volatile boolean completed;
+        private volatile boolean rolledBack;
 
         private Receipt(@Nullable ResourceRecipeObserver observer, @Nullable Object identity, AEKey key, long amount) {
             this.observer = observer;
@@ -215,15 +226,19 @@ public final class ResourceInputReceipts {
         @Override
         public void rollback() {
             delegate.rollback();
+            rolledBack = true;
         }
 
         @Override
         public boolean rollbackWithinBudget(RecipeWorkBudget budget) {
-            return delegate.rollbackWithinBudget(budget);
+            if (!delegate.rollbackWithinBudget(budget)) return false;
+            rolledBack = true;
+            return true;
         }
 
         private Resolution observe(Resolution resolution) {
             if (resolution == Resolution.COMPLETED) completed = true;
+            if (resolution == Resolution.ROLLED_BACK) rolledBack = true;
             return resolution;
         }
 

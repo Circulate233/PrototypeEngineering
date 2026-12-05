@@ -407,3 +407,34 @@ Default/Simple两种池缓存同一固定输入索引供公开库存API复用；
 本阶段最终行为与验证：两controller的真实worker并发及final over-cap资源/FE/PN、纯计算跨tick续办/公平轮换/live变更/空dynamic restore均已覆盖。focused70 tests/9 suites、实际完整build重跑1620 tests/206 suites全零；本机IDEA逐文件全级零和完整读回一致，最终MCP build成功。真实失败与最终日志/XML/最早before/精确提交见 `build/staging/controller-shared-parallel/` 与 `build/staging/recipe-pool-strategies/`。结构、JEI及RESCAN/isCore未据此验收；显式旧ResourceRecipeIndex同context临时adapter freshness另有待修P2，当前两默认scanner未配置该index。
 
 2026-11-14 本轮保存清理：RecipeOverlayNbt 使用静态编解码，绑定表在构建时建立一次；默认资源和属性 codec 复用单例。ResourceInputLocks 的保存读取直接借用当前 Map，恢复接收解码完成的可修改 Map。ResourceTransferRun.Snapshot 的数组只读借用；恢复交接后原运行实例必须停止执行。代码不在 DTO 构造器或 getter 中复制数组。
+
+## 运行事件、实际产物与库存输入
+
+`RecipeBuilder.onResults((process, inputs, outputs) -> ...)` 在真实 START 的输入与修饰器事务已提交、进程状态切换为运行之前调用。处理器按注册顺序共享此次执行的输出列表。Java 的 `inputs` 是不可变的 `List<GenericStack>`，每条对应实际预留的资源及数量，包含已选并行和概率结果。同一种资源来自多个仓时可以有多条记录。此列表只包含 START 已发生的 AE 资源消耗。后续工作刻及检查点各自在到达时结算。扫描可用性时不调用结果事件。
+
+`outputs` 初始包含普通结束产物、选中分支的结束产物、加权抽取结果及原生随机数量产物。处理器可以删除、替换、插入、重排或清空整个列表。每条数量必须为正。保留下来的原始条目继续使用其溢出作废设置，新增条目默认要求完整交付。提交后复制结果，输出不足时整阶段回滚并重试。存档写入资源键、long 数量、顺序和溢出策略。旧版本已经开始且没有结果快照的进程按原有 END 规则完成。回调应只编辑这份输出列表，将外部副作用放入可回滚的阶段事务；整批 START 仍可能被其他参与者撤销。
+
+```java
+final class OreRecipe {
+    static void configure(RecipeBuilder builder, ResourceLocation inputId, ResourceLocation outputId,
+                          AEKey oreKey, AEKey dustKey, AEKey bonusKey) {
+        builder.randomInput(inputId, oreKey, 2, 5)
+               .randomOutput(outputId, dustKey, 1, 3)
+               .onResults((process, inputs, outputs) -> {
+                   long ore = inputs.stream().filter(stack -> stack.what().equals(oreKey))
+                       .mapToLong(GenericStack::amount).reduce(0L, Math::addExact);
+                   if (ore >= 8) outputs.add(new GenericStack(bonusKey, 1));
+               });
+    }
+}
+```
+
+随机数量区间含两个端点。每个并行独立抽样，数量为零时跳过转移。准入和执行使用相同进程种子与需求路径。Java 与 ZS 的配方构建器均提供 `randomInput`、`randomOutput`。ZS 的 `onResults(context, inputs, outputs)` 中，输入支持 `size/get`，输出支持 `size/get/set/insert/add/remove/clear`。同一进程收到的 ZS 输入视图不能被修改。
+
+`RecipeRequirements.INVENTORY_INPUT` 接受 `InventoryInputRequirement(check, consumption)`。两个回调依次收到同一份可用库存快照和当前候选并行数。库存只包含该进程可访问的输入，已预留的数量已扣除。第一个回调返回 `ProcessResult`，成功时第二个回调向列表追加本次应消耗的总量。框架按资源键累加并实际预留，库存不足时回滚，禁止回调自行扣料。扫描、并行选择和真正开工均可重查，因此两个回调必须无副作用。ZS 使用 `Requirement.inventoryInput(id, unavailableReason, check, consumption)`，判定返回布尔值，消耗回调返回资源数组。只检查条件可使用 `RecipeRequirements.CONDITION` 或 `Requirement.condition`，无需读取库存。
+
+燃料和工具预设分别为 Java 的 `ItemProcessingRequirement.fuel/tool` 和 ZS 的 `Requirement.fuel/toolDurability`。燃料使用 Forge 熔炉燃烧时间补足并行所需的总 tick 数，最后一件燃料按整件消耗。工具按每并行一件扣耐久，保留物品身份及 NBT，达到原版损坏条件时销毁。燃料容器、尚可使用的受损工具与输入占用在同一 START 事务内交付至输出仓。
+
+按机器声明注册 `MachineType.Builder.onEvent(EventClass.class, handler)`。成型变化通过 `MachineLifecycleEvent.FormedChanged` 获取前后状态，每次已接受的结构更新可监听 `MachineStructureUpdateEvent`。加载、卸载、破坏及 pre/normal/post tick 分别使用现有类型。配方结算后发布 `RecipeExecutionEvent`，包含进程、阶段、结果及 `STARTED/TICKED/FINISHED/BLOCKED/FAILED/CANCELLED`。显式取消没有阶段。需要事务控制时继续使用 `RecipeBuilder.event(id, stage, handler)`。
+
+ZS 机器声明的 `onEvent` 接受 `loaded/unloaded/formed/unformed/structureUpdate/broken/preTick/tick/postTick`。回调取得控制器和细节值，如加载边界、卸载原因或结构更新后的成型状态。机器声明的 `onRecipeEvent(kind, callback)` 接受上述六种配方通知，回调取得配方上下文、原因和参数；显式取消时 `context.stage` 为空字符串。

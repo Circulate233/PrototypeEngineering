@@ -1,12 +1,19 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 
 
 /**
  * PM's four public boundaries, with one shared context and no duplicate marker-component API.
  */
-public sealed interface MachineLifecycleEvent {
+public sealed interface MachineLifecycleEvent extends MachineEvent {
+    @Override
+    default MachineInstance machine() {
+        return context().machine();
+    }
+
     MachineLifecycleContext context();
 
     enum LoadBoundary {FRESH, RESTORED}

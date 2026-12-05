@@ -1,6 +1,9 @@
 package com.circulation.prototype_eng.api.recipe.requirement;
 
+import com.circulation.prototype_eng.recipe.requirement.RandomAmountSystem;
 import com.circulation.prototype_eng.Tags;
+import com.circulation.prototype_eng.recipe.requirement.RecipeConditionSystem;
+import com.circulation.prototype_eng.recipe.requirement.InventoryInputSystem;
 import com.circulation.prototype_eng.recipe.requirement.AttributeRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CheckpointRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.EnergyRequirementSystem;
@@ -14,6 +17,12 @@ import net.minecraft.util.ResourceLocation;
  * Built-in execution responsibilities; downstream types use the same public registration path.
  */
 public final class RecipeRequirements {
+    public static final RecipeRequirementType<RecipeCondition> CONDITION =
+        new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "condition"), new RecipeConditionSystem());
+    public static final RecipeRequirementType<RandomResourceAmount> RANDOM_AMOUNT = new RecipeRequirementType<>(
+        new ResourceLocation(Tags.MOD_ID, "random_amount"), new RandomAmountSystem());
+    public static final RecipeRequirementType<InventoryInputRequirement> INVENTORY_INPUT =
+        new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "inventory_input"), new InventoryInputSystem());
     public static final RecipeRequirementType<RecipeEventRequirement> EVENTS =
         new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "event"), new RecipeEventRequirementSystem());
     public static final RecipeRequirementType<AttributeRequirement> ATTRIBUTES =

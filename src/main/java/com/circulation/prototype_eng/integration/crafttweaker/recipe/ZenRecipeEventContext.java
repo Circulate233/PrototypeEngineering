@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
@@ -14,9 +15,9 @@ import stanhebben.zenscript.annotations.ZenGetter;
 @ZenClass("mods.prototype_eng.recipe.EventContext")
 public final class ZenRecipeEventContext {
     private final RecipeProcess process;
-    private final RecipeStage stage;
+    private final @Nullable RecipeStage stage;
 
-    public ZenRecipeEventContext(RecipeProcess process, RecipeStage stage) {
+    public ZenRecipeEventContext(RecipeProcess process, @Nullable RecipeStage stage) {
         this.process = process;
         this.stage = stage;
     }
@@ -28,7 +29,7 @@ public final class ZenRecipeEventContext {
 
     @ZenGetter("stage")
     public String stage() {
-        return stage.name();
+        return stage == null ? "" : stage.name();
     }
 
     @ZenGetter("parallelism")

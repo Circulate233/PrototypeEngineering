@@ -14,6 +14,9 @@ import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
+
 import java.util.List;
 import java.util.Set;
 import java.util.function.ToIntFunction;
@@ -31,6 +34,7 @@ import com.circulation.prototype_eng.api.network.ComputerInputWork;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class MachineType {
+    private final List<Consumer<MachineEvent>> machineEvents;
     private final List<Consumer<NetworkDeviceEvent>> networkEvents;
     private final List<ComputerInputRecipe> computerInputRecipes;
     private final ResourceLocation id;
@@ -53,6 +57,7 @@ public final class MachineType {
     private final ToIntFunction<MachineInstance> controllerInventorySize;
 
     private MachineType(Builder builder) {
+        machineEvents = List.copyOf(builder.machineEvents);
         networkEvents = builder.networkEvents;
         computerInputRecipes = builder.computerInputRecipes;
         id = builder.id;
@@ -75,6 +80,14 @@ public final class MachineType {
 
     public static Builder builder(ResourceLocation id, LocalizationEnum displayName, ResourceLocation structureId) {
         return new Builder(id, displayName, structureId);
+    }
+
+    public boolean hasMachineEvents() {
+        return !machineEvents.isEmpty();
+    }
+
+    public void dispatchEvent(MachineEvent event) {
+        for (var handler : machineEvents) handler.accept(event);
     }
 
     public List<Consumer<NetworkDeviceEvent>> networkEvents() {
@@ -174,6 +187,17 @@ public final class MachineType {
     public static final class Builder {
         private final List<Consumer<NetworkDeviceEvent>> networkEvents = new ObjectArrayList<>();
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
+
+        private final List<Consumer<MachineEvent>> machineEvents = new ObjectArrayList<>();
+
+        @SuppressWarnings("UnusedReturnValue")
+        public <E extends MachineEvent> Builder onEvent(Class<E> eventType, Consumer<E> handler) {
+            if (machineEvents.isEmpty()) component(MachineEventHandlers.TYPE);
+            machineEvents.add(event -> {
+                if (eventType.isInstance(event)) handler.accept(eventType.cast(event));
+            });
+            return this;
+        }
 
         public Builder networkEvent(Consumer<NetworkDeviceEvent> listener) {
             networkEvents.add(listener);

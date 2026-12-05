@@ -348,6 +348,7 @@ public final class RecipeScanner {
         if (workPaused()) {
             return result(Status.PAUSED, 0, 0);
         }
+        long started = System.nanoTime();
         scanning = true;
         try {
             return mode == ControllerMode.LEGACY ? advance(limits) : advanceController(limits);
@@ -355,6 +356,7 @@ public final class RecipeScanner {
             faulted = true;
             throw failure;
         } finally {
+            host.owner().timing().searches.recordSince(started);
             scanning = false;
         }
     }
@@ -1005,6 +1007,7 @@ public final class RecipeScanner {
         public Result advance(RecipeWorkBudget budget, BooleanSupplier forwardAllowed) {
             requireOwner();
             if (finished) return terminal;
+            long started = System.nanoTime();
             executing = true;
             try {
                 return advanceBody(budget, () -> !stopping && !faulted && forwardAllowed.getAsBoolean() && !workPaused());
@@ -1015,6 +1018,7 @@ public final class RecipeScanner {
                 if (probe != null) probe.cancel();
                 throw observed;
             } finally {
+                host.owner().timing().searches.recordSince(started);
                 executing = false;
             }
         }

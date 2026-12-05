@@ -185,6 +185,25 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
     }
 
     @ZenMethod
+    public ZenRecipeBuilder randomInput(String id, ZenResource resource, long minimum, long maximum) {
+        value.randomInput(ZenRecipeSupport.id(id), resource.key(), minimum, maximum);
+        return this;
+    }
+
+    @ZenMethod
+    public ZenRecipeBuilder randomOutput(String id, ZenResource resource, long minimum, long maximum) {
+        value.randomOutput(ZenRecipeSupport.id(id), resource.key(), minimum, maximum);
+        return this;
+    }
+
+    @ZenMethod
+    public ZenRecipeBuilder onResults(ZenResultCallback callback) {
+        value.onResults((process, inputs, outputs) -> callback.prepare(new ZenRecipeEventContext(process, RecipeStage.START),
+            new ZenInputList(inputs), new ZenOutputList(outputs)));
+        return this;
+    }
+
+    @ZenMethod
     public ZenRecipeBuilder event(String id, String stage, ZenRecipeEventCallback callback) {
         value.event(ZenRecipeSupport.id(id), RecipeStage.valueOf(stage),
             (process, currentStage) -> callback.acquire(new ZenRecipeEventContext(process, currentStage)).value());

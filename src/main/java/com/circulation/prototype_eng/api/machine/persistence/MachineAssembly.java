@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.machine.persistence;
 
+import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.component.TopologicalComponentMap;
@@ -463,6 +464,8 @@ public final class MachineAssembly {
         private Builder(MachineType type, String revision) {
             this.type = type;
             this.revision = revision;
+            if (type.componentTypes().contains(MachineEventHandlers.TYPE))
+                recreated(MachineEventHandlers.TYPE);
             if (revision.isBlank()) {
                 throw new IllegalArgumentException("Machine declaration revision must not be blank");
             }

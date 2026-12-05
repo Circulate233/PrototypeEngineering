@@ -44,6 +44,14 @@ import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetwork
 import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkDeviceEvent;
 import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputerInputRecipe;
 
+import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeEventContext;
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
+
 import java.util.Locale;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -286,6 +294,53 @@ public final class ZenMachineType {
         DefinitionRegistrations.machines(event -> event.registry().register(definition.type()));
         DefinitionRegistrations.runtime(event -> event.assembly(definition));
         registered = true;
+    }
+
+    @ZenMethod
+    public ZenMachineType onEvent(String name, ZenMachineEventCallback callback) {
+        open();
+        if (!controllerContext) {
+            builder.component(ZenControllerContext.TYPE);
+            controllerContext = true;
+        }
+        switch (name) {
+            case "loaded" -> builder.onEvent(MachineLifecycleEvent.Loaded.class, event ->
+                callback.accept(event.machine().components().get(ZenControllerContext.TYPE), event.boundary().name()));
+            case "unloaded" -> builder.onEvent(MachineLifecycleEvent.Unloaded.class, event ->
+                callback.accept(event.machine().components().get(ZenControllerContext.TYPE), event.reason().name()));
+            case "formed", "unformed" -> builder.onEvent(MachineLifecycleEvent.FormedChanged.class, event -> {
+                if (event.context().formed() == name.equals("formed"))
+                    callback.accept(event.machine().components().get(ZenControllerContext.TYPE), name);
+            });
+            case "structureUpdate" -> builder.onEvent(MachineStructureUpdateEvent.class, event ->
+                callback.accept(event.machine().components().get(ZenControllerContext.TYPE), Boolean.toString(event.formed())));
+            case "broken" -> simpleEvent(MachineLifecycleEvent.ControllerBroken.class, name, callback);
+            case "preTick" -> simpleEvent(MachineTickEvent.Pre.class, name, callback);
+            case "tick" -> simpleEvent(MachineTickEvent.Normal.class, name, callback);
+            case "postTick" -> simpleEvent(MachineTickEvent.Post.class, name, callback);
+            default -> throw new IllegalArgumentException("Unknown machine event: " + name);
+        }
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeEvent(String name, ZenExecutionCallback callback) {
+        open();
+        var kind = RecipeExecutionEvent.Kind.valueOf(name.toUpperCase(Locale.ROOT));
+        builder.onEvent(RecipeExecutionEvent.class, event -> {
+            if (event.kind() != kind) return;
+            var context = new ZenRecipeEventContext(event.process(), event.stage());
+            switch (event.result()) {
+                case ProcessResult.Blocked blocked -> callback.accept(context, blocked.reason(), blocked.arguments().toArray(String[]::new));
+                case ProcessResult.Failure failed -> callback.accept(context, failed.reason(), failed.arguments().toArray(String[]::new));
+                case ProcessResult.Success ignored -> callback.accept(context, "", new String[0]);
+            }
+        });
+        return this;
+    }
+
+    private <E extends MachineEvent> void simpleEvent(Class<E> type, String name, ZenMachineEventCallback callback) {
+        builder.onEvent(type, event -> callback.accept(event.machine().components().get(ZenControllerContext.TYPE), name));
     }
 
     @ZenMethod

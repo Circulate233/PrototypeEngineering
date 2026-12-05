@@ -10,6 +10,9 @@ import java.io.File;
 public final class ControllerConfig {
     private static boolean defaultRequiresNetwork;
 
+    private static boolean probeParallelController = true;
+    private static boolean probeDecimalProgress = true;
+
     private ControllerConfig() {
     }
 
@@ -18,7 +21,17 @@ public final class ControllerConfig {
         config.load();
         defaultRequiresNetwork = config.getBoolean("defaultRequiresNetwork", "network", false,
             "Require a logical team network for ordinary controllers unless their declaration overrides it.");
+        probeParallelController = config.getBoolean("showParallelController", "probe", true, "Display parallel controller settings.");
+        probeDecimalProgress = config.getBoolean("decimalProgress", "probe", true, "Show two decimal places for recipes lasting at least a minute.");
         if (config.hasChanged()) config.save();
+    }
+
+    public static boolean probeParallelController() {
+        return probeParallelController;
+    }
+
+    public static boolean probeDecimalProgress() {
+        return probeDecimalProgress;
     }
 
     public static boolean defaultRequiresNetwork() {

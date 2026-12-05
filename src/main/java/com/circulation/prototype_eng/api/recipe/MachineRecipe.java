@@ -24,6 +24,7 @@ import java.util.Set;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class MachineRecipe {
+    private final List<RecipeResultEvent> resultEvents;
     private final ResourceLocation id;
     private final int durationTicks;
     private final Set<ResourceLocation> recipeGroups;
@@ -51,6 +52,13 @@ public final class MachineRecipe {
 
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
                          Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection) {
+        this(id, durationTicks, requirements, recipeGroups, maxConcurrentThreads, parallelismSelection, List.of());
+    }
+
+    public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
+                         Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection,
+                         List<RecipeResultEvent> resultEvents) {
+        this.resultEvents = List.copyOf(resultEvents);
         this.id = id;
         if (durationTicks < 0) {
             throw new IllegalArgumentException("Negative recipe duration");
@@ -83,6 +91,10 @@ public final class MachineRecipe {
             grouped.computeIfAbsent(requirement.type(), ignored -> new ObjectArrayList<>(6)).add(requirement);
         }
         this.requirements = grouped;
+    }
+
+    public List<RecipeResultEvent> resultEvents() {
+        return resultEvents;
     }
 
     public ResourceLocation id() {

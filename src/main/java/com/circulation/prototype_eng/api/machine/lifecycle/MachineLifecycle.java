@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
+import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -430,8 +431,11 @@ public final class MachineLifecycle {
         structureMatch = match;
         formed = hatches != null;
         structureReady = true;
-        if (previous != formed) {
-            try {
+        try {
+            var type = machine.type();
+            if (type != null && type.hasMachineEvents())
+                type.dispatchEvent(new MachineStructureUpdateEvent(machine, formed, generation));
+            if (previous != formed) {
                 var event = new MachineLifecycleEvent.FormedChanged(context(), previous);
                 var elements9 = captured.listeners();
                 for (int index9 = 0; index9 < elements9.size(); index9++) {
@@ -439,10 +443,10 @@ public final class MachineLifecycle {
                     if (accounting != null) accounting.completeReserved();
                     invoke(event, listener);
                 }
-            } catch (RuntimeException | Error failure) {
-                faulted = true;
-                throw failure;
             }
+        } catch (RuntimeException | Error failure) {
+            faulted = true;
+            throw failure;
         }
         return true;
     }
@@ -519,11 +523,14 @@ public final class MachineLifecycle {
             if (state != State.LOADED || broken || retired) {
                 return;
             }
+            long started = System.nanoTime();
             try {
                 execution.run();
             } catch (RuntimeException | Error failure) {
                 faulted = true;
                 throw failure;
+            } finally {
+                machine.timing().callbacks.recordSince(started);
             }
         } finally {
             leave();
@@ -903,6 +910,7 @@ public final class MachineLifecycle {
         }
 
         private void invoke(Runnable execution) {
+            long started = System.nanoTime();
             executing = true;
             try {
                 execution.run();
@@ -910,6 +918,7 @@ public final class MachineLifecycle {
                 record(observed);
                 throw observed;
             } finally {
+                lifecycle.machine.timing().callbacks.recordSince(started);
                 executing = false;
             }
         }

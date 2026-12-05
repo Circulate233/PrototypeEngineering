@@ -52,6 +52,12 @@ public class MachineInstance implements PlannedMachineTask {
         new Object2IntOpenHashMap<>();
     private final ComponentMap<MachineInstance> components = new ComponentMap<>();
     private final MachineAttributes attributes = new MachineAttributes();
+    private final MachineTiming timing = new MachineTiming();
+
+    public MachineTiming timing() {
+        return timing;
+    }
+
     @Nullable
     private final MachineType type;
     private List<MachineWorkSlots> recipeHostView = ObjectLists.emptyList();

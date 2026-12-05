@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
+import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
@@ -29,6 +31,7 @@ import java.util.function.UnaryOperator;
 @SuppressWarnings("UnusedReturnValue") // Java addons may chain edits; scripts can use their setter effects.
 public final class RecipeBuilder {
     private final ResourceLocation id;
+    private final List<RecipeResultEvent> resultEvents = new ObjectArrayList<>();
     private int durationTicks;
     private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
     private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>();
@@ -41,9 +44,11 @@ public final class RecipeBuilder {
     }
 
     public static RecipeBuilder from(MachineRecipe recipe) {
-        return new RecipeBuilder(recipe.id(), recipe.durationTicks()).requirements(recipe.orderedRequirements())
+        var builder = new RecipeBuilder(recipe.id(), recipe.durationTicks()).requirements(recipe.orderedRequirements())
                                                                      .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
                                                                      .parallelismSelection(recipe.parallelismSelection());
+        builder.resultEvents.addAll(recipe.resultEvents());
+        return builder;
     }
 
     public ResourceLocation id() {
@@ -318,8 +323,23 @@ public final class RecipeBuilder {
         return addRequirement(RecipeRequirements.EVENTS.requirement(eventId, new RecipeEventRequirement(stage, handler)));
     }
 
+    public RecipeBuilder randomInput(ResourceLocation id, AEKey key, long minimum, long maximum) {
+        return addRequirement(RecipeRequirements.RANDOM_AMOUNT.requirement(id,
+            new RandomResourceAmount(key, minimum, maximum, true)));
+    }
+
+    public RecipeBuilder randomOutput(ResourceLocation id, AEKey key, long minimum, long maximum) {
+        return addRequirement(RecipeRequirements.RANDOM_AMOUNT.requirement(id,
+            new RandomResourceAmount(key, minimum, maximum, false)));
+    }
+
+    public RecipeBuilder onResults(RecipeResultEvent callback) {
+        resultEvents.add(Objects.requireNonNull(callback));
+        return this;
+    }
+
     public MachineRecipe build() {
         return new MachineRecipe(id, durationTicks, new ObjectArrayList<>(requirements),
-            new ObjectArrayList<>(groups), maxConcurrentThreads, parallelismSelection);
+            new ObjectArrayList<>(groups), maxConcurrentThreads, parallelismSelection, resultEvents);
     }
 }

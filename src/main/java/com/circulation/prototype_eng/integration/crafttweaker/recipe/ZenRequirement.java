@@ -1,6 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
 import ae2.api.stacks.GenericStack;
+import ae2.api.stacks.AEItemKey;
+import com.circulation.prototype_eng.api.recipe.requirement.ItemProcessingRequirement;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
 import com.circulation.prototype_eng.api.recipe.requirement.AttributeRequirement;
@@ -21,6 +25,8 @@ import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
+
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 
 import java.util.List;
 import java.util.Objects;
@@ -83,6 +89,43 @@ public final class ZenRequirement {
                                             ZenResource[] outputsPerTick, ZenResource[] outputs, boolean voidExcessOutputs) {
         return resources(id, new ResourceRequirement(ZenRecipeSupport.stacks(inputs), ZenRecipeSupport.stacks(inputsPerTick),
             ZenRecipeSupport.stacks(outputsPerTick), ZenRecipeSupport.stacks(outputs), voidExcessOutputs));
+    }
+
+    @ZenMethod
+    public static ZenRequirement fuel(String id, long burnTicks) {
+        return new ZenRequirement(ItemProcessingRequirement.fuel(ZenRecipeSupport.id(id), burnTicks));
+    }
+
+    @ZenMethod
+    public static ZenRequirement toolDurability(String id, ZenResource tool, int damage) {
+        if (!(tool.key() instanceof AEItemKey item)) throw new IllegalArgumentException("Tool must be an item");
+        return new ZenRequirement(ItemProcessingRequirement.tool(ZenRecipeSupport.id(id),
+            candidate -> candidate.getItem() == item.getItem(), damage));
+    }
+
+    @ZenMethod
+    public static ZenRequirement condition(String id, String unavailableReason, ZenRecipeCheck check) {
+        return new ZenRequirement(RecipeRequirements.CONDITION.requirement(ZenRecipeSupport.id(id),
+            (process, parallelism) -> check.test(new ZenRecipeEventContext(process, RecipeStage.START), parallelism) ? ProcessResult.SUCCESS
+                : new ProcessResult.Blocked(unavailableReason)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement inventoryInput(String id, String unavailableReason, ZenInventoryCheck check,
+                                                ZenInventoryConsumption consumption) {
+        var payload = new InventoryInputRequirement((available, parallelism) ->
+            check.available(snapshot(available), parallelism) ? ProcessResult.SUCCESS : new ProcessResult.Blocked(unavailableReason),
+            (available, parallelism, selected) -> selected.addAll(ZenRecipeSupport.stacks(consumption.select(snapshot(available), parallelism))));
+        return new ZenRequirement(RecipeRequirements.INVENTORY_INPUT.requirement(ZenRecipeSupport.id(id), payload));
+    }
+
+    private static ZenResource[] snapshot(List<GenericStack> inventory) {
+        var result = new ZenResource[inventory.size()];
+        for (int index = 0; index < result.length; index++) {
+            var stack = inventory.get(index);
+            result[index] = new ZenResource(stack.what(), stack.amount());
+        }
+        return result;
     }
 
     @ZenMethod

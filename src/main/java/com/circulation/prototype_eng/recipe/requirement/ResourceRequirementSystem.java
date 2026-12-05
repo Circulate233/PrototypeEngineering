@@ -66,6 +66,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
 
     private static RequirementTransaction acquire(RecipeProcess process, RecipeRequirement<ResourceRequirement> requirement,
                                                   RecipeStage stage, List<GenericStack> inputs, List<GenericStack> outputs) {
+        if (stage == RecipeStage.END && process.outputs().owns(process.requirementPath())) return RequirementTransaction.SUCCESS;
         var payload = batchResources(process, requirement.payload(), stage);
         boolean batched = payload != requirement.payload();
         if (batched) {
@@ -182,7 +183,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         return cursor.result;
     }
 
-    private static AEKey2LongMap scaled(List<GenericStack> stacks, long times) {
+    static AEKey2LongMap scaled(List<GenericStack> stacks, long times) {
         var amounts = new AEKeyLinkedOpenHashMap(stacks.size());
         if (times == 0) {
             return amounts;
@@ -203,7 +204,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         }
     }
 
-    private static void randomOutputs(RecipeProcess process, RandomOutputPool pool, String salt, long times,
+    static void randomOutputs(RecipeProcess process, RandomOutputPool pool, String salt, long times,
                                       AEKey2LongMap output) {
         if (times == 0) {
             return;
@@ -233,14 +234,14 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
     /**
      * Requirement quantities are nonnegative; overflow must fail before changing the accumulated map.
      */
-    private static void addChecked(AEKey2LongMap amounts, AEKey key, long amount) {
+    static void addChecked(AEKey2LongMap amounts, AEKey key, long amount) {
         if (amount > Long.MAX_VALUE - amounts.getLong(key)) {
             throw new ArithmeticException("long overflow");
         }
         amounts.addTo(key, amount);
     }
 
-    private static ProcessResult reserve(List<? extends ResourceHatch> hatches, AEKey2LongMap quantities,
+    static ProcessResult reserve(List<? extends ResourceHatch> hatches, AEKey2LongMap quantities,
                                          boolean input, boolean needsStorage, boolean voidExcess, String id,
                                          List<ResourceReservation> reservations) {
         if (!needsStorage) {
@@ -326,6 +327,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
     @SuppressWarnings("ReturnOfInnerClass") // The owner binding intentionally retains its captured callback scope.
     public RequirementPreparation prepare(RecipeProcess process, RecipeRequirement<ResourceRequirement> requirement,
                                           RecipeStage stage) {
+        if (stage == RecipeStage.END && process.outputs().owns(process.requirementPath())) return null;
         var payload = batchResources(process, requirement.payload(), stage);
         boolean batched = payload != requirement.payload();
         var inputs = switch (stage) {

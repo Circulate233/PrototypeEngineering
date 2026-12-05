@@ -39,27 +39,7 @@ final class ResourceInputResolver {
         var selected = new Selection(inputs, locks, pending);
         var seen = new ReferenceOpenHashSet<StorageContext>(hatches.size());
         var available = new AEKeyLinkedOpenHashMap(6);
-        for (int index2 = 0; index2 < hatches.size(); index2++) {
-            var hatch = hatches.get(index2);
-            if (!hatch.isValid()) {
-                continue;
-            }
-            var storage = hatch.input();
-            if (storage == null || !storage.isValid() || !seen.add(storage.context())) {
-                continue;
-            }
-            for (var entry : storage.snapshot().available().object2LongEntrySet()) {
-                long amount = entry.getLongValue();
-                if (amount < 0) {
-                    throw new IllegalStateException("Negative available resource balance");
-                }
-                if (amount == 0) {
-                    continue;
-                }
-                long previous = available.getLong(entry.getKey());
-                available.addTo(entry.getKey(), Math.min(amount, Long.MAX_VALUE - previous));
-            }
-        }
+        collectAvailable(hatches, seen, available);
         String id = requirement.id().toString();
         if (seen.isEmpty()) {
             return selected.reject(RecipeText.NoResourceInput.blocked(id));
@@ -92,6 +72,31 @@ final class ResourceInputResolver {
             }
         }
         return selected;
+    }
+
+    static void collectAvailable(List<? extends ResourceHatch> hatches, ReferenceOpenHashSet<StorageContext> seen,
+                                 AEKey2LongMap available) {
+        for (int index2 = 0; index2 < hatches.size(); index2++) {
+            var hatch = hatches.get(index2);
+            if (!hatch.isValid()) {
+                continue;
+            }
+            var storage = hatch.input();
+            if (storage == null || !storage.isValid() || !seen.add(storage.context())) {
+                continue;
+            }
+            for (var entry : storage.snapshot().available().object2LongEntrySet()) {
+                long amount = entry.getLongValue();
+                if (amount < 0) {
+                    throw new IllegalStateException("Negative available resource balance");
+                }
+                if (amount == 0) {
+                    continue;
+                }
+                long previous = available.getLong(entry.getKey());
+                available.addTo(entry.getKey(), Math.min(amount, Long.MAX_VALUE - previous));
+            }
+        }
     }
 
     private static boolean choose(Selection selected, ResourceInputLocks.Key lock, List<AEKey> candidates, long amount,

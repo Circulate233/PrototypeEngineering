@@ -65,14 +65,43 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
                     throw new IllegalStateException("Unbounded energy allocation did not finish");
                 result = allocation.result;
             } else result = reserveInput(hatches, input, id, reservations);
+            long[] delivered = {0};
             if (result == ProcessResult.SUCCESS) {
-                result = reserveOutput(hatches, output, requirement.payload().voidExcessOutputs(), id, reservations);
+                result = reserveOutput(hatches, output, requirement.payload().voidExcessOutputs(), id, reservations, delivered);
             }
-            return new ReservedRequirement(result, reservations);
+            return metered(process, result, reservations, input, delivered[0]);
         } catch (RuntimeException | Error failure) {
             ReservedRequirement.rollbackAfterFailure(reservations, failure);
             throw failure;
         }
+    }
+
+    private static RequirementTransaction metered(RecipeProcess process, ProcessResult result, List<ResourceReservation> tokens, long input, long output) {
+        if (result != ProcessResult.SUCCESS || process.probing()) return new ReservedRequirement(result, tokens);
+        return new RequirementTransaction() {
+            @Override
+            public ProcessResult result() {
+                return result;
+            }
+
+            @Override
+            public List<ResourceReservation> reservations() {
+                return tokens;
+            }
+
+            @Override
+            public void commit() {
+            }
+
+            @Override
+            public void complete() {
+                process.recordEnergyTransfer(input, output);
+            }
+
+            @Override
+            public void rollback() {
+            }
+        };
     }
 
     private static ProcessResult reserveInput(MachineHatches hatches, long amount, String id,
@@ -117,7 +146,7 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
     }
 
     private static ProcessResult reserveOutput(MachineHatches hatches, long amount, boolean voidExcess, String id,
-                                               List<ResourceReservation> reservations) {
+                                               List<ResourceReservation> reservations, long[] delivered) {
         if (amount == 0) {
             return ProcessResult.SUCCESS;
         }
@@ -146,6 +175,7 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
                 }
                 reservations.add(reserved.reservation());
                 remaining -= portion;
+                delivered[0] += portion;
             } finally {
                 context.unlock();
             }
@@ -289,14 +319,14 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
                                 ? visited.isEmpty() ? RecipeText.NoEnergyInput.blocked(id) : RecipeText.EnergyMissing.blocked(id, Long.toString(remaining))
                                 : visited.isEmpty() ? RecipeText.NoEnergyOutput.blocked(id)
                                 : payload.voidExcessOutputs() ? ProcessResult.SUCCESS : RecipeText.EnergyOutputFull.blocked(id, Long.toString(remaining));
-                            return new ReservedRequirement(result, reservations);
+                            return metered(process, result, reservations, quantities.input, quantities.output - remaining);
                         }
                         direction++;
                         index = 0;
                         visited = new ReferenceOpenHashSet<>();
                         remaining = quantities.output;
                     }
-                    return new ReservedRequirement(ProcessResult.SUCCESS, reservations);
+                    return metered(process, ProcessResult.SUCCESS, reservations, quantities.input, quantities.output);
                 } catch (RuntimeException | Error failure) {
                     if (process.incrementalAcquisition()) {
                         @SuppressWarnings("UnnecessaryLocalVariable") // The captured cleanup owns this exact reservation list.

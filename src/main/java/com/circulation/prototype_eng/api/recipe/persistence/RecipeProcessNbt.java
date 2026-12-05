@@ -49,6 +49,7 @@ import java.util.function.Consumer;
  * returns a fresh, fully validated process, never publishes it or restores world/lease/epoch authority.
  */
 public final class RecipeProcessNbt {
+    private final ResourceKeyNbt resourceCodec;
     private final MachineRecipe recipe;
     private final String revision;
     private final MachineAttributesNbt attributes;
@@ -59,6 +60,7 @@ public final class RecipeProcessNbt {
 
     private RecipeProcessNbt(Builder builder) {
         recipe = builder.recipe;
+        resourceCodec = builder.resources;
         revision = builder.revision;
         attributes = builder.attributes == AttributeModifierNbt.INSTANCE ? MachineAttributesNbt.INSTANCE : new MachineAttributesNbt(builder.attributes);
         validators = builder.validators;
@@ -90,6 +92,7 @@ public final class RecipeProcessNbt {
         if (!source.recipe.id().equals(recipe.id()))
             throw new IllegalArgumentException("Replacement codec recipe has a different ID: " + recipe.id());
         this.recipe = recipe;
+        resourceCodec = source.resourceCodec;
         revision = source.revision;
         attributes = source.attributes;
         bindings = source.bindings;
@@ -194,6 +197,7 @@ public final class RecipeProcessNbt {
         }
         var index = process.definitionIndex();
         var tag = new NBTTagCompound();
+        process.outputs().write(tag, resourceCodec);
         tag.setString("Identity", process.identity().toString());
         if (process.isMaterialCycle()) {
             tag.setBoolean("MaterialCycle", true);
@@ -269,6 +273,7 @@ public final class RecipeProcessNbt {
         var identity = tag.hasKey("Identity") ? UUID.fromString(tag.getString("Identity")) : UUID.randomUUID();
         var process = hatches == null ? RecipeProcess.restored(owner, recipe, seed, probability, state, timing, identity)
             : RecipeProcess.restoredMaterialCycle(owner, recipe, seed, probability, state, hatches, identity);
+        process.outputs().read(tag, resourceCodec);
         var graph = tag.getTagList("Graph", Constants.NBT.TAG_LIST);
         var index = process.definitionIndex();
         var expected = index.requirements().keySet();
