@@ -164,7 +164,8 @@ public final class ContainerMachine extends AEBaseContainer {
                     if (getPlayer().openContainer != this || !canInteractWith(getPlayer())) return;
                     refreshInventory();
                     var machine = tile.machine();
-                    snapshot = machine == null || !machine.active() ? MachineGuiSnapshot.unavailable(tile.formed(), tile.type().structureId().toString())
+                    snapshot = machine == null || !machine.active() ? MachineGuiSnapshot.unavailable(tile.formed(), tile.type().structureId().toString(),
+                        machine == null || machine.lifecycle() == null ? null : machine.lifecycle().structureMismatchPosition())
                         : MachineGuiSnapshot.capture(machine, requestedOffset, visibleRows);
                 } finally {
                     captureQueued = false;

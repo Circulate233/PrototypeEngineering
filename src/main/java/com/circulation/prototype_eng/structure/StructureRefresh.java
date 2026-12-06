@@ -626,7 +626,7 @@ public final class StructureRefresh {
             }
             if (match == null) {
                 if (!work.take()) return false;
-                finish(StructureAssembly.UNFORMED);
+                finish(StructureAssembly.unformed(evaluation.mismatchPosition()));
                 return true;
             }
             if (!collect.advance(work)) return false;

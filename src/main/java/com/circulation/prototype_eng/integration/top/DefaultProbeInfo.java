@@ -87,6 +87,10 @@ public final class DefaultProbeInfo {
     private static void machine(NBTTagList rows, MachineControllerHost host, EntityPlayer player) {
         var machine = host.machine();
         if (machine != null) {
+            var lifecycle = machine.lifecycle();
+            var mismatch = lifecycle == null ? null : lifecycle.structureMismatchPosition();
+            if (!host.formed() && mismatch != null)
+                label(rows, ProbeText.StructureMismatch, mismatch.getX() + ", " + mismatch.getY() + ", " + mismatch.getZ());
             var owner = owner(machine, player);
             if (owner != null) line(rows, key(ProbeText.Owner), literal(": "), owner);
         }

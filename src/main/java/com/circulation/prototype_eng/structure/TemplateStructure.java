@@ -308,12 +308,12 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
     }
 
     @Override
-    @SuppressWarnings("ReturnOfInnerClass") // Only the explicit private default instance owns this matching cursor.
+    @SuppressWarnings("ReturnOfInnerClass")
     public StructureOperation<StructureMatchResult> beginMatch(StructureSnapshot snapshot, BlockPos anchor, BlockPos controller) {
-        if (!budgeted) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
+        if (!budgeted && getClass() != TemplateStructure.class) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
-            private final StructureOperation<StructurePredicateResult> patternWork = pattern.beginMatch(snapshot, origin, controller);
+            private final StructureOperation<StructurePattern.CheckResult> patternWork = pattern.beginDetailedMatch(snapshot, origin, controller);
             private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>();
             private final ObjectArrayList<BlockPos> matchedBlocks = new ObjectArrayList<>();
             private final LongIterator positions = pattern.blocks().longKeySet().iterator();
@@ -329,9 +329,9 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
             public boolean advance(RecipeWorkBudget work) {
                 if (complete()) return true;
                 if (!patternWork.advance(work)) return false;
-                var patternStatus = patternWork.result();
+                var patternStatus = patternWork.result().status();
                 if (patternStatus != StructurePredicateResult.MATCHED) {
-                    finish(new StructureMatchResult(patternStatus, null));
+                    finish(new StructureMatchResult(patternStatus, null, patternWork.result().mismatchPosition()));
                     return true;
                 }
                 while (validatorIndex < validators.size()) {

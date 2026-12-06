@@ -362,16 +362,15 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
 
     @Override
     @SuppressWarnings("ReturnOfInnerClass")
-    // Only the explicit private default instance owns this greedy matching cursor.
     public StructureOperation<StructureMatchResult> beginMatch(StructureSnapshot snapshot, BlockPos anchor, BlockPos controller) {
-        if (!budgeted) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
+        if (!budgeted && getClass() != SliceStructure.class) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
             private final ObjectLinkedOpenHashSet<BlockPos> seenBlocks = new ObjectLinkedOpenHashSet<>();
             private final ObjectArrayList<BlockPos> matchedBlocks = new ObjectArrayList<>();
             private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>();
             @Nullable
-            private StructureOperation<StructurePredicateResult> patternWork;
+            private StructureOperation<StructurePattern.CheckResult> patternWork;
             @Nullable
             private StructureOperation<StructurePredicateResult> validator;
             @Nullable
@@ -401,10 +400,10 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
                             finish(StructureMatchResult.unavailable());
                             return true;
                         }
-                        patternWork = pattern.beginMatch(snapshot, currentOrigin, controller);
+                        patternWork = pattern.beginDetailedMatch(snapshot, currentOrigin, controller);
                     }
                     if (!patternWork.advance(work)) return false;
-                    var status = patternWork.result();
+                    var status = patternWork.result().status();
                     if (status == StructurePredicateResult.UNAVAILABLE) {
                         finish(StructureMatchResult.unavailable());
                         return true;
@@ -424,7 +423,7 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
                     count++;
                 }
                 if (count < minCount) {
-                    finish(StructureMatchResult.mismatch());
+                    finish(StructureMatchResult.mismatch(patternWork.result().mismatchPosition()));
                     return true;
                 }
                 while (validatorIndex < validators.size()) {

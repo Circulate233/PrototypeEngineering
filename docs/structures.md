@@ -242,3 +242,11 @@ D在原D2 Scene/Panel/AEBaseGui/HEI模型上显式传可选MachineType，形成�
 新增测试覆盖真实 worker 消费快照、读取证明/时间刷新、切片增长、同方向换仓、过期成功/失败/失配、配置 ABA、卸载、发现失稳重试、故障隔离、跨线程/执行重叠及重入。逻辑 fixture 实现公开宿主接口，没有伪造 Forge 注册环境。
 
 实际控制器/机器类型生命周期与调度入口已有集成，A 启动期 JSON/共享发布与 B 运行中重载/准确宿主撤销刷新/客户端权威目录缓存同步已实现验证。C 基础预览/盒投影与切片/层/BOM/display override 消费、D1原生BLOCK_MODEL/VBO世界路径均已接并验证。D2 AEBaseGui/JEI、代表项选择/邻居裁剪/owned TESR-NBT与D3-A完整成型状态同步/纯绑定锚点、D3 B+C+D资产/CPU bake/native TESR/Bloom/隐藏及形成模型开关均已实现验证；本轮整个B+C+D完成后停止，结构准备工作预算及整体其他保留能力属于后续授权。基本盒投影和D1不缩减这些后续迁移范围。游戏内集成未验收；本阶段实现与验证已完成。
+
+## 首个不匹配位置
+
+结构检查遇到第一个不匹配的模板单元后返回，结果中的 mismatchPosition 为旋转及偏移后的世界坐标。嵌套结构继续传递子结构的位置。可变长度结构未达到最少段数时保留当前失败位置，已满足段数时的正常结束试探不产生错误提示。区块未加载、没有明确位置的整体校验失败使用空位置。
+
+StructureMatchResult 和 StructureEvaluation 公开 mismatchPosition。外部结构实现可通过 StructureMatchResult.mismatch(position) 返回具体位置。发布时继续复核当前配置和已使用的世界事实，通过同一 StructureAssembly 将位置写入 MachineLifecycle。过期请求、未完成检查或不可用结果不会写入提示。形成成功、显式失效或卸载会清除位置。
+
+控制器 GUI 和 TOP 显示首个不匹配位置的绝对 X、Y、Z。GUI 使用原有快照包同步一个可空 BlockPos，TOP 使用原有 AE 数据采集。提示反映最近一次已确认的检查，玩家修复后按原有重查周期更新。该功能只保留单个位置，不追加检查剩余的失败方块。

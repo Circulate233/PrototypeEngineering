@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.api.structure;
 
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
+import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -17,6 +18,7 @@ public final class StructureEvaluation {
     @Nullable
     private final StructureMatch match;
     private final StructurePredicateResult status;
+    private final @Nullable BlockPos mismatchPosition;
 
     StructureEvaluation(StructurePlan plan, StructureSnapshot snapshot, StructureReadPlan used, StructureMatchResult result) {
         this.plan = plan;
@@ -24,11 +26,16 @@ public final class StructureEvaluation {
         this.used = used;
         match = result.match();
         status = result.status();
+        mismatchPosition = result.mismatchPosition();
     }
 
     @Nullable
     public StructureMatch match() {
         return match;
+    }
+
+    public @Nullable BlockPos mismatchPosition() {
+        return mismatchPosition;
     }
 
     public StructurePredicateResult status() {

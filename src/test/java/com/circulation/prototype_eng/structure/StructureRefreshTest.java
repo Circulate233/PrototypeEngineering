@@ -1,6 +1,8 @@
 package com.circulation.prototype_eng.structure;
 
 import ae2.api.orientation.BlockOrientation;
+import com.circulation.prototype_eng.container.MachineGuiSnapshot;
+import io.netty.buffer.Unpooled;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
@@ -160,6 +162,33 @@ class StructureRefreshTest {
                 throw failure;
             }
         }, BlockOrientation.NORTH_UP);
+    }
+
+    @Test
+    void publishedMismatchReplacesAndClearsItsCoordinateOnlyAtCurrentBoundaries() {
+        var fixture = new Fixture();
+        fixture.host.configuration = new StructureConfiguration(TemplateStructure.create(id("diagnostic"),
+            BlockOrientation.NORTH_UP, BlockPos.ORIGIN, false,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(FIRST, StructurePredicates.test(MARKER, "body"::equals)))),
+            List.of(), List.of()), BlockOrientation.NORTH_UP);
+        fixture.host.values.remove(FIRST);
+        assertTrue(fixture.refresh.publish(fixture.result()));
+        assertEquals(FIRST, fixture.lifecycle.structureMismatchPosition());
+        var snapshot = MachineGuiSnapshot.capture(fixture.machine, 0, 7);
+        assertEquals(FIRST, snapshot.details().mismatchPosition());
+        var packet = Unpooled.buffer();
+        try {
+            snapshot.writeToPacket(packet);
+            assertEquals(snapshot, new MachineGuiSnapshot(packet));
+        } finally {
+            packet.release();
+        }
+        var obsolete = fixture.result();
+        fixture.host.values.put(FIRST, "body");
+        assertTrue(fixture.refresh.publish(fixture.result()));
+        assertNull(fixture.lifecycle.structureMismatchPosition());
+        assertFalse(fixture.refresh.publish(obsolete));
+        assertNull(fixture.lifecycle.structureMismatchPosition());
     }
 
     @Test

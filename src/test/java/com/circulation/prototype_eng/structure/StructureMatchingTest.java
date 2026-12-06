@@ -22,7 +22,9 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -59,6 +61,65 @@ class StructureMatchingTest {
                                         StructurePredicate predicate, List<MachineStructure> children) {
         return new SliceStructure(id(name), BlockOrientation.NORTH_UP, offset, false,
             new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, predicate))), min, max, step, List.of(), children);
+    }
+
+    @Test
+    void detailedMatchKeepsOnlyTheFirstVisitedFailureAndStopsEvaluating() {
+        var calls = new AtomicInteger();
+        var predicate = StructurePredicates.test(MARKER, value -> {
+            calls.incrementAndGet();
+            return "valid".equals(value);
+        });
+        var shape = TemplateStructure.create(id("diagnostic"), BlockOrientation.NORTH_UP, new BlockPos(2, 3, 4), false,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(new BlockPos(1, 0, 0), predicate,
+                new BlockPos(2, 0, 0), predicate))), List.of(), List.of());
+        var plan = new StructurePlan(shape, new BlockPos(10, 20, 30), BlockOrientation.EAST_UP);
+        var source = new Source();
+        var evaluation = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
+        assertEquals(1, calls.get());
+        var position = Objects.requireNonNull(evaluation.mismatchPosition());
+        source.values.put(position, "valid");
+        calls.set(0);
+        var next = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
+        assertEquals(2, calls.get());
+        assertNotNull(next.mismatchPosition());
+        assertTrue(!position.equals(next.mismatchPosition()));
+        source.values.put(next.mismatchPosition(), "valid");
+        var success = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
+        assertNotNull(success.match());
+        assertNull(success.mismatchPosition());
+        assertEquals(position, evaluation.mismatchPosition());
+    }
+
+    @Test
+    void nestedMismatchRetainsWorldPositionWhenEvaluationYields() {
+        var child = TemplateStructure.create(id("diagnostic_child"), BlockOrientation.NORTH_UP, new BlockPos(0, -1, 1),
+            false, new StructurePattern(new BlockPos2ObjectMap<>(Map.of(new BlockPos(1, 0, 0), marker("child")))), List.of(), List.of());
+        var root = TemplateStructure.create(id("diagnostic_parent"), BlockOrientation.NORTH_UP, new BlockPos(1, 0, -2),
+            false, new StructurePattern(BlockPos2ObjectMap.emptyMap()), List.of(), List.of(child));
+        var plan = new StructurePlan(root, new BlockPos(10, 20, 30), BlockOrientation.EAST_UP);
+        var operation = plan.beginEvaluate(StructureSnapshot.capture(plan.reads(), new Source()));
+        while (!operation.advance(new RecipeWorkBudget(1))) {
+            assertThrows(IllegalStateException.class, operation::result);
+        }
+        assertEquals(new BlockPos(11, 19, 32), operation.result().mismatchPosition());
+    }
+
+    @Test
+    void sliceMinimumReportsFailureButOptionalEndDoesNot() {
+        var required = new BlockPos(3, 1, 0);
+        var shape = SliceStructure.create(id("diagnostic_slices"), BlockOrientation.NORTH_UP, required, false,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, marker("body")))),
+            1, 3, new BlockPos(1, 0, 0), List.of(), List.of());
+        var plan = new StructurePlan(shape, BlockPos.ORIGIN, BlockOrientation.NORTH_UP);
+        var source = new Source();
+        assertEquals(required, plan.evaluate(StructureSnapshot.capture(plan.reads(), source)).mismatchPosition());
+        source.values.put(required, "body");
+        var success = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
+        assertNotNull(success.match());
+        assertNull(success.mismatchPosition());
+        source.unloaded.add(shape.pattern().at(required));
+        assertNull(plan.evaluate(StructureSnapshot.capture(plan.reads(), source)).mismatchPosition());
     }
 
     @Test

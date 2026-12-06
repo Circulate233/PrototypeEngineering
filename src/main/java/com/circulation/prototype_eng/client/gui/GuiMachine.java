@@ -93,6 +93,12 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         GuiLabel.draw(fontRenderer, MachineGuiText.Structure.getLocal((snapshot.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed).getLocal()),
             144, 27, 228, 10, snapshot.formed() ? 0x55ff55 : 0xff5555, false);
         int lineY = 40;
+        if (!snapshot.formed() && details.mismatchPosition() != null) {
+            var position = details.mismatchPosition();
+            GuiLabel.draw(fontRenderer, MachineGuiText.StructureMismatch.getLocal(position.getX(), position.getY(), position.getZ()),
+                144, lineY, 228, 10, 0xff5555, false);
+            lineY += 13;
+        }
         if (snapshot.formed()) {
             GuiLabel.draw(fontRenderer, MachineGuiText.Status.getLocal((snapshot.active()
                 ? MachineGuiText.status(snapshot.overallStatus()) : MachineGuiText.Inactive).getLocal()), 144, lineY, 228, 10, 0xe0e0e0, false);

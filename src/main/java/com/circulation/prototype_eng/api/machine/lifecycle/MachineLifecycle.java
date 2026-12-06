@@ -15,6 +15,7 @@ import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.localization.RecipeText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.invoke.MethodHandles;
@@ -61,6 +62,7 @@ public final class MachineLifecycle {
     private volatile boolean retired;
     @Nullable
     private volatile StructureMatch structureMatch;
+    private volatile @Nullable BlockPos structureMismatchPosition;
     @Nullable
     private Captured lastCaptured;
     private List<ComponentMap.SavedBinding<MachineInstance, ?>> capturedBindings;
@@ -190,8 +192,11 @@ public final class MachineLifecycle {
         return retired;
     }
 
-    @Nullable
-    public StructureMatch structureMatch() {
+    public @Nullable BlockPos structureMismatchPosition() {
+        return structureMismatchPosition;
+    }
+
+    public @Nullable StructureMatch structureMatch() {
         return structureMatch;
     }
 
@@ -321,7 +326,7 @@ public final class MachineLifecycle {
             }
             var captured = capture();
             requireQuiescent(captured);
-            if (!installStructure(hatches, null, StructureComponents.EMPTY, captured, new RecipeWorkBudget(Long.MAX_VALUE)))
+            if (!installStructure(hatches, null, StructureComponents.EMPTY, captured, new RecipeWorkBudget(Long.MAX_VALUE), null))
                 throw new IllegalStateException("Structure installation exceeds the synchronous work range");
         } finally {
             leave();
@@ -365,7 +370,7 @@ public final class MachineLifecycle {
                 if (assembly == null || !work.take() || !applicable.getAsBoolean() || retired) {
                     return false;
                 }
-                return installStructure(assembly.hatches(), assembly.match(), assembly.components(), captured, work);
+                return installStructure(assembly.hatches(), assembly.match(), assembly.components(), captured, work, assembly.mismatchPosition());
             } catch (RuntimeException | Error failure) {
                 // A failed obsolete attempt still reports its exception, but cannot poison the
                 // replacement generation. Failure to determine authority is itself unrecoverable.
@@ -387,7 +392,7 @@ public final class MachineLifecycle {
     }
 
     private boolean installStructure(@Nullable MachineHatches hatches, @Nullable StructureMatch match,
-                                     StructureComponents ports, Captured captured, RecipeWorkBudget work) {
+                                     StructureComponents ports, Captured captured, RecipeWorkBudget work, @Nullable BlockPos mismatchPosition) {
         boolean previous = formed;
         long generation = hatches != null && !previous ? Math.incrementExact(formationGeneration) : formationGeneration;
         var elements13 = ports.bindings();
@@ -429,6 +434,7 @@ public final class MachineLifecycle {
         if (accounting != null) accounting.completeReserved();
         formationGeneration = generation;
         structureMatch = match;
+        structureMismatchPosition = hatches == null ? mismatchPosition : null;
         formed = hatches != null;
         structureReady = true;
         try {
@@ -732,6 +738,7 @@ public final class MachineLifecycle {
         machine.components().remove(MachineHatches.TYPE);
         machine.components().remove(StructureComponents.TYPE);
         structureMatch = null;
+        structureMismatchPosition = null;
         formed = false;
         if (failure != null) {
             faulted = true;

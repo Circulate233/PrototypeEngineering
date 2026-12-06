@@ -188,9 +188,29 @@ public final class StructurePattern {
 
     @SuppressWarnings("ReturnOfInnerClass") // The cursor retains only its immutable pattern definition.
     public StructureOperation<StructurePredicateResult> beginMatch(StructureSnapshot snapshot, BlockPos origin, BlockPos controller) {
+        var detailed = beginDetailedMatch(snapshot, origin, controller);
+        return new StructureOperation<>() {
+            @Override
+            public boolean advance(RecipeWorkBudget work) {
+                if (complete()) return true;
+                if (!detailed.advance(work)) return false;
+                finish(detailed.result().status());
+                return true;
+            }
+        };
+    }
+
+    public record CheckResult(StructurePredicateResult status, @Nullable BlockPos mismatchPosition) {
+        public CheckResult {
+            if (mismatchPosition != null) mismatchPosition = mismatchPosition.toImmutable();
+        }
+    }
+
+    public StructureOperation<CheckResult> beginDetailedMatch(StructureSnapshot snapshot, BlockPos origin, BlockPos controller) {
         var iterator = blocks.fastIterator();
         return new StructureOperation<>() {
             private boolean area;
+            private BlockPos position;
             @Nullable
             private StructureOperation<StructurePredicateResult> predicate;
 
@@ -200,7 +220,7 @@ public final class StructurePattern {
                 if (!area) {
                     if (!work.take()) return false;
                     if (!snapshot.isAreaLoaded(at(origin))) {
-                        finish(StructurePredicateResult.UNAVAILABLE);
+                        finish(new CheckResult(StructurePredicateResult.UNAVAILABLE, null));
                         return true;
                     }
                     area = true;
@@ -209,19 +229,19 @@ public final class StructurePattern {
                     if (predicate == null) {
                         if (!work.take()) return false;
                         var entry = iterator.next();
-                        var position = add(origin, entry.getLongKey());
+                        position = add(origin, entry.getLongKey());
                         if (position.equals(controller)) continue;
                         predicate = entry.getValue().beginMatch(snapshot, position, controller);
                     }
                     if (!predicate.advance(work)) return false;
                     var outcome = predicate.result();
                     if (outcome != StructurePredicateResult.MATCHED) {
-                        finish(outcome);
+                        finish(new CheckResult(outcome, outcome == StructurePredicateResult.MISMATCH ? position : null));
                         return true;
                     }
                     predicate = null;
                 }
-                finish(StructurePredicateResult.MATCHED);
+                finish(new CheckResult(StructurePredicateResult.MATCHED, null));
                 return true;
             }
         };

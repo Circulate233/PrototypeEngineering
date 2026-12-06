@@ -771,3 +771,5 @@ top.prototype_eng.CallbackTime=平均回调耗时
 top.prototype_eng.SearchTime=平均配方搜索耗时
 top.prototype_eng.EnergyConsumed=上次工作刻耗电
 top.prototype_eng.EnergyGenerated=上次工作刻发电
+gui.prototype_eng.machine.StructureMismatch=首个不匹配位置: %s, %s, %s
+top.prototype_eng.StructureMismatch=首个不匹配位置

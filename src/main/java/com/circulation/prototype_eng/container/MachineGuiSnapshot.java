@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -54,8 +55,12 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     }
 
     public static MachineGuiSnapshot unavailable(boolean formed, String structure) {
+        return unavailable(formed, structure, null);
+    }
+
+    public static MachineGuiSnapshot unavailable(boolean formed, String structure, @Nullable BlockPos mismatchPosition) {
         return new MachineGuiSnapshot(formed, false, 0, 0, List.of(), WorkSlotStatus.IDLE,
-            new Details(false, false, 0, 0, 0, 0, ExecutionMode.MAIN_THREAD, structure));
+            new Details(false, false, 0, 0, 0, 0, ExecutionMode.MAIN_THREAD, structure, null, mismatchPosition));
     }
 
     public static MachineGuiSnapshot capture(MachineInstance machine, int requestedOffset, int rows) {
@@ -132,7 +137,8 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
         return new MachineGuiSnapshot(lifecycle == null || lifecycle.formed(), machine.active(), total, start, result, overall,
             new Details(crossRecipe, lifecycle == null ? machine.active() : lifecycle.processingAllowed(), running, crossRecipe ? 0 : threads,
                 usedParallelism, Math.max(0L, (long) Math.floor(machine.attributes().value(StandardMachineAttributes.PROCESS_PARALLELISM, 1))),
-                machine.executionMode(), type == null ? "" : type.structureId().toString(), machine.executionPolicy()));
+                machine.executionMode(), type == null ? "" : type.structureId().toString(), machine.executionPolicy(),
+                lifecycle == null ? null : lifecycle.structureMismatchPosition()));
     }
 
     private static WorkSlotStatus combine(WorkSlotStatus first, WorkSlotStatus second) {
@@ -188,8 +194,10 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
         int policy = packet.readByte();
         if (policy < -1 || policy >= ControllerExecutionPolicy.VALUES.length)
             throw new IllegalArgumentException("Invalid controller execution policy");
-        return new Details(cross, processing, running, threads, used, limit, ExecutionMode.VALUES[mode], packet.readString(MAX_TEXT),
-            policy == -1 ? null : ControllerExecutionPolicy.VALUES[policy]);
+        String structure = packet.readString(MAX_TEXT);
+        var mismatch = packet.readBoolean() ? packet.readBlockPos() : null;
+        return new Details(cross, processing, running, threads, used, limit, ExecutionMode.VALUES[mode], structure,
+            policy == -1 ? null : ControllerExecutionPolicy.VALUES[policy], mismatch);
     }
 
     @Override
@@ -212,11 +220,19 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
               .writeLong(details.usedParallelism).writeLong(details.parallelismLimit).writeByte(details.mode.ordinal());
         packet.writeByte(details.policy == null ? -1 : details.policy.ordinal());
         packet.writeString(details.structure);
+        packet.writeBoolean(details.mismatchPosition != null);
+        if (details.mismatchPosition != null) packet.writeBlockPos(details.mismatchPosition);
     }
 
     public record Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
                           long usedParallelism, long parallelismLimit, ExecutionMode mode, String structure,
-                          @Nullable ControllerExecutionPolicy policy) {
+                          @Nullable ControllerExecutionPolicy policy, @Nullable BlockPos mismatchPosition) {
+        public Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
+                       long usedParallelism, long parallelismLimit, ExecutionMode mode, String structure,
+                       @Nullable ControllerExecutionPolicy policy) {
+            this(crossRecipe, processing, running, threadLimit, usedParallelism, parallelismLimit, mode, structure, policy, null);
+        }
+
         private static final Details EMPTY = new Details(false, false, 0, 0, 0, 0, ExecutionMode.MAIN_THREAD, "");
 
         public Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
@@ -225,6 +241,7 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
         }
 
         public Details {
+            if (mismatchPosition != null) mismatchPosition = mismatchPosition.toImmutable();
             if (running < 0 || threadLimit < 0 || usedParallelism < 0 || parallelismLimit < 0)
                 throw new IllegalArgumentException("Negative machine GUI count");
             structure = bounded(structure);
