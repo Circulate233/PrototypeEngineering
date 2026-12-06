@@ -39,7 +39,7 @@ Structure.template("pe_run_tests:render_whole", "NORTH_UP", 0, 0, 0, false,
     Pattern.create().put(0, 0, 0, Predicate.notAir()).put(1, 0, 0, Predicate.resourceHatch())
         .put(-1, 0, 0, Predicate.resourceHatch()), [], [slice]).translated(Text.RenderStructure.key).register();
 
-var passes = ["default", "transparent", "bloom", "bloom_transparent"];
+var passes as string[] = ["default", "transparent", "bloom", "bloom_transparent"];
 for pass in passes {
     var id = "pe_run_tests:render_" + pass;
     var model = RenderBindings.gecko().geo("pe_visual_examples:geo/run_tests_machine.json")

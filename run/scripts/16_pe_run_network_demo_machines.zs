@@ -19,14 +19,14 @@ var names = Bindings.scope("pe_run_tests:bindings");
 var compute = Resources.netCompute();
 var cooling = Resources.cooling();
 var waterCooling = ComputerRecipe.create("pe_run_tests:net_demo_water_cooling",
-    [Resource.fluid(<liquid:water>, 3)], ComputingResources.create().add(cooling, 3));
+    [Resources.fluid("water", 3)], ComputingResources.create().add(cooling, 3));
 var lavaCooling = ComputerRecipe.create("pe_run_tests:net_demo_lava_cooling",
-    [Resource.fluid(<liquid:lava>, 1)], ComputingResources.create().add(cooling, 2));
+    [Resources.fluid("lava", 1)], ComputingResources.create().add(cooling, 2));
 var maintenance = ComputerInputRecipe.create("pe_run_tests:net_demo_maintenance", "v1", 20, [
-    Requirement.resourceIO("pe_run_tests:maintenance_input", [Resource.item(<minecraft:redstone>, 1)],
-        [Resource.fluid(<liquid:water>, 1)], [], [], false),
+    Requirement.resourceIO("pe_run_tests:maintenance_input", [Resources.item("minecraft:redstone", 1)],
+        [Resources.fluid("water", 1)], [], [], false),
     ComputerInputRecipe.endInput(Requirement.resources("pe_run_tests:maintenance_end",
-        [Resource.fluid(<liquid:water>, 5)], []))
+        [Resources.fluid("water", 5)], []))
 ], function(event as ComputerRecipeEvent) {
     if (event.stage == "TICK") event.values.required.set(Resources.cooling(), event.values.required.get(Resources.cooling()) * 0.9);
 });

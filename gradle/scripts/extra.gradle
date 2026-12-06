@@ -147,6 +147,9 @@ def isNamedRuntimeTestJar = { String fileName ->
 def remappedRuntimeTestModsDir =
     layout.buildDirectory.dir('runtime-test/remapped-mods')
 def isNamedMinecraftJar = { File jar ->
+    // The prepared distribution preserves its original SRG bytecode and is produced after configuration.
+    if (jar == tasks.named('prepareCraftTweakerDistribution').get().outputs.files.singleFile)
+        return false
     def srgNames = new HashSet<String>()
     def mcRefs = new HashSet<String>()
     def zf = new ZipFile(jar)

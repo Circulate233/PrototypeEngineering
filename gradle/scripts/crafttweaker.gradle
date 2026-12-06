@@ -1,0 +1,66 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+def distribution = configurations.create('craftTweakerDistribution') {
+    canBeConsumed = false
+    canBeResolved = true
+    transitive = false
+}
+dependencies.add(distribution.name, 'curse.maven:crafttweaker-239197:9357132')
+
+tasks.register('prepareCraftTweakerDistribution') {
+    def output = layout.buildDirectory.file('crafttweaker/CraftTweaker2-1.12-4.1.20.718.jar')
+    inputs.files(distribution).withPropertyName('distribution')
+    outputs.file(output)
+    doLast {
+        def entries = new LinkedHashMap<String, List<byte[]>>()
+        new ZipFile(distribution.singleFile).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (!entry.directory) {
+                    entries.computeIfAbsent(entry.name) { [] }.add(
+                        zip.getInputStream(entry).withCloseable { it.bytes })
+                }
+            }
+        }
+        def merged = new LinkedHashMap<String, byte[]>()
+        entries.each { String name, List<byte[]> values ->
+            if (values.size() == 1) {
+                merged[name] = values[0]
+            } else if (name == 'META-INF/crafttweaker_at.cfg') {
+                def lines = new LinkedHashSet<String>()
+                values.each { lines.addAll(new String(it, 'UTF-8').split('\r?\n')) }
+                merged[name] = (lines.join('\n') + '\n').getBytes('UTF-8')
+                logger.lifecycle('Merged {} copies of CraftTweaker access transformers', values.size())
+            } else if (name in ['META-INF/fml_cache_annotation.json', 'META-INF/fml_cache_class_versions.json']) {
+                def records = new LinkedHashMap()
+                values.each { value ->
+                    def parsed = new JsonSlurper().parseText(new String(value, 'UTF-8'))
+                    if (!(parsed instanceof Map)) throw new GradleException("Invalid CraftTweaker metadata: " + name)
+                    parsed.each { key, data ->
+                        if (records.containsKey(key) && records[key] != data)
+                            throw new GradleException("Conflicting CraftTweaker metadata: " + name + " " + key)
+                        records[key] = data
+                    }
+                }
+                merged[name] = JsonOutput.toJson(records).getBytes('UTF-8')
+                logger.lifecycle('Merged {} copies of CraftTweaker metadata {}', values.size(), name)
+            } else {
+                throw new GradleException("Unexpected duplicate CraftTweaker archive entry: " + name)
+            }
+        }
+        def target = output.get().asFile
+        target.parentFile.mkdirs()
+        new ZipOutputStream(new FileOutputStream(target)).withCloseable { zip ->
+            merged.each { name, bytes ->
+                def entry = new ZipEntry(name)
+                entry.time = 0L
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+}

@@ -4,6 +4,9 @@
 
 ## 当前检查点
 
+- 2026-12-06 ZS 开发启动改用完整 CT 718 包，合并重复元数据后再重映射。preinit 材料查询与渲染脚本类型声明已修正，示例 addon 已安装。17 份实际脚本编译/字节码校验、97 项核心行为及完整 build/Spotless、2,038 项测试通过。入口为[运行依赖与脚本校验](crafttweaker.md#开发运行依赖与脚本字节码)和[验证记录](implementation-status.md#2026-12-06-zs-启动类加载与示例脚本修复)。下一步完整重启客户端复验实际加载。
+
+
 - 2026-12-06 ZS 增加 AE 物品文本及自定义组件注册。CustomTexts.register 直接接入 AE 注册表，开放显示、JSON 和网络编解码回调；Buffer、控制器与 TOP 文本采用 AE TextComponents。入口为[文本组件](text-components.md)与[验证记录](implementation-status.md#2026-12-06-ae-自定义文本的-zs-接口)。下一步复验双端脚本注册、物品名称本地化及自定义消息保存重进。
 
 

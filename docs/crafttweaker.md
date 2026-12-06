@@ -150,3 +150,14 @@ if (currentCount == 7 && !currentFlag && data.getInt("absent", 11) == 11
 | FTB/研究/数据库/五网络角色 | 实际actor/team权限、研究站阶段投料、下载/奖励/原生盘与数据库重启；最终并行物料/FE/网络费用及旧代补偿 |
 | GUI/工具/HEI/AE样板 | 既有构造器绑定/单格与整种替换/30秒及Shift滚轮；结构JEI完整169用料/候选/“原名-结构”输出并实际编码；默认选项与独立页重建 |
 | 复杂渲染 | machine/component/structure资源绑定、四pass、每slice/整structure锚点、front/top旋转与Y偏移、普通data动画及Gecko/Bloom视觉 |
+
+
+## 开发运行依赖与脚本字节码
+
+开发类路径必须把 CT API、ZenScript 和 MC 桥接放在同一个模组包中，禁止在运行时同时加载拆分的 SDK Jar；否则脚本编译能取得类型，执行器的父加载器却可能无法访问 PE 或 addon 类，产生 NoClassDefFoundError。项目使用 [CT 4.1.20.718 完整发行包](https://www.curseforge.com/minecraft/mc-mods/crafttweaker/files/9357132)。gradle/scripts/crafttweaker.gradle 的 prepareCraftTweakerDistribution 先合并该包中的重复 AT 规则及 FML 注解、类版本缓存，然后交给 MDG 重映射；此步骤保留全部类文件，重复元数据有冲突时必须报错。生产依赖重映射检查必须将该任务产物视为原始 SRG Jar，禁止在配置阶段打开尚未生成的文件。
+
+preinit 执行时 CT 的物品和流体括号缓存可能尚未建立。必须将材料构造安排到实际注册阶段，或仅对已经存在的原版注册项使用明确的原生注册表查询；禁止把空的括号结果继续传入资源需求。run 网络示例通过自己的 Resources.item/fluid 方法查询红石、水和岩浆，该测试助手不属于正式 API。
+
+ZS 推断为 any[] 的字符串数组在当前 SDK 的转换路径中可能生成无法通过 JVM 校验的调用。渲染示例的 passes 必须显式声明为 string[]。run/verification 的验证器在 SDK 编译后逐个加载生成的脚本与回调类并解析其方法及构造器，检查 VerifyError 和缺失类型；只做语法编译不能据此判断脚本可执行。涉及世界和游戏注册时序的脚本仍需完整启动复验。
+
+验证器会记录并排除 SDK 的原生 Any 空标记与共享 any 包适配器，字节码检查范围为脚本和回调本体；实际执行的核心脚本继续经过其真实运行路径，世界相关脚本留待游戏内执行。

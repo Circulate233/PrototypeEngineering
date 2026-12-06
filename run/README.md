@@ -8,7 +8,7 @@
 # 编译当前主类及开发示例模组并安装；不启动游戏。
 .\run\prepare-tests.ps1
 
-# 用真实SDK718编译全部15份脚本，执行既有核心行为检查；不启动游戏。
+# 用真实SDK718编译并校验全部实际脚本，执行既有核心行为检查；不启动游戏。
 .\run\verification\verify.ps1
 
 # 以下由用户执行，完整启动开发客户端；新增机器不能仅 /ct reload。
@@ -61,3 +61,5 @@
 7. [ME总成与连接纹理](scripts/README-me-assemblies.md)：6台实际机器/9配方、Java与ZS并行扩展、全PE方块27格连接纹理展台、真实样板和ME操作。
 
 [覆盖矩阵](COVERAGE.md)区分脚本编译、独立 JVM 行为、原生运行与视觉证据。2026-11-12 已通过全部21个addon Java编译、13脚本SDK编译及97核心断言，并安装addon。Minecraft、FTB、世界保存、ME网络/PAT、GUI/HEI与连接纹理画面仍待用户实际操作。IDEA本机MCP对run Java返回排除目录，错误/警告/弱警告均未取得分析结果。
+
+2026-12-06 开发运行改用包含 API、ZenScript 与 MC 桥接的完整 CT 718 发行包。preinit 的网络示例直接通过原生注册表查询水、岩浆和红石，渲染脚本显式声明 string[]。验证器逐个加载生成类以检查 JVM 字节码，仍不执行世界相关脚本。

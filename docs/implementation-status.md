@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-06 ZS 启动类加载与示例脚本修复
+
+用户启动日志包含执行期 PE/addon 类型缺失、preinit 原版材料括号解析失败，以及两份渲染脚本的 IAny/String 字节码校验失败。CT 开发依赖改为同版完整 718 发行包，将 API、编译器与 MC 桥接放入同一模组 Jar。原包带有三组重复元数据，prepareCraftTweakerDistribution 合并 AT 规则和 FML 注解/类版本缓存后交由 MDG 重映射；未知重复项或同键冲突必须报错。已核对 1,168 个类的原始字节完全保留，元数据条目和全部 AT 规则均保留，输出无重名条目。当前实际导出类路径只有一个 CT 包。入口见[开发依赖与字节码检查](crafttweaker.md#开发运行依赖与脚本字节码)。
+
+run 中的 preinit 网络机器改用其示例助手查询已经注册的原版水、岩浆和红石；两份渲染脚本将 passes 声明为 string[]。示例 addon 已重新编译并安装到 run/mods。验证器加载生成的脚本和回调类检查字节码，并记录排除 SDK 原生 Any 空标记与共享 any 包适配器；缓存已经取得的入口 Runnable，避免 SDK getMain 再次定义同名入口。验证失败继续保存错误并返回非零。17 份当前实际脚本全部编译和校验通过，两份核心脚本执行及 97 项原有行为检查通过。仅本地 geo 示例仍未加入 Git。
+
+完整离线 build、Spotless 与 323 个套件共 2,038 项测试通过，失败、错误和跳过均为零。证据为 build/ct-runtime-inspection/final-build.log、scripts-passed/script-verifier-result.json、scripts-passed/script-verifier.log 和 normalized-artifact-check.json。首次准备遇到完整包重复条目、配置期提前打开任务产物，以及验证器重复加载入口等问题，均已修正。未启动客户端或服务端，IDEA MCP 沿用此前暂时跳过的指示。下一步由用户完整重启开发客户端，复验实际类加载、preinit 材料查询和渲染机器注册。
+
 ## 2026-12-06 AE 自定义文本的 ZS 接口
 
 Text.item 直接创建 AE TextComponentItemStack。Text 公开 customType、customJson 和脚本类型的只读 customData。CustomTexts.register 将脚本类型直接登记到 AE CustomTextComponents，返回 TextType，可按类型创建文本或查询已注册的脚本类型；decodeJson 可以调用 Java 注册类型的原生解码器。默认重载使用 compound IData、SNBT JSON 与 NBT 网络格式，完整重载开放 renderer、JSON 写入/读取与网络写入/读取五个回调。[方法与脚本示例](text-components.md)。

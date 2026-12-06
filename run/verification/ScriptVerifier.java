@@ -136,7 +136,7 @@ public final class ScriptVerifier {
                 var fileReport = fileReports.get(index);
                 try {
                     verifier.compile(script, false);
-                } catch (java.io.IOException | RuntimeException failure) {
+                } catch (java.io.IOException | RuntimeException | Error failure) {
                     fileReport.put("compiler", "failed");
                     fileReport.put("failure", failure.toString());
                     report.put("failureFile", script.path().getFileName().toString());
@@ -172,7 +172,7 @@ public final class ScriptVerifier {
             report.put("nativePending", List.of("actual CT Mixin injection", "all non-core startup scripts with real Forge registries", "old visual addon catalog native startup", "World sampler/save/sync/network/research/GUI/HEI/render commands"));
             report.put("completed", true);
             System.out.println("CORE_API_CHECKS_RETURNED_SUCCESSFULLY");
-        } catch (java.io.IOException | RuntimeException failure) {
+        } catch (java.io.IOException | RuntimeException | Error failure) {
             report.put("failure", failure.toString());
             throw failure;
         } finally {
@@ -184,8 +184,8 @@ public final class ScriptVerifier {
     private void execute(Script script, Map<String, Object> fileReport) throws java.io.IOException {
         fileReport.put("executionStatus", "running");
         try {
-            compile(script, true).getMain().run();
-        } catch (java.io.IOException | RuntimeException failure) {
+            compile(script, true).run();
+        } catch (java.io.IOException | RuntimeException | Error failure) {
             fileReport.put("executionStatus", "failed");
             fileReport.put("executionFailure", failure.toString());
             throw failure;
@@ -196,7 +196,7 @@ public final class ScriptVerifier {
         fileReport.put("nativeMixinAndWorldPending", true);
     }
 
-    private ZenModule compile(Script script, boolean loadModule) throws java.io.IOException {
+    private Runnable compile(Script script, boolean loadModule) throws java.io.IOException {
         diagnostics.reset();
         var bytes = new Object2ObjectLinkedOpenHashMap<String, byte[]>();
         var global = registry.makeGlobalEnvironment(bytes);
@@ -213,7 +213,28 @@ public final class ScriptVerifier {
         if (!output.isBlank()) throw new IllegalStateException("SDK Compiler diagnostics for " + name + ":\n" + output);
         ZenModule.classes.clear();
         ZenModule.loadedClasses.clear();
-        return loadModule ? new ZenModule(bytes, ScriptVerifier.class.getClassLoader()) : null;
+        var module = new ZenModule(bytes, ScriptVerifier.class.getClassLoader());
+        var entry = java.util.Objects.requireNonNull(module.getMain(), "Compiled script entry");
+        var generatedLoader = entry.getClass().getClassLoader();
+        for (var className : bytes.keySet()) {
+            if (className.startsWith("any.")) {
+                System.out.println("SDK_SHARED_ANY_ADAPTER " + className);
+                continue;
+            }
+            if (bytes.get(className).length == 0) {
+                if (!className.endsWith("Any")) throw new IllegalStateException("Unexpected empty generated class: " + className);
+                System.out.println("SDK_NATIVE_ANY_MARKER " + className);
+                continue;
+            }
+            try {
+                var compiled = Class.forName(className, false, generatedLoader);
+                compiled.getDeclaredMethods();
+                compiled.getDeclaredConstructors();
+            } catch (ClassNotFoundException | LinkageError failure) {
+                throw new IllegalStateException("JVM verification failed for " + name + " class " + className, failure);
+            }
+        }
+        return loadModule ? entry : null;
     }
 
     private record Script(Path path, String loader, int priority, String source) {

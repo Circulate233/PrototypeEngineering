@@ -1,4 +1,5 @@
 apply from: 'gradle/scripts/helpers.gradle'
+apply from: 'gradle/scripts/crafttweaker.gradle'
 
 // Concrete GUIs use AEBaseGui. Keep ModularUI out of every project configuration, including
 // development/runtime classpaths and any future transitive mod dependency.
@@ -13,11 +14,7 @@ dependencies {
     }
     modImplementation 'mezz:jei:4.35.1'
     modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
-    // Script adapters are optional; the public Java API never links CraftTweaker classes.
-    modCompileOnly 'CraftTweaker2:CraftTweaker2-API:4.1.20.718'
-    modCompileOnly 'CraftTweaker2:CraftTweaker2-MC1120-Main:1.12-4.1.20.718'
-    modCompileOnly 'CraftTweaker2:ZenScript:4.1.20.718'
-    // Imported pools link optional source APIs only when their source mod is present.
+    modImplementation(files(tasks.named('prepareCraftTweakerDistribution')))
     modCompileOnly('curse.maven:industrialcraft-2-242638:3078604') { transitive = false }
     modCompileOnly('curse.maven:nuclearcraft-overhauled-336895:6605808') { transitive = false }
     modCompileOnly('curse.maven:tinkers-construct-74072:2902483') { transitive = false }
