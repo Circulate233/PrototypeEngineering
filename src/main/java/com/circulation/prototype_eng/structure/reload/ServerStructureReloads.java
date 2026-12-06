@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.structure.reload;
 
+import net.minecraftforge.event.world.BlockEvent;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
@@ -140,6 +141,17 @@ public final class ServerStructureReloads {
         current.coordinator.close();
         current.subscription.close();
         session = null;
+    }
+
+    @SubscribeEvent
+    public static void blockChanged(BlockEvent event) {
+        if (!(event instanceof BlockEvent.BreakEvent)
+            && !(event instanceof BlockEvent.EntityPlaceEvent)
+            && !(event instanceof BlockEvent.NeighborNotifyEvent)) return;
+        var world = event.getWorld();
+        var current = session;
+        if (world.isRemote || current == null || world.getMinecraftServer() != current.server) return;
+        current.coordinator.worldChanged(world, event.getPos());
     }
 
     @SubscribeEvent

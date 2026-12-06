@@ -18,6 +18,7 @@ import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
 import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.api.structure.StructureOperation;
 import com.circulation.prototype_eng.api.structure.StructurePlan;
+import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructurePredicateResult;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -54,6 +55,13 @@ public final class StructureRefresh {
     private BlockPos cachedController;
     @Nullable
     private StructurePlan cachedPlan;
+    private @Nullable StructureReadPlan observedReads;
+    private @Nullable StructureConfiguration observedConfiguration;
+
+    public boolean affected(BlockPos position) {
+        host.requireServerThread();
+        return observedReads != null && observedConfiguration == host.structureConfiguration() && observedReads.affects(position);
+    }
 
     public StructureRefresh(MachineLifecycle lifecycle, MachineStructureHost host) {
         this(lifecycle, host, () -> true);
@@ -254,7 +262,20 @@ public final class StructureRefresh {
             boolean applied = lifecycle.refreshStructure(
                 () -> pending == result.request && configurationCurrent(result.request.configuration),
                 () -> {
-                    var current = fresh(result.request.plan, work, worker);
+                    var current = result.evaluation;
+                    var prepared = result.discovery;
+                    if (prepared != null && prepared.complete()) {
+                        var proof = current.isCurrent(host, work);
+                        if (proof == BudgetResult.YIELDED) return null;
+                        if (proof == BudgetResult.ACCEPTED) {
+                            publicationStatus = current.status();
+                            diagnostics = current.failures();
+                            var assembly = validateBindings(prepared, work);
+                            if (assembly != null) return assembly;
+                            if (!work.take(0)) return null;
+                        }
+                    }
+                    current = fresh(result.request.plan, work, worker);
                     if (current == null) return null;
                     publicationStatus = current.status();
                     diagnostics = current.failures();
@@ -333,6 +354,10 @@ public final class StructureRefresh {
                 if (complete()) return true;
                 if (!planning.advance(work)) return false;
                 var plan = planning.result();
+                if (preparationOwner == owner && configurationCurrent(configuration)) {
+                    observedReads = plan.reads();
+                    observedConfiguration = configuration;
+                }
                 if (reusable && plan.planReusable() && preparationOwner == owner && lifecycle.state() == MachineLifecycle.State.LOADED
                     && !lifecycle.retired() && configurationCurrent(configuration)
                     && controller.equals(host.identity().controllerPos())) {
@@ -350,6 +375,8 @@ public final class StructureRefresh {
         cachedConfiguration = null;
         cachedController = null;
         cachedPlan = null;
+        observedReads = null;
+        observedConfiguration = null;
     }
 
     /**
@@ -360,6 +387,7 @@ public final class StructureRefresh {
     public StructureOperation<@Nullable StructureAssembly> beginDiscovery(Result result) {
         host.requireServerThread();
         var operation = new AssemblyOperation(result.evaluation);
+        result.discovery = operation;
         return new StructureOperation<>() {
             @Override
             public boolean advance(RecipeWorkBudget work) {
@@ -393,7 +421,12 @@ public final class StructureRefresh {
             if (verified != null) diagnostics = verified.failures();
             return null;
         }
-        if (assembly.match() == null) return assembly;
+        return validateBindings(operation, work);
+    }
+
+    private @Nullable StructureAssembly validateBindings(AssemblyOperation operation, RecipeWorkBudget work) {
+        var assembly = operation.result();
+        if (assembly == null || assembly.match() == null) return assembly;
         for (int index = 0; index < operation.orderedPositions.size(); index++) {
             var position = operation.orderedPositions.get(index);
             if (!work.take()) return null;
@@ -467,6 +500,7 @@ public final class StructureRefresh {
     public static final class Result {
         private final Request request;
         private final StructureEvaluation evaluation;
+        private @Nullable AssemblyOperation discovery;
 
         private Result(Request request, StructureEvaluation evaluation) {
             this.request = request;

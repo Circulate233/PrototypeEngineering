@@ -651,21 +651,12 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         // Session publication can briefly be unavailable during reload; metadata conservatively revokes formation.
         if (view == null && metadata.formed())
             metadata = new ControllerDisplayData(metadata.type(), metadata.orientation(), false, metadata.generation(), metadata.sequence());
-        var parts = snapshot == null ? List.<ControllerRenderChunks.Part>of() : ControllerRenderChunks.split(snapshot);
         var ordinary = dataSnapshots.observe(loaded ? original : null, metadata.generation());
         boolean dataChanged = ordinary != serverDataSnapshot;
-        var ordinaryParts = dataChanged ? ControllerRenderChunks.split(ordinary, metadata, dataSession) : dataParts;
         var bindings = loaded ? original.components().assemblyBindings() : List.<ComponentMap.SavedBinding<MachineInstance, ?>>of();
         var animationState = loaded ? original.components().get(MachineAnimationState.TYPE) : null;
         if (epoch != attachmentEpoch || !isAttached() || machine() != original || displaySequence != previousSequence)
             return;
-        displaySequence = nextSequence;
-        serverDisplay = metadata;
-        serverRender = snapshot;
-        renderParts = parts;
-        serverDataSnapshot = ordinary;
-        dataParts = ordinaryParts;
-        if (dataChanged) serverDataDisplay = metadata;
         renderMachine = original;
         renderConfiguration = configuration;
         renderMatch = loaded ? lifecycle.structureMatch() : null;
@@ -673,6 +664,26 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         renderBindings = bindings;
         renderCatalog = view;
         markDirty();
+        if (serverRender != null && snapshot != null && ControllerRenderSnapshots.sameContents(serverRender, snapshot)) {
+            if (dataChanged) {
+                var ordinaryParts = ControllerRenderChunks.split(ordinary, metadata, dataSession);
+                displaySequence = nextSequence;
+                serverDataSnapshot = ordinary;
+                dataParts = ordinaryParts;
+                serverDataDisplay = metadata;
+                ControllerRenderSync.dataOnly(this, ordinaryParts);
+            }
+            return;
+        }
+        var parts = snapshot == null ? List.<ControllerRenderChunks.Part>of() : ControllerRenderChunks.split(snapshot);
+        var ordinaryParts = dataChanged ? ControllerRenderChunks.split(ordinary, metadata, dataSession) : dataParts;
+        displaySequence = nextSequence;
+        serverDisplay = metadata;
+        serverRender = snapshot;
+        renderParts = parts;
+        serverDataSnapshot = ordinary;
+        dataParts = ordinaryParts;
+        if (dataChanged) serverDataDisplay = metadata;
         var state = world.getBlockState(pos);
         world.notifyBlockUpdate(pos, state, state, 3);
         ControllerRenderSync.remaining(this, parts);

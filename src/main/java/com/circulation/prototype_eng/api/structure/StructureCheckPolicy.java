@@ -9,8 +9,9 @@ import java.time.Duration;
  * Local structure work policy; a retained attempt never renews its deadline.
  */
 public record StructureCheckPolicy(long workUnits, Duration sliceTime, Duration timeout, FinalMode finalMode) {
-    public static final StructureCheckPolicy DEFAULT = new StructureCheckPolicy(4096, Duration.ofMillis(5), Duration.ofSeconds(5), FinalMode.COOPERATIVE);
+    public static final StructureCheckPolicy DEFAULT = new StructureCheckPolicy(Long.MAX_VALUE, Duration.ofMillis(5), Duration.ofSeconds(5), FinalMode.COOPERATIVE);
 
+    @SuppressWarnings("unused")
     public StructureCheckPolicy(long workUnits, Duration timeout, FinalMode finalMode) {
         this(workUnits, Duration.ofMillis(50), timeout, finalMode);
     }
@@ -95,6 +96,7 @@ public record StructureCheckPolicy(long workUnits, Duration sliceTime, Duration 
             atomicTimeInsufficient = true;
         }
 
+        @SuppressWarnings("unused")
         public boolean needsAtomicTime() {
             return atomicTimeInsufficient;
         }

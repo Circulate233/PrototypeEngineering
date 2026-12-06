@@ -66,25 +66,29 @@ public final class ControllerRenderSync {
      * First part is delivered by the original notifyBlockUpdate/getUpdatePacket path.
      */
     public static void remaining(MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts) {
-        remaining(tile, parts, false);
+        watching(tile, parts, false, 1);
     }
 
     public static void remainingData(MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts) {
-        remaining(tile, parts, true);
+        watching(tile, parts, true, 1);
     }
 
-    private static void remaining(MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts, boolean ordinary) {
+    public static void dataOnly(MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts) {
+        watching(tile, parts, true, 0);
+    }
+
+    private static void watching(MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts, boolean ordinary, int start) {
         if (!(tile.getWorld() instanceof WorldServer world))
             throw new IllegalStateException("Render sync requires a server world");
         requireOwner(world);
-        if (parts.size() <= 1 || !attached(world, tile) || currentParts(tile, ordinary) != parts) return;
+        if (parts.size() <= start || !attached(world, tile) || currentParts(tile, ordinary) != parts) return;
         var position = tile.getPos();
         var entry = world.getPlayerChunkMap().getEntry(position.getX() >> 4, position.getZ() >> 4);
         if (entry == null) return;
         var elements = entry.getWatchingPlayers();
         for (int index2 = 0; index2 < elements.size(); index2++) {
             var player = elements.get(index2);
-            send(world, tile, parts, player, player.connection, 1, ordinary, null);
+            send(world, tile, parts, player, player.connection, start, ordinary, null);
         }
     }
 

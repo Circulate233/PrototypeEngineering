@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.structure.reload;
 
+import net.minecraft.world.World;
+import net.minecraft.util.math.BlockPos;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
@@ -68,6 +70,11 @@ public final class StructureReloadCoordinator {
         var registration = new Registration(this, updates);
         registrations.put(updates, registration);
         return registration;
+    }
+
+    public void worldChanged(World world, BlockPos position) {
+        requireOwner();
+        for (var updates : registrations.keySet()) updates.worldChanged(world, position);
     }
 
     @SuppressWarnings("resource") // Removal retires the exact handle; close delegates back to this operation.

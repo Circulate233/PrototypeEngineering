@@ -66,7 +66,10 @@ class StaticJeiFallbackTest {
 
     private static RecipeRegistry.Snapshot snapshot(RecipePool... pools) {
         var registry = new RecipeRegistry();
-        for (var pool : pools) registry.register(pool);
+        for (var pool : pools) {
+            registry.register(pool);
+            for (var recipe : pool.recipes()) registry.declareRevision(recipe, "v1");
+        }
         registry.freeze(List.of());
         return registry.snapshot();
     }
@@ -76,6 +79,24 @@ class StaticJeiFallbackTest {
         displays.register(RecipeRequirements.RESOURCES, provider);
         displays.freeze();
         return displays;
+    }
+
+    @Test
+    void anAuthoritativeManifestRetainsUnchangedStaticPagesAlongsideDefaultPages() {
+        var renderer = new PageRenderer(true);
+        var declarations = new ClientRecipeDeclarations();
+        var state = new ClientRecipeDefinitions(declarations, renderer);
+        state.runtimeReady();
+        var key = new RecipeDeclarationKey(id("initial"), "v1");
+        declarations.register(key, renderer.baseline.snapshot(), renderer.baseline.displays());
+        var connection = new Object();
+        state.connected(connection);
+        var manifest = RecipeDefinitionManifest.capture(UUID.randomUUID(), key, renderer.baseline.snapshot());
+        byte[] encoded = RecipeDefinitionManifestCodec.encode(manifest);
+        assertTrue(state.receive(connection, RecipeDefinitionManifestPacket.part(manifest, encoded, 0)));
+        assertEquals(manifest, state.applied());
+        assertEquals(List.of(renderer.defaultRecipe, renderer.customRecipe), renderer.wrappers.stream().map(RecipePoolJeiRecipe::recipe).toList());
+        assertTrue(renderer.wrappers.stream().allMatch(RecipePoolJeiRecipe::isCurrent));
     }
 
     @Test
@@ -270,9 +291,10 @@ class StaticJeiFallbackTest {
         @Override
         public ClientRecipeDefinitions.ApplyResult apply(ClientRecipeDeclarations.Declaration declaration) {
             var recipes = pages.ownedRecipes(declaration.snapshot().orderedPools());
-            var descriptions = declaration.displays().snapshot(recipes);
+            var descriptions = declaration.displays().snapshot(recipes, previousProviders, measured);
             return install(new PrototypeJeiPlugin.Definitions(declaration.snapshot(), declaration.displays()), descriptions,
-                pages.tryPrepareUpdates(declaration.snapshot().orderedPools(), descriptions));
+                PrototypeJeiPlugin.prepareStaticPages(pages.pages(), declaration.snapshot(), descriptions, measured,
+                    pageDataCurrent && declaration.displays().sameProviders(previousProviders)));
         }
 
         private ClientRecipeDefinitions.ApplyResult install(PrototypeJeiPlugin.Definitions definitions,

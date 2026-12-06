@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.jei;
 
+import com.circulation.prototype_eng.PrototypeEngineering;
 import ae2.api.integrations.hei.IngredientConverters;
 import ae2.container.me.patternencode.ContainerPEATerm;
 import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
@@ -178,13 +179,11 @@ public class PrototypeJeiPlugin implements IModPlugin {
             if (!RecipePoolJeiRegistry.INSTANCE.acceptsPools(snapshot.orderedPools()))
                 return rejectGeneration("JEI replacement changed the pool set or category bindings", capturedInvalidation, token, previous, wrappers, registry, gui);
             var recipes = RecipePoolJeiRegistry.INSTANCE.ownedRecipes(snapshot.orderedPools());
-            var descriptions = staticInitial && previous != null
+            var descriptions = previous != null
                 ? displays.snapshot(recipes, previous.displays, previous.descriptions) : displays.snapshot(recipes);
-            var updates = staticInitial
-                ? prepareStaticPages(RecipePoolJeiRegistry.INSTANCE.pages(), snapshot, descriptions,
+            var updates = prepareStaticPages(RecipePoolJeiRegistry.INSTANCE.pages(), snapshot, descriptions,
                 previous == null ? null : previous.descriptions,
-                pageDataCurrent && previous != null && displays.sameProviders(previous.displays))
-                : RecipePoolJeiRegistry.INSTANCE.tryPrepareUpdates(snapshot.orderedPools(), descriptions);
+                pageDataCurrent && previous != null && displays.sameProviders(previous.displays));
             if (updates == null)
                 return rejectGeneration("A JEI page does not support definition updates", capturedInvalidation, token, previous, wrappers, registry, gui);
             var allDisplays = new ObjectArrayList<JeiRecipeDisplay>();
@@ -266,7 +265,11 @@ public class PrototypeJeiPlugin implements IModPlugin {
         token.revoke();
         if (previous != null) previous.token.revoke();
         JeiRecipeInputs.reset();
-        if (invalidationEpoch == expectedInvalidation) unreadyReason = reason;
+        if (invalidationEpoch == expectedInvalidation) {
+            if (!reason.equals(unreadyReason))
+                PrototypeEngineering.LOGGER.warn("JEI recipe generation rejected: {}", reason);
+            unreadyReason = reason;
+        }
         try {
             HeiRecipeGeneration.closeLayout(Minecraft.getMinecraft(), gui);
             HeiRecipeGeneration.hideAll(new HeiRecipeGeneration.NativeAccess(registry), previous == null ? List.of() : previous.wrappers, wrappers);

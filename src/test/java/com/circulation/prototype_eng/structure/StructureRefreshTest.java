@@ -69,6 +69,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -162,6 +163,37 @@ class StructureRefreshTest {
                 throw failure;
             }
         }, BlockOrientation.NORTH_UP);
+    }
+
+    @Test
+    void completedDiscoveryReusesBindingsAndRediscoversAReplacedHatch() {
+        var fixture = new Fixture();
+        var initial = new ExternalHatch();
+        fixture.host.bindings.put(FIRST, new StructureHatchBinding(initial, initial, null, null));
+        var result = fixture.result();
+        assertNotNull(fixture.refresh.beginDiscovery(result).run());
+        var validationReads = new AtomicInteger();
+        fixture.host.onDiscovery = _ -> validationReads.incrementAndGet();
+        assertTrue(fixture.refresh.publish(result));
+        assertEquals(1, validationReads.get());
+        assertEquals(List.of(initial), Objects.requireNonNull(fixture.machine.components().get(MachineHatches.TYPE)).resources());
+        var successor = fixture.result();
+        assertNotNull(fixture.refresh.beginDiscovery(successor).run());
+        var replacement = new ExternalHatch();
+        fixture.host.bindings.put(FIRST, new StructureHatchBinding(replacement, replacement, null, null));
+        assertTrue(fixture.refresh.publish(successor));
+        assertEquals(List.of(replacement), Objects.requireNonNull(fixture.machine.components().get(MachineHatches.TYPE)).resources());
+    }
+
+    @Test
+    void changedFactsAfterDiscoveryAreRematchedBeforeInstallation() {
+        var fixture = new Fixture();
+        var result = fixture.result();
+        assertNotNull(fixture.refresh.beginDiscovery(result).run());
+        fixture.host.values.put(FIRST, "missing");
+        assertTrue(fixture.refresh.publish(result));
+        assertFalse(fixture.lifecycle.formed());
+        assertEquals(FIRST, fixture.lifecycle.structureMismatchPosition());
     }
 
     @Test

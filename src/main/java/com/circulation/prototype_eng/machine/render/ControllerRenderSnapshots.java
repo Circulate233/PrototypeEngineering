@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.machine.render;
 
+import java.util.Objects;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
 import com.circulation.prototype_eng.api.machine.render.MachineAnimationState;
@@ -23,6 +24,16 @@ import java.util.function.BooleanSupplier;
  */
 public final class ControllerRenderSnapshots {
     private ControllerRenderSnapshots() {
+    }
+
+    public static boolean sameContents(MachineRenderSnapshot first, MachineRenderSnapshot second) {
+        var a = first.display();
+        var b = second.display();
+        return a.generation() == b.generation() && a.formed() == b.formed() && a.orientation() == b.orientation()
+            && a.type().equals(b.type()) && first.catalog().equals(second.catalog())
+            && first.controller().equals(second.controller()) && Objects.equals(first.structure(), second.structure())
+            && first.occurrences().equals(second.occurrences()) && first.positions().equals(second.positions())
+            && first.components().equals(second.components()) && Objects.equals(first.animation(), second.animation());
     }
 
     @SuppressWarnings("DataFlowIssue")

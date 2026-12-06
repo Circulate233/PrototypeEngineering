@@ -12,10 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Run before CMH's default-priority HEAD hook and protect only our registered replacement TESR.
- */
-@Mixin(value = TileEntityRendererDispatcher.class, priority = 1100)
+@Mixin(value = TileEntityRendererDispatcher.class, priority = 900)
 public abstract class TileEntityRendererDispatcherMachineMixin {
     @Redirect(method = "render(Lnet/minecraft/tileentity/TileEntity;FI)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/tileentity/TileEntity;getMaxRenderDistanceSquared()D"))
     private double prototype_eng$typedModelDistance(TileEntity tile) {

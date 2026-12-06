@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.machine;
 
+import net.minecraft.world.World;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineController;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
@@ -18,6 +19,7 @@ import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
 import com.circulation.prototype_eng.structure.StructureRefresh;
 import com.circulation.prototype_eng.structure.reload.ServerStructureReloads;
+import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;
@@ -96,9 +98,19 @@ public class ControllerStructureUpdates {
         ServerStructureReloads.attach(scheduler, this);
     }
 
-    /**
-     * Called by the server tile tick; tick zero must perform the first check.
-     */
+    public void requestCheck(BlockPos position) {
+        host.requireServerThread();
+        if (current == null && dismantling == 0 && refresh.affected(position)) {
+            checked = false;
+            nextCheckAt = lastTick;
+        }
+    }
+
+    public void worldChanged(World world, BlockPos position) {
+        host.requireServerThread();
+        if (host.world() == world) requestCheck(position);
+    }
+
     public void tick(long now) {
         host.requireServerThread();
         lastTick = now;

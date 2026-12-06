@@ -1,5 +1,15 @@
 # 结构定义、快照与匹配
 
+## 2026-12-06 世界模型与复查更新
+
+控制器渲染器必须先于 CMH 的隐藏判断返回自身的机器渲染器。Mixin 的 HEAD 回调会插到方法头部，当前保护使用 900 优先级，在 CMH 的默认优先级回调插入后再插入；禁止仅凭较高优先级推断实际执行顺序，必须检查联合转换后的字节码。
+
+未变化的成型事实必须保留当前渲染快照。只有成型、方向、附件代、目录、结构位置、组件或动画内容变化才发送新几何；普通数据更新必须使用独立 DataOnly 分片，否则重复撤销快照会反复取消世界方块隐藏。
+
+默认检查保留 5 ms 软片和 5 秒总截止时间，工作量上限默认为 Long.MAX_VALUE，由时间片控制让出。调用方显式设置的单位上限仍生效。已经完成的仓室和组件发现必须在发布前验证读取事实与提供者身份后复用，禁止丢弃后无条件重新发现全部位置。事实或绑定改变时重新匹配、发现，再执行同一发布校验。
+
+StructureReadPlan.affects(position) 对已声明的单点查询及区域查询判断位置是否相关。服务端方块破坏、放置和邻居通知在相关时请求下一 tick 检查；执行中的检查继续保留原截止时间和发布校验，周期检查继续覆盖其他外部变化。验证及测试存档迁移见[实施记录](implementation-status.md#2026-12-06-世界-geo-闪烁结构检查和-jei-注册修复)。
+
 ## 2026-12-06 geo 显示与结构复查
 
 世界中的机器、组件和结构 geo 必须等待服务端成型快照后绘制。失去成型状态后必须撤销模型与世界方块隐藏。结构预览默认展示搭建方块，只有三维视图开启成型预览后才展示 geo；隐藏方块的线框、悬停框、选中框和材料高亮必须遵守同一可见性判定，控制器也包含在根结构隐藏规则中。
@@ -76,7 +86,7 @@ BlockOption 独立保存完整 properties 与浅 NBT，按名称/合法值还原
 
 准备完成包括真实 discovery，但任何准备前缀和仓室/port 候选都不授权安装。默认 cooperative 的最终尾部在同一个 owner 窗口重新执行完整实际 host capture、原 worker rematch/实际退出、used facts 与真实 whole-area virtual、provider/absence/capability/isValid、准确配置/attachment 证明，再通过原 lifecycle gate 单次安装完整树、仓室、ports 与成型通知。成功和真实失配都先完成证明；改变事实的旧失配不能清 accepted formation。图节点的 declared/pending soft edges 先无权逐项准备，整组 owner/type ID/revision 预检在任何写之前完成，同 ID counterfeit 或 stale group 不得部分安装。原普通 map、dependency order cache、cleanup、reload/retire/join 路径保持。
 
-`StructureCheckPolicy.DEFAULT` 为每软片4096 units/5 ms、同一次 attempt固定5秒 deadline。默认 finalMode COOPERATIVE 允许首真实 tick 和完整 final tail 超过软片，记录实际 load/bind/capture、比较、发现、复制、安装、listener、强制 close 的阶段成本与真实等待耗时，不更新原 deadline。STRICT 保留合法 accepted 状态，不装未验证树，额度/时间不足明确 NEEDS_MORE_BUDGET；三单位 live read 原子最小量由 `requiredAtomicUnits()` 报告，没有事实进展的过短借用窗口也明确不足。未知公开 reader/copier/comparator/provider/listener 是实际执行的合作边界，不能强制中断或用异常 yield。
+`StructureCheckPolicy.DEFAULT` 当前为每软片 5 ms、同一次 attempt 固定 5 秒 deadline；默认单位上限为 Long.MAX_VALUE，显式配置单位上限继续生效。默认 finalMode COOPERATIVE 允许首真实 tick 和完整 final tail 超过软片，记录实际 load/bind/capture、比较、发现、复制、安装、listener、强制 close 的阶段成本与真实等待耗时，不更新原 deadline。STRICT 保留合法 accepted 状态，不装未验证树，额度/时间不足明确 NEEDS_MORE_BUDGET；三单位 live read 原子最小量由 `requiredAtomicUnits()` 报告，临时借用时间不足时返回 YIELD，不能永久等待修改预算。未知公开 reader/copier/comparator/provider/listener 是实际执行的合作边界，不能强制中断或用异常 yield。
 
 首检查机会属于准确 loaded/configured host、world 和 lifecycle attachment，不以 world time==0 判定；第一个实际 tick 在 owner 完整处理，先于普通工作与成型广播，load-era UNAVAILABLE 不消耗该机会。UNAVAILABLE、YIELD、NEEDS_MORE_BUDGET 保留合法 accepted 树/formed/hatches/slots，通过独立 structure readiness 暂停配方，不用会取消 process 的 recipeWorkAllowed=false。只有真实已加载失配或真正 owner/config/world 撤权走原撤销；当前 pre-Request planning/capture 异常精确故障本 preparation owner，旧失败不污染 replacement。
 

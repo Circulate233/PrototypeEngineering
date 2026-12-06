@@ -38,6 +38,7 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -444,14 +445,14 @@ class ControllerStructureUpdatesTest {
             fixture.host.value = "missing";
             fixture.tick(0);
             assertFalse(fixture.lifecycle().formed());
-            fixture.updates.checkPolicy(new StructureCheckPolicy(4096, java.time.Duration.ofMillis(10),
-                java.time.Duration.ofSeconds(5), StructureCheckPolicy.FinalMode.COOPERATIVE));
+            fixture.updates.checkPolicy(new StructureCheckPolicy(4096, Duration.ofMillis(10),
+                Duration.ofSeconds(5), StructureCheckPolicy.FinalMode.COOPERATIVE));
             fixture.host.workerRead = () -> {
             };
             fixture.host.onBorrow = () -> {
                 fixture.host.onBorrow = () -> {
                 };
-                long until = System.nanoTime() + java.time.Duration.ofMillis(30).toNanos();
+                long until = System.nanoTime() + Duration.ofMillis(30).toNanos();
                 while (System.nanoTime() < until) Thread.onSpinWait();
             };
             fixture.tick(5);
@@ -469,6 +470,26 @@ class ControllerStructureUpdatesTest {
             while (!fixture.lifecycle().formed() && now < 300) fixture.tick(now++);
             assertTrue(fixture.lifecycle().formed());
             assertEquals(StructureCheckPolicy.Status.MATCHED, fixture.updates.checkStatus());
+        }
+    }
+
+    @Test
+    void changedPlannedBlocksRequestTheNextTickWithoutWaitingForThePeriodicCooldown() {
+        try (var fixture = new Fixture()) {
+            fixture.tick(0);
+            assertTrue(fixture.lifecycle().formed());
+            int publications = fixture.changes;
+            fixture.updates.requestCheck(new BlockPos(50, 50, 50));
+            fixture.tick(1);
+            assertEquals(publications, fixture.changes);
+            fixture.host.value = "missing";
+            fixture.updates.requestCheck(BODY);
+            fixture.tick(2);
+            assertFalse(fixture.lifecycle().formed());
+            fixture.host.value = "body";
+            fixture.updates.requestCheck(BODY);
+            fixture.tick(3);
+            assertTrue(fixture.lifecycle().formed());
         }
     }
 

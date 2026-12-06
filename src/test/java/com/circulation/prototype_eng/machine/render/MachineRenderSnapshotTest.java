@@ -46,6 +46,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -72,6 +73,24 @@ class MachineRenderSnapshotTest {
             new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, YES))), 1, 1, new BlockPos(0, 0, -3), List.of(), List.of());
         return new TemplateStructure(id("root"), BlockOrientation.NORTH_UP, new BlockPos(2, 1, 0), true,
             new StructurePattern(new BlockPos2ObjectMap<>(Map.of(new BlockPos(3, 0, 0), YES))), List.of(), List.of(first, second, zero));
+    }
+
+    @Test
+    void unchangedPeriodicGeometryKeepsItsRenderGenerationWhileChangesArePublished() {
+        try (var fixture = new Fixture(nested(), BlockOrientation.NORTH_UP)) {
+            fixture.accept();
+            var initial = fixture.capture();
+            var d = initial.display();
+            var next = new MachineRenderSnapshot(new ControllerDisplayData(d.type(), d.orientation(), d.formed(), d.generation(), d.sequence() + 1),
+                initial.catalog(), initial.controller(), initial.structure(), initial.occurrences(), initial.positions(), initial.components(), initial.animation());
+            assertTrue(ControllerRenderSnapshots.sameContents(initial, next));
+            var broken = new MachineRenderSnapshot(new ControllerDisplayData(d.type(), d.orientation(), false, d.generation(), d.sequence() + 1),
+                initial.catalog(), initial.controller(), initial.structure(), List.of(), List.of(), initial.components(), initial.animation());
+            assertFalse(ControllerRenderSnapshots.sameContents(initial, broken));
+            var animated = new MachineRenderSnapshot(next.display(), initial.catalog(), initial.controller(), initial.structure(), initial.occurrences(),
+                initial.positions(), initial.components(), new MachineAnimationState.Snapshot(1, List.of("active")));
+            assertFalse(ControllerRenderSnapshots.sameContents(initial, animated));
+        }
     }
 
     @Test

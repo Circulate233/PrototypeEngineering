@@ -1,5 +1,21 @@
 # 实施进度
 
+## 2026-12-06 世界 geo 闪烁、结构检查和 JEI 注册修复
+
+通过 Arthas 附加用户自行重新启动的客户端 16020，读取实际类来源、模型提交与隐藏资格、结构检查耗时及 JEI 拒绝原因。实际 TileEntityRendererDispatcher 字节码先执行 CMH 的 HEAD 回调并返回 null，PE 原 1100 优先级保护回调随后才执行。现使用 900 优先级，使保护代码在 CMH 注入后插入方法头并先执行。独立检查联合加载当前编译的 PE 与实际 CMH mixin，通过真实 CleanMix/Mixin 0.8.7 转换及控制流遍历，确认三个返回路径均先经过 PE 保护；原 1100 优先级对照明确失败。源码与日志在 build/geo-world/MixinReturnCheck.java、mixin-run.log、mixin-old-run.log，原客户端导出的类及反汇编在 dump/ 和 dispatcher-dump.txt。该检查覆盖实际联合注入顺序，没有启动 Minecraft 客户端或服务端。
+
+周期复查原来每次创建相同内容的新渲染快照，导致客户端撤销模型和方块隐藏资格。ControllerRenderSnapshots.sameContents 比较实际成型、朝向、目录、结构位置、组件和动画事实，未变化时保留原渲染序号和分片；普通数据单独变化时沿原生 SPacketUpdateTileEntity 的 DataOnly 分片发送，不再重发模型几何。真实结构、朝向、动画或附件代变化仍发布新快照。
+
+实际运行中，检查片通常耗时约 1～2 ms，却被 4,096 工作量上限反复拆到后续 tick；发布阶段还重新发现并丢弃已完成的仓室与组件结果，观测到该阶段约 61 ms。默认策略现由 5 ms 时间片限制，不再额外按 4,096 次操作截断；显式工作量额度、固定 5 秒总截止时间和严格模式继续生效。发布复用已完成的发现结果，先验证实际读取，再验证仓室及组件提供者身份；变化时重新匹配或发现，禁止安装旧绑定。BreakEvent、EntityPlaceEvent 和 NeighborNotifyEvent 按 StructureReadPlan 的点和区域索引请求下一 tick 复查，不等周期冷却，不反复重启执行中的检查。
+
+独立对比使用测试脚本的全部 6,740 个实际坐标，执行原调度器、模板匹配与模拟事实源。修改前稳定需要 48 片，累计执行与等待耗时约 45～68 ms；修改后预热后的四轮需要 9、7、7、6 片，累计约 51、41、42、35 ms，操作计数由约 451,623 降至 263,240～263,705。按 50 ms tick 换算，检查跨 tick 时间由约 2.4 秒降至约 0.3～0.45 秒；首次较冷的一轮需要 12 片。这里没有真实 World/chunk 访问，不能将换算值当作修复后游戏内实测，也没有据此声称超过 MMCE。证据为 build/geo-world/StructureBenchmark.java、dream-cells.txt、old/bench.log 和 bench.log。
+
+客户端 JEI 的实际拒绝原因为 A JEI page does not support definition updates。服务端初始声明到达时，曾要求所有页面支持替换，即使静态页面的池、配方对象、展示器及已量测内容都没有变化，也拒绝整批配方。现统一复用未变化的静态页面，真正变化的自定义页面仍须提供 prepareUpdate；拒绝时输出日志。研究下载、导入共用的箭头改为与 AE 充能器相同的 ae2:textures/guis/jei.png，截取 0,0 的 24×17 区域，使用其透明背景。
+
+idle_cycle 是此前本地 geo 测试脚本额外添加的无输入配方，默认动画并不依赖它。现移除测试机的配方池、处理器和工位声明，版本更新为 run-geo-v2。经用户明确批准，已迁移 run 测试存档中 (-302,4,-1212) 的唯一梦之能量核心：仅删除 work_slots 和对应 recipe_scanner 的保存组件并更新声明版本，保留调度、归属及全部结构方块。原区域文件备份为 build/geo-world/save-migration/dream-core-before.mca，修改文件、SHA-256 和批准记录为同目录 after 文件及 applied.json。重新读取后组件仅为 scheduling、ownership。未修改生产恢复规则来忽略旧版本或未知组件，脚本、模型、区域文件与备份均未加入 Git。
+
+最终完整离线 build、Spotless、325 个套件共 2,048 项测试通过，失败、错误与跳过为零。新增回归覆盖静态 JEI 页的服务端声明确认、发现结果复用与绑定替换、事实改变后的重匹配、方块变化后的及时检查和相同几何的快照复用。17 份实际 ZS 脚本、回调字节码与 97 项核心行为检查通过，addon 已重新构建安装。16 个修改 Java 的本机 IDEA MCP errorsOnly:false 全级检查均为零，IDEA 定向构建在首次超时后复查成功。四份 Markdown 无错误；原有历史区域仍有 30 个失效路径警告和 4 个表格格式弱警告，新增内容没有诊断。证据集中在 build/geo-world/final-build.log、idea-final-problems.json、addon.log、script-verification.log 和 scripts/script-verifier-result.json。下一步完整启动客户端，复验稳定成型模型、拆块与补块响应、全部 JEI 页面及研究箭头；本轮未启动游戏验证修改后的实际世界画面。
+
 ## 2026-12-06 geo 纹理成型状态与预览线框修复
 
 模型通道曾直接使用 glActiveTexture，并由 glPopAttrib 恢复实际纹理绑定，Minecraft 的 GlStateManager 缓存却保留模型纹理，后续同纹理绘制可能跳过绑定并采样方块图集。现在通过 GlStateManager 切换单元，退出通道前恢复两个纹理单元的绑定及原活动单元，原生属性恢复后重置颜色缓存。删除结束时强制绑定方块图集的操作。VBO 和客户端数组绘制均暂时关闭继承的光照贴图坐标数组，结束后恢复原数组，防止世界数组覆盖模型的固定亮度。

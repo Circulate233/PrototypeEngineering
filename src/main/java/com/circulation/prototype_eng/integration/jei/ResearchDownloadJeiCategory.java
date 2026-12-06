@@ -39,7 +39,7 @@ final class ResearchDownloadJeiCategory implements IRecipeCategory<ResearchDownl
         this.title = title;
         this.recipes = recipes;
         this.font = font;
-        arrow = helper.createDrawable(new ResourceLocation("jei", "textures/gui/gui_vanilla.png"), 82, 128, 24, 17);
+        arrow = helper.createDrawable(new ResourceLocation("ae2", "textures/guis/jei.png"), 0, 0, 24, 17);
         language = Minecraft.getMinecraft().gameSettings.language;
         int height = 34;
         for (int index = 0; index < recipes.size(); index++) height = Math.max(height, recipes.get(index).height());
