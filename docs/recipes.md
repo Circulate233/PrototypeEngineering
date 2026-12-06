@@ -506,8 +506,10 @@ PRE/POST 中的外部效果必须通过 event.transaction(EventTransaction.creat
 
 Java 的 ProcessResult.message() 返回 ITextComponent。显式文本通过原生组件构造 Blocked/Failure，旧 reason 和 arguments 构造方法保留，并通过 TextComponentTranslation 在客户端解释。ZS 可用 Result.success、Result.blocked(Text)、Result.failure(destructRecipe, Text) 创建结果包装，并读取 successful、blocked、failed、destructRecipe 和 message。EventTransaction.result(result) 可用于已有事务式事件 API。
 
-消息通过 PacketBuffer.writeTextComponent/readTextComponent 发送，保存时使用 Minecraft 的组件 JSON。服务端保留组件类型、翻译键和参数、兄弟组件及 Style，客户端按本地语言格式化。控制器状态行支持原生文本样式、悬停和点击事件。TOP 通过 AE 采集相同消息，再由可选原生元素传输和绘制；每条失败消息附带工位名称。Waila 在客户端格式化同一组件。
+消息通过 AE TextComponents.writeToPacket/readFromPacket 发送，支持 AE 自定义组件及其注册编解码器；保存时使用 Minecraft 的组件 JSON。服务端保留组件类型、翻译键和参数、兄弟组件及 Style，客户端按本地语言格式化。控制器状态行支持原生文本样式、悬停和点击事件。TOP 通过 AE 采集相同消息，再由可选原生元素传输和绘制；每条失败消息附带工位名称。Waila 在客户端格式化同一组件。
 
 Text 提供 literal、translate、translateComponents、score、selector、keybind、fromJson/toJson、append、style/withStyle，以及颜色、字体、插入、点击与悬停的便捷方法。Style 包装提供对应字段的读取、修改、父样式和清除点击/悬停方法，所有修改方法返回独立包装值。translate 接收字符串数组，translateComponents 接收 Text 数组；任意原生 JSON 参数形式可用 fromJson 表达。
 
 机器声明还提供 onMachineLoaded、onMachineUnloaded、onStructureFormed、onStructureUnformed、onStructureUpdate、onControllerBroken、onMachinePreTick、onMachineTick、onMachinePostTick。Java 仍按对应 MachineLifecycleEvent、MachineStructureUpdateEvent 和 MachineTickEvent 的具体类注册，ZS 回调获得控制器及该事件的边界、原因、成型状态等信息。
+
+AE 物品文本和脚本自定义类型的注册、渲染及 JSON/网络回调见[文本组件](text-components.md)。

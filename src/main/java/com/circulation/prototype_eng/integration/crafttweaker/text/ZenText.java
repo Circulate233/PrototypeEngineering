@@ -1,5 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.text;
 
+import crafttweaker.api.minecraft.CraftTweakerMC;
+import crafttweaker.api.data.IData;
+import crafttweaker.api.item.IItemStack;
+import ae2.text.TextComponentItemStack;
+import ae2.text.ICustomTextComponent;
 import java.util.function.Consumer;
 import crafttweaker.annotations.ZenRegister;
 import net.minecraft.util.text.ITextComponent;
@@ -32,6 +37,28 @@ public final class ZenText {
 
     public ITextComponent value() {
         return component.createCopy();
+    }
+
+    @ZenMethod
+    public static ZenText item(IItemStack item) {
+        return new ZenText(TextComponentItemStack.of(CraftTweakerMC.getItemStack(item)));
+    }
+
+    @ZenGetter("customType")
+    public String customType() {
+        return component instanceof ICustomTextComponent custom ? custom.getTypeId() : "";
+    }
+
+    @ZenGetter("customJson")
+    public String customJson() {
+        if (!(component instanceof ICustomTextComponent custom)) throw new IllegalStateException("Text is not a custom component");
+        return custom.writeJson().toString();
+    }
+
+    @ZenGetter("customData")
+    public IData customData() {
+        if (!(component instanceof ScriptTextComponent custom)) throw new IllegalStateException("Text is not a script-defined custom component");
+        return custom.data();
     }
 
     @ZenMethod

@@ -193,6 +193,14 @@ class ZenRecipeBridgeTest {
             ZenRecipeOutputHandler.class,
             ZenInputList.class,
             ZenOutputList.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenCustomTexts.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextType.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextRenderer.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonWriter.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonReader.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketWriter.class,
+            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketReader.class,
+            crafttweaker.api.item.IItemStack.class,
             ZenText.class,
             ZenStyle.class,
             ZenPackets.class,
@@ -214,6 +222,50 @@ class ZenRecipeBridgeTest {
         ZenModule.classes.clear();
         ZenModule.loadedClasses.clear();
         return new Compiled(new ZenModule(classes, ZenRecipeBridgeTest.class.getClassLoader()), output.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void realZenScriptRegistersAeCustomTextRenderersAndBothCodecs() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.text.CustomTexts;
+            import mods.prototype_eng.text.Text;
+            import crafttweaker.data.IData;
+            import tests.prototype_eng.Harness;
+
+            var basic = CustomTexts.register("text_bridge:basic", function(data as IData) {
+                return Text.literal("amount=" + data.amount.asInt());
+            });
+            Harness.captureBasicText(basic.create({amount: 7} as IData).color("RED").append(Text.literal("!")));
+            var custom = CustomTexts.register("text_bridge:full",
+                function(data as IData) { return Text.literal(data.asString()); },
+                function(data as IData) { return data.asString(); },
+                function(json as string) { return json as IData; },
+                function(buffer, data as IData) { buffer.writeString(data.asString()); },
+                function(buffer) { return buffer.readString(256) as IData; });
+            Harness.captureCustomText(custom.create("{\\\"label\\\":\\\"payload\\\"}" as IData));
+            """, "custom_ae_text.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        assertEquals("text_bridge:basic", Harness.basicText.customType());
+        assertEquals("amount=7!", Harness.basicText.value().getUnformattedText());
+        assertEquals(7, Harness.basicText.customData().memberGet("amount").asInt());
+        var custom = assertInstanceOf(ae2.text.ICustomTextComponent.class, Harness.customText.value());
+        assertEquals("payload", custom.writeJson().get("label").getAsString());
+        var buffer = new PacketBuffer(Unpooled.buffer());
+        try {
+            ae2.text.TextComponents.writeToPacket(buffer, Harness.basicText.value());
+            ae2.text.TextComponents.writeToPacket(buffer, custom);
+            var first = Objects.requireNonNull(ae2.text.TextComponents.readFromPacket(buffer));
+            var second = Objects.requireNonNull(ae2.text.TextComponents.readFromPacket(buffer));
+            assertEquals("amount=7!", first.getUnformattedText());
+            assertEquals(TextFormatting.RED, first.getStyle().getColor());
+            assertEquals("{\"label\":\"payload\"}", second.getUnformattedText());
+            assertEquals(0, buffer.readableBytes());
+            var decodedJson = ae2.text.CustomTextComponents.decodeJson(custom.getTypeId(), custom.writeJson());
+            assertEquals(second.getUnformattedText(), decodedJson.getUnformattedText());
+        } finally {
+            buffer.release();
+        }
     }
 
     @Test
@@ -256,7 +308,7 @@ class ZenRecipeBridgeTest {
         assertEquals(TextFormatting.RED, translation.getStyle().getColor());
         var packet = new PacketBuffer(Unpooled.wrappedBuffer(Harness.packetWritten));
         try {
-            var payload = assertInstanceOf(TextComponentTranslation.class, packet.readTextComponent());
+            var payload = assertInstanceOf(TextComponentTranslation.class, ae2.text.TextComponents.readFromPacket(packet));
             assertEquals("typed_zs.packet", payload.getKey());
             assertTrue(payload.getStyle().getBold());
             assertEquals(1234567890123L, packet.readLong());
@@ -1181,6 +1233,19 @@ class ZenRecipeBridgeTest {
         @ZenMethod
         public static ZenResource editOutput() {
             return new ZenResource(Objects.requireNonNull(AEItemKey.of(new ItemStack(Items.GOLD_INGOT))), 1);
+        }
+
+        private static ZenText basicText;
+        private static ZenText customText;
+
+        @ZenMethod
+        public static void captureBasicText(ZenText text) {
+            basicText = text;
+        }
+
+        @ZenMethod
+        public static void captureCustomText(ZenText text) {
+            customText = text;
         }
 
         private static byte[] packetWritten;

@@ -644,3 +644,5 @@ Java 示例位于 [ExampleMachines.java](docs/api-examples/java/ExampleMachines.
 ZS 示例由机器声明 [00_machine.zs](docs/api-examples/zs/00_machine.zs)、结构声明 [10_content.zs](docs/api-examples/zs/10_content.zs) 和配方及回调 [20_extensions.zs](docs/api-examples/zs/20_extensions.zs) 组成，三份一起放入整合包的 `scripts`。Java 与 ZS 示例注册相同 ID，必须选择一种安装。
 
 中文名称见 [zh_cn.lang](docs/api-examples/zh_cn.lang)。Java addon 放入 `assets/example/lang/zh_cn.lang`；资源包也使用该路径，根目录必须有 `pack.mcmeta`，Minecraft 1.12.2 的 `pack_format` 为 3。缺少该文件会使语言资源不能按资源包正确加载。
+
+AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.register 注册自定义文本类型，完整开放显示、JSON 和网络编解码回调。方法与示例见[ZS 文本组件](docs/text-components.md)。

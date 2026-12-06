@@ -76,8 +76,10 @@ Packets.get("example:request").sendToServer(function(buffer) {
 
 向指定玩家发送时使用 sendTo(player, writer)。sendToAll(writer)、sendToDimension(dimension, writer)、sendToAllAround(dimension, x, y, z, radius, writer) 和 sendToTracking(entity, writer) 提供其他客户端目标。发送方法根据注册方向检查调用。context.player 为实际接收玩家，context.clientbound 表示接收端，context.reply(type, writer) 根据当前接收方向选择反方向发送。
 
-Buffer 包装原生 PacketBuffer，支持 boolean、byte/unsigned byte、short/unsigned short、int、long、float、double、VarInt、VarLong、字符串、UUID、ResourceLocation、BlockPos、byte/int/long 数组、NBT、物品和 ITextComponent。写入和读取必须按相同顺序进行。writeBytes/readBytes、writeInts/readInts、writeLongs/readLongs 均采用原生带长度数组格式。readPosition 返回 X、Y、Z 数组，writePosition 接受三个坐标。readNbt/writeNbt 使用 IData compound，readItem/writeItem 使用 IItemStack，readText/writeText 使用 mods.prototype_eng.text.Text。remaining 和 skip 支持读取剩余数据。
+Buffer 包装原生 PacketBuffer，支持 boolean、byte/unsigned byte、short/unsigned short、int、long、float、double、VarInt、VarLong、字符串、UUID、ResourceLocation、BlockPos、byte/int/long 数组、NBT、物品和 ITextComponent。写入和读取必须按相同顺序进行。writeBytes/readBytes、writeInts/readInts、writeLongs/readLongs 均采用原生带长度数组格式。readPosition 返回 X、Y、Z 数组，writePosition 接受三个坐标。readNbt/writeNbt 使用 IData compound，readItem/writeItem 使用 IItemStack，readText/writeText 使用 mods.prototype_eng.text.Text，并采用 AE 的 TextComponents 格式，支持已注册的自定义类型。remaining 和 skip 支持读取剩余数据。
 
 writer 只可写入，handler 只可读取。缓冲区在回调结束后释放，禁止保存它供后续 tick 使用。需要保存时先复制读取结果。处理器返回时必须读完当前包，字段遗漏会报告未消费数据。数据处理与网络执行由调用方实际事件触发，本页示例不会自行发送消息。
 
 配方和机器事件的直接注册及原生消息规则见 docs/recipes.md 中的类型化事件章节。
+
+AE 自定义文本类型的脚本注册、编解码与物品文本见[文本组件](text-components.md)。

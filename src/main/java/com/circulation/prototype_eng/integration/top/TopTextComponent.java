@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.top;
 
+import ae2.text.TextComponents;
 import io.netty.buffer.ByteBuf;
 import mcjty.theoneprobe.api.IElement;
 import net.minecraft.client.Minecraft;
@@ -8,7 +9,6 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-import java.io.IOException;
 import java.util.Objects;
 
 public final class TopTextComponent implements IElement {
@@ -20,11 +20,7 @@ public final class TopTextComponent implements IElement {
     }
 
     static TopTextComponent read(ByteBuf data) {
-        try {
-            return new TopTextComponent(Objects.requireNonNull(new PacketBuffer(data).readTextComponent()));
-        } catch (IOException failure) {
-            throw new IllegalArgumentException("Invalid probe text component", failure);
-        }
+        return new TopTextComponent(Objects.requireNonNull(TextComponents.readFromPacket(new PacketBuffer(data)), "Probe text component"));
     }
 
     @Override
@@ -33,7 +29,7 @@ public final class TopTextComponent implements IElement {
     }
     @Override
     public void toBytes(ByteBuf data) {
-        new PacketBuffer(data).writeTextComponent(text);
+        TextComponents.writeToPacket(new PacketBuffer(data), text);
     }
     @Override @SideOnly(Side.CLIENT)
     public void render(int x, int y) {

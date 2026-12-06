@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.container;
 
+import ae2.text.TextComponents;
 import java.util.Objects;
 import ae2.container.guisync.PacketWritable;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
@@ -187,11 +188,7 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     }
 
     private static ITextComponent readMessage(PacketBuffer packet) {
-        try {
-            return packet.readTextComponent();
-        } catch (java.io.IOException failure) {
-            throw new IllegalArgumentException("Invalid process text component", failure);
-        }
+        return Objects.requireNonNull(TextComponents.readFromPacket(packet), "Process text component");
     }
 
     private static String bounded(String text) {
@@ -228,7 +225,7 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             }
             packet.writeInt(entry.parallelism);
             packet.writeBoolean(!entry.messageJson.isEmpty());
-            if (!entry.messageJson.isEmpty()) packet.writeTextComponent(entry.message());
+            if (!entry.messageJson.isEmpty()) TextComponents.writeToPacket(packet, entry.message());
         }
         packet.writeByte(overallStatus.ordinal());
         packet.writeBoolean(details.crossRecipe).writeBoolean(details.processing).writeInt(details.running).writeInt(details.threadLimit)

@@ -404,3 +404,5 @@ RenderBindings.bindGeckoToMachineType("example:smelter", model);
 脚本 `Page.named(id)` 引用 Java 页面注册时提供的 ID。该调用只取得注册句柄，不创建布局。Java 客户端需先通过 `ScriptJeiEvents.page(id, page)` 注册实际 `RecipePoolJeiPage`，脚本再调用 `customJeiPage(...)` 使用它。Java 的模型对象和 JEI 页面类必须仅从客户端初始化入口加载；脚本中的声明本身可在专用服务器解析。
 
 完整示例按 [机器声明](docs/api-examples/zs/00_machine.zs)、[切片与子结构](docs/api-examples/zs/10_content.zs)、[配方与自定义回调](docs/api-examples/zs/20_extensions.zs)拆成三个脚本。每个类型的定义来源位于 `src/main/java/com/circulation/prototype_eng/integration/crafttweaker`，其中 `@ZenClass` 标明脚本类型，`@ZenMethod`、`@ZenGetter` 和回调接口标明调用入口。
+
+AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.register 注册自定义文本类型，完整开放显示、JSON 和网络编解码回调。方法与示例见[ZS 文本组件](docs/text-components.md)。

@@ -1,5 +1,15 @@
 # 实施进度
 
+## 2026-12-06 AE 自定义文本的 ZS 接口
+
+Text.item 直接创建 AE TextComponentItemStack。Text 公开 customType、customJson 和脚本类型的只读 customData。CustomTexts.register 将脚本类型直接登记到 AE CustomTextComponents，返回 TextType，可按类型创建文本或查询已注册的脚本类型；decodeJson 可以调用 Java 注册类型的原生解码器。默认重载使用 compound IData、SNBT JSON 与 NBT 网络格式，完整重载开放 renderer、JSON 写入/读取与网络写入/读取五个回调。[方法与脚本示例](text-components.md)。
+
+脚本组件实现 ICustomTextComponent，显示时调用 renderer，保留自身样式及兄弟组件，复制时保留类型及只读状态。网络回调借用现有 Buffer，回调退出后包装失效且不释放外层数据包。控制器、TOP 元素及脚本 readText/writeText 改用 AE TextComponents，自定义根组件调用其网络 codec，普通根组件内的自定义节点通过 AE 原生 JSON 扩展处理。结果保存继续使用 AE 扩展后的 Minecraft 组件 JSON。
+
+新增六项行为验证覆盖物品堆栈名称及 NBT、状态快照、样式和兄弟组件、注册失败与回调异常、自定义 JSON/网络 codec、缓冲区生命周期、真实 ZS 的两种注册重载，以及 AE 实际 Serializer Mixin 方法对嵌套组件、翻译参数与悬停文本的处理。首次专项的字符串转义和可变 Map 夹具、JSON 检查的递归调用方式以及独立物品测试的原版注册初始化已修正。最终完整离线 build 和 Spotless 通过，323 个套件共 2,038 项测试，失败、错误和跳过均为零；记录位于 build/ae-custom-text-final-build.log，真实 ZS 专项记录位于 build/ae-custom-text-verified-tests.log。原版注册初始化只在单元测试中执行，未启动游戏。
+
+IDEA MCP 检查沿用用户暂时跳过的指示。双端启动脚本注册、不同客户端语言下的物品文本、自定义消息保存重进和控制器/TOP 实际显示待游戏内复验。
+
 ## 2026-12-06 类型化事件、原生文本与自定义包
 
 Java 的机器、配方构建器和池配置按事件类注册。ZS 提供 check、start、tick、finish、failure、outputs 的直接方法，以及明确的 pre/post check 和 tick 方法。机器生命周期、结构更新与 tick 也提供直接注册。普通开始与完成事件各触发一次，准入检查不触发真实开始事件。控制回调直接返回 ProcessResult 或 ZS Result；事务阶段的拒绝结果参与整体回滚，失败回调在回滚后返回保留或替换结果，决定原因和是否销毁。保留配方的失败状态显示 FAILED 并可继续重试，停顿显示 BLOCKED，终止配方进入终态。[事件 API](recipes.md#类型化配方事件与原生消息)。

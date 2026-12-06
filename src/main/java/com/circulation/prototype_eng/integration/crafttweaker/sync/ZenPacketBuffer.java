@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker.sync;
 
+import java.util.Objects;
+import ae2.text.TextComponents;
 import net.minecraft.util.ResourceLocation;
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
 import crafttweaker.annotations.ZenRegister;
@@ -25,13 +27,27 @@ public final class ZenPacketBuffer implements AutoCloseable {
     private final PacketBuffer buffer;
     private final boolean writing;
     private boolean closed;
+    private final boolean owned;
 
     private ZenPacketBuffer(PacketBuffer buffer, boolean writing) {
+        this(buffer, writing, true);
+    }
+
+    private ZenPacketBuffer(PacketBuffer buffer, boolean writing, boolean owned) {
         this.buffer = buffer;
         this.writing = writing;
+        this.owned = owned;
     }
     static ZenPacketBuffer writing() { return new ZenPacketBuffer(new PacketBuffer(Unpooled.buffer()), true); }
     static ZenPacketBuffer reading(byte[] bytes) { return new ZenPacketBuffer(new PacketBuffer(Unpooled.wrappedBuffer(bytes)), false); }
+
+    public static ZenPacketBuffer borrowReading(PacketBuffer buffer) {
+        return new ZenPacketBuffer(buffer, false, false);
+    }
+
+    public static ZenPacketBuffer borrowWriting(PacketBuffer buffer) {
+        return new ZenPacketBuffer(buffer, true, false);
+    }
 
     private PacketBuffer access(boolean write) {
         if (closed) throw new IllegalStateException("Packet buffer callback already ended");
@@ -136,8 +152,7 @@ public final class ZenPacketBuffer implements AutoCloseable {
     }
 
     @ZenMethod public ZenText readText() {
-        try { return new ZenText(access(false).readTextComponent()); }
-        catch (IOException failure) { throw new IllegalArgumentException("Invalid text component", failure); }
+        return new ZenText(Objects.requireNonNull(TextComponents.readFromPacket(access(false)), "Text component"));
     }
     @ZenMethod public IData readNbt() {
         try { return NBTConverter.from(access(false).readCompoundTag(), true); }
@@ -214,7 +229,7 @@ public final class ZenPacketBuffer implements AutoCloseable {
     }
     @ZenMethod
     public void writeText(ZenText value) {
-        access(true).writeTextComponent(value.value());
+        TextComponents.writeToPacket(access(true), value.value());
     }
     @ZenMethod
     public void writeItem(IItemStack value) {
@@ -227,6 +242,9 @@ public final class ZenPacketBuffer implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (!closed) { closed = true; buffer.release(); }
+        if (!closed) {
+            closed = true;
+            if (owned) buffer.release();
+        }
     }
 }
