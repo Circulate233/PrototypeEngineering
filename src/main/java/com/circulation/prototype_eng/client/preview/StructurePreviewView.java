@@ -449,7 +449,7 @@ public final class StructurePreviewView {
     }
 
     public boolean visible(StructurePreviewModel.Cell cell) {
-        if (cell == controllerCell) return threeDimensional || layer == 0;
+        if (cell == controllerCell) return (threeDimensional || layer == 0) && (!formingModelsVisible() || !rootHideWorldBlocks);
         if (controllerCell != null && cell.position().equals(BlockPos.ORIGIN)) return false;
         return (threeDimensional || cell.position().getY() == layer)
             && (!formingModelsVisible() || !rootHideWorldBlocks && !cell.hideWorldBlocks());

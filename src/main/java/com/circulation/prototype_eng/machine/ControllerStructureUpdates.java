@@ -605,7 +605,8 @@ public class ControllerStructureUpdates {
         }
 
         private void yieldWork() {
-            status = first || work.spent() == 0 || work.needsAtomicTime() || work.atomicMinimum() > selectedPolicy.workUnits()
+            status = first && selectedPolicy.finalMode() == StructureCheckPolicy.FinalMode.STRICT
+                || work.atomicMinimum() > selectedPolicy.workUnits()
                 ? StructureCheckPolicy.Status.NEEDS_MORE_BUDGET : StructureCheckPolicy.Status.YIELD;
             lifecycle.structureReadiness(false);
         }

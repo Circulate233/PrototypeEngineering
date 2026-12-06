@@ -1,5 +1,15 @@
 # 结构定义、快照与匹配
 
+## 2026-12-06 geo 显示与结构复查
+
+世界中的机器、组件和结构 geo 必须等待服务端成型快照后绘制。失去成型状态后必须撤销模型与世界方块隐藏。结构预览默认展示搭建方块，只有三维视图开启成型预览后才展示 geo；隐藏方块的线框、悬停框、选中框和材料高亮必须遵守同一可见性判定，控制器也包含在根结构隐藏规则中。
+
+模型通道必须通过 GlStateManager 切换纹理单元，并在恢复原生属性前恢复默认单元和光照单元的纹理绑定，保持 Minecraft 缓存与实际 GL 状态一致。顶点绘制必须暂时关闭继承的光照坐标数组，使用模型的固定光照坐标；结束后恢复调用方的数组状态。禁止结束时强制绑定方块图集，否则会覆盖调用方的纹理状态。
+
+周期结构检查遇到时间片耗尽或本片没有完成读取时必须返回 YIELD，保留本次检查及原始截止时间继续执行。只有原子操作所需工作量超过配置，或首次严格模式检查无法完成时，才等待调整预算。整体超时后按原有规则终止并重新检查。自动搭建后的补块和拆块由周期检查重新确认成型，禁止因为一次临时时间耗尽永久停留在旧结果。
+
+验证记录和梦之能量核心离屏图见[实施记录](implementation-status.md#2026-12-06-geo-纹理成型状态与预览线框修复)。游戏内应复验：放下控制器、自动搭建完成、拆掉一格、补回一格，并反复切换普通预览与成型预览。
+
 ## 2026-11-10：JEI导入的完整材料快照
 
 独立结构JEI页导入直接消费当前Scene的完整材料快照，使用完整model.cells及当前global/cell选择，排除原点控制器，不按Y层/scan/visible或采样裁剪。无显式选择时采用当前已准备的真实表示状态，避免默认候选0缺失时与画面不一致。原生getPickBlock在不含片层过滤的独立代表世界执行，材料数量另用AEKey2LongMap/addTo保留long；已知空气省略，流体按1000mB/格，未知/partial材料拒绝完整导入。缓存随选择、目录、世界、资源重载与面板关闭失效，导入事件前后再次检查准确快照。
@@ -158,7 +168,7 @@ focused47 tests /3 suites、受影响82 tests /8 suites及最终正常完整buil
 
 A本块实现和验证已完成；随后实际复杂renderer由下方D3 B+C+D完成。`api.machine.render.MachineRenderSnapshot`保存服务器lifecycle已安装的完整accepted occurrence树、origin/step/count、实际coverage和controller bounds、当前ComponentMap IDs及typed动画。capture只在joined owner boundary取样并复验原machine/host/configuration/catalog，要求机器声明type；不调用客户端matcher、不持有World/TE执行权。重复ID按parent/child-edge分别保留；模板origin已经含offset，PER_SLICE直接origin+i*acceptedStep，count0没有自身slice anchor但child保留服务器origin-step+自身offset接受坐标。模型自己的offset另旋转一次。bounds仅为实际coverage/controller，后续模型geometry AABB另合并。
 
-`MachineAnimationState.TYPE/CODEC`沿原MachineType.Builder.component与MachineAssembly.Builder.component(TYPE,CODEC)声明/恢复，公开setLayers/setAnimation/clear只更新immutable ordered layers和checked long revision；实际执行context可更新，TE joined observer冻结同步，worker不操作TE/World。`api.client.render.MachineRenderBindings`按machine、实际component ID、machine内structure ID精确登记；原token关闭不能删除替代登记。GeckoModelBinding只声明普通geo/texture/animation位置、默认层/名称、model offset/yOffset/pass/global属性，不创建Gecko实例。formed且有structure声明时只走accepted树；unformed或无structure声明才machine/component fallback。有animation时typed非空层→默认层→默认名，无animation则层为空；后层覆盖骨骼的实际baker/driver已由下方D3 B接通。
+`MachineAnimationState.TYPE/CODEC`沿原MachineType.Builder.component与MachineAssembly.Builder.component(TYPE,CODEC)声明/恢复，公开setLayers/setAnimation/clear只更新immutable ordered layers和checked long revision；实际执行context可更新，TE joined observer冻结同步，worker不操作TE/World。`api.client.render.MachineRenderBindings`按machine、实际component ID、machine内structure ID精确登记；原token关闭不能删除替代登记。GeckoModelBinding只声明普通geo/texture/animation位置、默认层/名称、model offset/yOffset/pass/global属性，不创建Gecko实例。只有 formed 快照允许选择世界模型；存在 structure 声明时使用已接受的结构树，没有 structure 声明时使用 machine/component 绑定。未成型时这三类绑定均不渲染。有animation时typed非空层→默认层→默认名，无animation则层为空；后层覆盖骨骼的实际baker/driver已由下方D3 B接通。
 
 原Display五字段不变，Render sibling使用strict独立schema/full signed xyz varint和16 KiB片。getUpdateTag/getUpdatePacket共用冻结首片，其余及ChunkWatch全片补发沿原SPacketUpdateTileEntity同pos/type；只向原世界、原connection和当前chunk观看者发送，不加载chunk。准确catalog输入/view配对覆盖reload短窗口撤权；连接/attached TE/坐标/type/Display generation/sequence/catalog session/sequence核验后，完整解码和完整目录相遇才一次发布。新header/目录/binding/resource/world/TE失效先撤current view，部分及晚到数据不恢复隐藏资格；native NBT tag不能改冻结Part，invalidate/installer重入和安装失败不覆盖或重新授予错误fact。root.hideWorldBlocks只是whole-tree coverage+controller的隐藏事实门禁，真正隐藏还要formed+current+drawable替代。
 

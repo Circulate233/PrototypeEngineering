@@ -141,6 +141,10 @@ class PreviewMachineAnchorsTest {
             ui.advance(1000);
             var model = Objects.requireNonNull(ui.model());
             var whole = ui.materials(StructureDisplay::key, "unknown");
+            ui.controllerDisplay(model.cells().getFirst().display());
+            assertFalse(ui.formedPreview());
+            assertTrue(ui.visible(ui.controllerCell()));
+            assertTrue(model.cells().stream().allMatch(ui::visible));
             assertTrue(service.project(ROOT, settings, BlockPos.ORIGIN, new StructureProjectionOptions()));
             var intent = service.projection();
             var oldToken = ui.token();
@@ -153,6 +157,8 @@ class PreviewMachineAnchorsTest {
             assertSame(intent, service.projection());
             assertEquals(whole, ui.materials(StructureDisplay::key, "unknown"));
             assertTrue(ui.sceneSamples(100).isEmpty());
+            assertFalse(ui.visible(ui.controllerCell()));
+            assertTrue(model.cells().stream().noneMatch(ui::visible));
             ui.scan = true;
             ui.scan(new Object(), (_, _, _) -> StructureProjectionState.Status.MISSING, 100);
             assertEquals(whole.stream().mapToLong(StructurePreviewView.Material::count).sum(),

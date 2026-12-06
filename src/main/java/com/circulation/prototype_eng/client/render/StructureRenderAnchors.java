@@ -32,6 +32,7 @@ public final class StructureRenderAnchors {
      * Data has already been captured from the exact client attachment; workers only see chosen names.
      */
     public static List<Anchor> select(MachineRenderSnapshot snapshot, MachineRenderBindings.View bindings, @Nullable ComponentData.Snapshot data) {
+        if (!snapshot.display().formed()) return List.of();
         var result = new ObjectArrayList<Anchor>();
         var type = snapshot.display().type();
         boolean structurePath = usesStructureBindings(snapshot, bindings);
@@ -79,6 +80,7 @@ public final class StructureRenderAnchors {
      * Frustum classification needs only binding presence, never a copied/expanded anchor graph.
      */
     public static boolean hasBinding(MachineRenderSnapshot snapshot, MachineRenderBindings.View bindings) {
+        if (!snapshot.display().formed()) return false;
         var type = snapshot.display().type();
         if (usesStructureBindings(snapshot, bindings)) {
             var elements2 = snapshot.occurrences();

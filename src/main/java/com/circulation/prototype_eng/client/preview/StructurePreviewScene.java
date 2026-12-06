@@ -269,7 +269,7 @@ public final class StructurePreviewScene implements AutoCloseable {
                     GlStateManager.rotate((float) camera.yaw(), 0, 1, 0);
                     GlStateManager.translate(-center.x, -center.y, -center.z);
                     var ray = camera.ray(viewport, viewport.x() + viewport.width() / 2, viewport.y() + viewport.height() / 2, bounds);
-                    if (mainState != null) drawMainBlock(mainState);
+                    if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) drawMainBlock(mainState);
                     meshes.renderScene(view, access, ray.origin().x, ray.origin().y, ray.origin().z);
                     tiles.draw(view, partialTicks, 512);
                     if (closed || view.token() != round || view.model() != model || mc.world != world) return;
@@ -279,7 +279,7 @@ public final class StructurePreviewScene implements AutoCloseable {
                     if (!highlighted.isEmpty()) {
                         GlStateManager.disableDepth();
                         for (var position : highlighted)
-                            if (view.threeDimensional || position.getY() == view.layer)
+                            if (view.at(position) != null && view.visible(view.at(position)))
                                 RenderGlobal.drawSelectionBoundingBox(new AxisAlignedBB(position).grow(.002), .18f, .42f, 1, 1);
                         GlStateManager.enableDepth();
                     }
@@ -293,7 +293,7 @@ public final class StructurePreviewScene implements AutoCloseable {
                             GL11.glLineWidth(3.5f);
                             RenderGlobal.drawSelectionBoundingBox(selectionBox(picked).grow(.004), .15f, .55f, 1, 1);
                         }
-                        if (hovered != null && hovered.token() == view.token()) {
+                        if (hovered != null && hovered.token() == view.token() && view.visible(hovered.cell())) {
                             GL11.glLineWidth(2.5f);
                             RenderGlobal.drawSelectionBoundingBox(selectionBox(hovered.cell()).grow(.009), 1, 1, .25f, 1);
                         }
@@ -378,13 +378,13 @@ public final class StructurePreviewScene implements AutoCloseable {
         if (indices != null) for (int index1 = 0; index1 < indices.size(); index1++) {
             int index = indices.getInt(index1);
             var cell = model.cells().get(index);
-            if (mainState != null && cell.position().equals(BlockPos.ORIGIN)) continue;
+            if (!view.visible(cell) || mainState != null && cell.position().equals(BlockPos.ORIGIN)) continue;
             boolean selected = picked != null && picked.position().equals(cell.position());
             int color = selected ? 0xff2e6bff : wireColor(view.observation(index), cell.display() == null ? 0 : cell.display().key().hashCode());
             if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
             drawWireBox(cell.position(), color);
         }
-        if (mainState != null) {
+        if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) {
             boolean selected = picked == view.controllerCell();
             int color = selected ? 0xff2e6bff : wireColor(null, Objects.requireNonNull(mainState.getBlock().getRegistryName()).hashCode());
             if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;

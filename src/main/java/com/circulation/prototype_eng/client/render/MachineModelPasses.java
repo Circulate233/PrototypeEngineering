@@ -3,10 +3,8 @@ package com.circulation.prototype_eng.client.render;
 import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import org.lwjgl.opengl.GL11;
@@ -55,11 +53,6 @@ public final class MachineModelPasses {
             failure = exception;
         }
         try {
-            Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
-        } catch (RuntimeException | Error cleanup) {
-            failure = BuiltModelBuffers.append(failure, cleanup);
-        }
-        try {
             GlStateManager.popMatrix();
         } catch (RuntimeException | Error cleanup) {
             failure = BuiltModelBuffers.append(failure, cleanup);
@@ -75,12 +68,18 @@ public final class MachineModelPasses {
     static void drawPass(ModelBuildCache cache, List<Entry> entries, Vec3d camera, MachineRenderPass pass, boolean fullbright) {
         boolean transparent = pass == MachineRenderPass.TRANSPARENT || pass == MachineRenderPass.BLOOM_TRANSPARENT;
         float oldX = OpenGlHelper.lastBrightnessX, oldY = OpenGlHelper.lastBrightnessY;
+        int activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+        int lightmapTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        int modelTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GlStateManager.setActiveTexture(activeTexture);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         Throwable failure = null;
         try {
-            GL13.glActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL13.glActiveTexture(OpenGlHelper.defaultTexUnit);
+            GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glColor4f(1, 1, 1, 1);
@@ -118,7 +117,18 @@ public final class MachineModelPasses {
             failure = BuiltModelBuffers.append(failure, cleanup);
         }
         try {
+            // Raw attribute restoration does not update Minecraft's texture binding cache.
+            GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GlStateManager.bindTexture(lightmapTexture);
+            GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+            GlStateManager.bindTexture(modelTexture);
+            GlStateManager.setActiveTexture(activeTexture);
+        } catch (RuntimeException | Error cleanup) {
+            failure = BuiltModelBuffers.append(failure, cleanup);
+        }
+        try {
             GL11.glPopAttrib();
+            GlStateManager.resetColor();
         } catch (RuntimeException | Error cleanup) {
             failure = BuiltModelBuffers.append(failure, cleanup);
         }

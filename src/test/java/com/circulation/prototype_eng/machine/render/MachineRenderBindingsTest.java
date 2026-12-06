@@ -61,19 +61,25 @@ class MachineRenderBindingsTest {
     }
 
     @Test
-    void unformedFallbackUsesActualComponentIdsAndFormedStructureDeclarationsKeepPriority() {
+    void unformedSnapshotsSuppressEveryBindingAndFormedStructuresKeepPriority() {
         var registry = new MachineRenderBindings();
         registry.bindMachine(MachineRenderSnapshotTest.MACHINE, model("machine"));
         registry.bindComponent(MachineAnimationState.TYPE.id(), model("animation"));
         registry.bindComponent(MachineRenderSnapshotTest.id("absent"), model("absent"));
-        registry.bindStructure(MachineRenderSnapshotTest.MACHINE, MachineRenderSnapshotTest.id("absent_shape"), new GeckoStructureBinding(model("structure")));
+        var structure = registry.bindStructure(MachineRenderSnapshotTest.MACHINE, MachineRenderSnapshotTest.id("absent_shape"), new GeckoStructureBinding(model("structure")));
         var snapshot = new MachineRenderSnapshot(new ControllerDisplayData(MachineRenderSnapshotTest.MACHINE, BlockOrientation.NORTH_UP, false, 1, 1),
             new MachineRenderSnapshot.CatalogToken(MachineRenderSnapshotTest.SESSION, 0), BlockPos.ORIGIN, null, List.of(), List.of(),
             List.of(MachineAnimationState.TYPE.id()), new MachineAnimationState.Snapshot(1, List.of("active")));
-        var anchors = StructureRenderAnchors.select(snapshot, registry.view());
+        assertTrue(StructureRenderAnchors.select(snapshot, registry.view()).isEmpty());
+        assertFalse(StructureRenderAnchors.hasBinding(snapshot, registry.view()));
+        var formed = new MachineRenderSnapshot(new ControllerDisplayData(MachineRenderSnapshotTest.MACHINE, BlockOrientation.NORTH_UP, true, 1, 1),
+            snapshot.catalog(), snapshot.controller(), null, List.of(), List.of(), snapshot.components(), snapshot.animation());
+        assertTrue(StructureRenderAnchors.select(formed, registry.view()).isEmpty());
+        structure.close();
+        var anchors = StructureRenderAnchors.select(formed, registry.view());
         assertEquals(List.of(StructureRenderAnchors.Kind.MACHINE, StructureRenderAnchors.Kind.COMPONENT), anchors.stream().map(a -> a.part().kind()).toList());
+        assertTrue(StructureRenderAnchors.hasBinding(formed, registry.view()));
         for (var anchor : anchors) assertEquals(List.of("active"), anchor.layers());
-        assertTrue(StructureRenderAnchors.select(ControllerRenderChunksTest.snapshot(1, 2, 0, 1), registry.view()).isEmpty());
     }
 
     @Test

@@ -439,6 +439,40 @@ class ControllerStructureUpdatesTest {
     }
 
     @Test
+    void anExpiredCaptureSliceRetriesAndObservesBuildingAndBreakingWithoutChangingPolicy() {
+        try (var fixture = new Fixture()) {
+            fixture.host.value = "missing";
+            fixture.tick(0);
+            assertFalse(fixture.lifecycle().formed());
+            fixture.updates.checkPolicy(new StructureCheckPolicy(4096, java.time.Duration.ofMillis(10),
+                java.time.Duration.ofSeconds(5), StructureCheckPolicy.FinalMode.COOPERATIVE));
+            fixture.host.workerRead = () -> {
+            };
+            fixture.host.onBorrow = () -> {
+                fixture.host.onBorrow = () -> {
+                };
+                long until = System.nanoTime() + java.time.Duration.ofMillis(30).toNanos();
+                while (System.nanoTime() < until) Thread.onSpinWait();
+            };
+            fixture.tick(5);
+            assertEquals(StructureCheckPolicy.Status.YIELD, fixture.updates.checkStatus());
+            for (var window : fixture.host.windows) assertThrows(IllegalStateException.class, window::close);
+            fixture.host.value = "body";
+            long now = 6;
+            while (!fixture.lifecycle().formed() && now < 100) fixture.tick(now++);
+            assertTrue(fixture.lifecycle().formed());
+            fixture.host.value = "missing";
+            while (fixture.lifecycle().formed() && now < 200) fixture.tick(now++);
+            assertFalse(fixture.lifecycle().formed());
+            assertEquals(StructureCheckPolicy.Status.MISMATCH, fixture.updates.checkStatus());
+            fixture.host.value = "body";
+            while (!fixture.lifecycle().formed() && now < 300) fixture.tick(now++);
+            assertTrue(fixture.lifecycle().formed());
+            assertEquals(StructureCheckPolicy.Status.MATCHED, fixture.updates.checkStatus());
+        }
+    }
+
+    @Test
     void tickZeroAndFormationChangesUseTheOriginalFiveAndTwentyTickCadence() {
         try (var fixture = new Fixture()) {
             fixture.tick(0);
@@ -750,6 +784,8 @@ class ControllerStructureUpdatesTest {
         };
         private Runnable onRead = () -> {
         };
+        private Runnable onBorrow = () -> {
+        };
         private int reads;
         private boolean available = true;
         private boolean multiplePositions;
@@ -806,6 +842,7 @@ class ControllerStructureUpdatesTest {
             if (callback == null) return MachineStructureHost.super.beginWorkerRead(query, position);
             assertSame(MARKER, query);
             if (!multiplePositions) assertEquals(BODY, position);
+            onBorrow.run();
             String captured = value;
             var window = StructureReadWindow.joined(() -> {
                 callback.run();

@@ -1,5 +1,17 @@
 # 实施进度
 
+## 2026-12-06 geo 纹理成型状态与预览线框修复
+
+模型通道曾直接使用 glActiveTexture，并由 glPopAttrib 恢复实际纹理绑定，Minecraft 的 GlStateManager 缓存却保留模型纹理，后续同纹理绘制可能跳过绑定并采样方块图集。现在通过 GlStateManager 切换单元，退出通道前恢复两个纹理单元的绑定及原活动单元，原生属性恢复后重置颜色缓存。删除结束时强制绑定方块图集的操作。VBO 和客户端数组绘制均暂时关闭继承的光照贴图坐标数组，结束后恢复原数组，防止世界数组覆盖模型的固定亮度。
+
+世界模型锚点与绑定查询统一要求 formed 快照，机器和组件级绑定不再在控制器刚放下时绘制。结构复查原先把零进度或临时时间不足标为 NEEDS_MORE_BUDGET，并一直等待配置改变；现保留检查返回 YIELD，继续受原始截止时间限制。真实原子工作量不足及首次严格检查仍保留原预算处理。测试通过实际控制器和调度器注入一次过期读取片，随后验证补块成型、拆块失效和再次补块恢复，全程不更换检查策略。
+
+成型预览的方块线框原先独立遍历边界，没有使用 View.visible。现线框、悬停、选中及材料高亮都遵守相同可见性，根结构隐藏时也隐藏控制器。普通预览默认保留方块，二维分层继续展示搭建材料。规则见[结构说明](structures.md#2026-12-06-geo-显示与结构复查)。
+
+独立 Pbuffer 在本机 NVIDIA OpenGL 4.6 上调用实际 MachineModelPasses 和 ReusableModelVboUploader。旧代码在继承光照数组的场景产生黑色像素；修复后开启和关闭 VBO 各连续绘制五轮，像素、活动纹理单元、纹理绑定、Minecraft 绑定缓存及数组恢复检查全部通过，GL 无错误。梦之能量核心 geo 和 PNG 的 SHA-256 与原整合包一致；离屏使用真实 Gecko 加载及烘焙，发射 27,632 个顶点并显示正确贴图。实际 test 动画的整模型绘制与永久静态、临时静态、动画三部分合并绘制逐像素一致，普通上传和映射 VBO 的差异像素均为零。该检查直接上传 PNG 并替代 TextureManager 绑定入口，没有启动游戏或验证实际世界渲染。源码、类路径、旧版失败和新版日志位于 build/geo-gl/，[离屏结果](../build/geo-gl/dream-core.png)。
+
+完整离线 build、Spotless、325 个套件共 2,043 项测试通过，失败、错误和跳过均为零。17 份实际 ZS 脚本编译、回调字节码检查及 97 项核心行为通过，示例 addon 已重新构建并安装。证据为 build/geo-build.log、geo-final-build.log、geo-addon.log、geo-script-verification.log 和 geo-scripts/script-verifier-result.json。IDEA MCP 沿用用户此前暂时跳过的指示。梦之能量核心脚本、模型和测试图片均未加入 Git。下一步由用户完整重启客户端复验放置、搭建、拆块、补块和预览切换。
+
 ## 2026-12-06 ZS 控制器装配与网络声明修复
 
 本次放置崩溃发生在 RecipeScanner.follow 的 codec 身份校验。processing 曾捕获局部 Bindings 的 resolver，却跟随全局 RecipeRegistry；独立 Pool.register 又没有登记其过程 codec。新增 RecipeRegistry.registerProcessCodecs，在初始化期将多个域及独立池的准确绑定合并到同一源对象，冲突时保持旧快照并报错。MachineWorkSlotsNbt.following 延后取得实际源的 codec，ZS 扫描器在实际装配时取得同一对象。保留原有扫描器、保存与替换的身份校验，没有忽略异常或采用局部备用 codec。[作用域与装配规则](crafttweaker.md#配方作用域与控制器装配)。
