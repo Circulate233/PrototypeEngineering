@@ -277,7 +277,8 @@ class ComputerControllerTest {
         var end = ComputerInputRecipe.endInput(RecipeRequirements.RESOURCES.requirement(id("end"),
             new ResourceRequirement(List.of(new GenericStack(WATER, 5)), List.of())));
         var recipe = new ComputerInputRecipe(id("input_recipe"), "v1", 2, List.of(input, end), event ->
-            event.values().resources.addTo(ComputingResourceFixtures.COMPUTE, event.stage() == RecipeStage.END ? 100 : 10));
+            event.values().resources.addTo(ComputingResourceFixtures.COMPUTE, event.stage() == RecipeStage.END ? 100 : 10),
+            builder -> builder.resources(new com.circulation.prototype_eng.api.persistence.ResourceKeyNbt(_ -> WATER.getType())));
         try (var fixture = new Fixture(2, List.of(), List.of(recipe), _ -> {
         })) {
             assertTrue(fixture.network.refresh());

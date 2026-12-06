@@ -20,6 +20,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Mouse;
 
 import java.awt.Rectangle;
@@ -160,6 +161,24 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
                 if (!lines.isEmpty()) drawHoveringText(lines, mouseX, mouseY);
             }
         }
+        var component = messageAt(mouseX, mouseY);
+        if (component != null) handleComponentHover(component, mouseX, mouseY);
+    }
+
+    private @Nullable ITextComponent messageAt(int mouseX, int mouseY) {
+        if (!isPointInRegion(LIST_X + 4, LIST_Y, 81, LIST_HEIGHT, mouseX, mouseY)) return null;
+        int row = (mouseY - guiTop - LIST_Y) / ROW_HEIGHT;
+        if (row >= container.snapshot.entries().size() || (mouseY - guiTop - LIST_Y) % ROW_HEIGHT < 16) return null;
+        var message = container.snapshot.entries().get(row).message();
+        if (message == null) return null;
+        int target = mouseX - guiLeft - LIST_X - 4 - fontRenderer.getStringWidth(MachineGuiText.ErrorWithMessage.getLocal(""));
+        if (target < 0) return null;
+        int width = 0;
+        for (var part : message) {
+            width += fontRenderer.getStringWidth(part.getStyle().getFormattingCode() + part.getUnformattedComponentText());
+            if (target < width) return part;
+        }
+        return null;
     }
 
     private int handleY() {
@@ -175,6 +194,8 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
 
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int button) throws IOException {
+        var component = messageAt(mouseX, mouseY);
+        if (button == 0 && component != null && handleComponentClick(component)) return;
         if (button == 0 && maxScroll() > 0 && isPointInRegion(SCROLL_X, handleY(), SCROLL_WIDTH, 15, mouseX, mouseY)) {
             dragging = true;
             dragOffset = mouseY - guiTop - handleY();

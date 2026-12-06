@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementType;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeParallelismSelection;
@@ -25,6 +26,12 @@ import java.util.Set;
  */
 public final class MachineRecipe {
     private final List<RecipeResultEvent> resultEvents;
+    private final List<RecipeEventBinding<?>> events;
+
+    public List<RecipeEventBinding<?>> events() {
+        return events;
+    }
+
     private final ResourceLocation id;
     private final int durationTicks;
     private final Set<ResourceLocation> recipeGroups;
@@ -58,6 +65,13 @@ public final class MachineRecipe {
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
                          Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection,
                          List<RecipeResultEvent> resultEvents) {
+        this(id, durationTicks, requirements, recipeGroups, maxConcurrentThreads, parallelismSelection, resultEvents, List.of());
+    }
+
+    public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
+                         Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection,
+                         List<RecipeResultEvent> resultEvents, List<RecipeEventBinding<?>> events) {
+        this.events = List.copyOf(events);
         this.resultEvents = List.copyOf(resultEvents);
         this.id = id;
         if (durationTicks < 0) {

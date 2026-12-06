@@ -1,5 +1,10 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import java.util.function.Consumer;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventHandler;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventRequirement;
@@ -21,6 +26,7 @@ import java.util.Objects;
  * Pool-wide additions. Existing input definitions remain intact so provider discovery stays valid.
  */
 public final class RecipeConfiguration {
+    private final List<RecipeEventBinding<?>> events;
     private final List<RecipeRequirement<?>> requirements;
     private final List<GenericStack> auxiliaryInputs;
     private final boolean auxiliaryInputsSet;
@@ -30,6 +36,7 @@ public final class RecipeConfiguration {
     private final @Nullable RecipeParallelismSelection parallelismSelection;
 
     private RecipeConfiguration(Builder builder) {
+        events = List.copyOf(builder.events);
         requirements = new ObjectArrayList<>(builder.requirements);
         var ids = new ObjectOpenHashSet<ResourceLocation>(requirements.size());
         for (var requirement : requirements) {
@@ -55,6 +62,7 @@ public final class RecipeConfiguration {
     RecipeConfiguration merge(RecipeConfiguration additional) {
         var merged = toBuilder();
         merged.requirements.addAll(additional.requirements);
+        merged.events.addAll(additional.events);
         if (additional.auxiliaryInputsSet) merged.auxiliaryInputs(additional.auxiliaryInputs);
         if (additional.durationTicks >= 0) merged.durationTicks = additional.durationTicks;
         if (additional.recipeGroups != null) merged.recipeGroups = additional.recipeGroups;
@@ -66,6 +74,7 @@ public final class RecipeConfiguration {
     private Builder toBuilder() {
         var builder = new Builder();
         builder.requirements.addAll(requirements);
+        builder.events.addAll(events);
         builder.auxiliaryInputs = auxiliaryInputs;
         builder.auxiliaryInputsSet = auxiliaryInputsSet;
         builder.durationTicks = durationTicks;
@@ -100,10 +109,12 @@ public final class RecipeConfiguration {
         if (recipeGroups != null) builder.recipeGroups(recipeGroups);
         if (maxConcurrentThreads > 0) builder.maxConcurrentThreads(maxConcurrentThreads);
         if (parallelismSelection != null) builder.parallelismSelection(parallelismSelection);
+        for (var event : events) if (!recipe.events().contains(event)) builder.addEventBinding(event);
         return builder.build();
     }
 
     boolean matches(MachineRecipe recipe, List<RecipeRequirement<?>> additions) {
+        if (!recipe.events().containsAll(events)) return false;
         if (durationTicks >= 0 && recipe.durationTicks() != durationTicks
             || recipeGroups != null && (recipe.recipeGroups().size() != recipeGroups.size() || !recipe.recipeGroups().containsAll(recipeGroups))
             || maxConcurrentThreads > 0 && recipe.maxConcurrentThreads() != maxConcurrentThreads
@@ -115,6 +126,7 @@ public final class RecipeConfiguration {
     }
 
     boolean preservesInputDiscovery() {
+        if (!events.isEmpty()) return false;
         if (parallelismSelection != null && parallelismSelection != RecipeParallelismSelection.NONE) return false;
         for (var requirement : requirements) {
             if (requirement.type() != RecipeRequirements.RESOURCES && requirement.type() != RecipeRequirements.ENERGY)
@@ -124,6 +136,7 @@ public final class RecipeConfiguration {
     }
 
     public static final class Builder {
+        private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
         private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
         private List<GenericStack> auxiliaryInputs = List.of();
         private boolean auxiliaryInputsSet;
@@ -177,6 +190,18 @@ public final class RecipeConfiguration {
 
         public Builder parallelismSelection(RecipeParallelismSelection value) {
             parallelismSelection = Objects.requireNonNull(value, "Common parallelism selection");
+            return this;
+        }
+
+        public <E extends RecipeEvent> Builder onEvent(
+            Class<E> type, RecipeCallback<E> handler) {
+            events.add(RecipeEventBinding.control(type, handler));
+            return this;
+        }
+
+        public Builder onEvent(Class<RecipeOutputEvent> type,
+                               Consumer<RecipeOutputEvent> handler) {
+            events.add(RecipeEventBinding.observer(type, handler));
             return this;
         }
 

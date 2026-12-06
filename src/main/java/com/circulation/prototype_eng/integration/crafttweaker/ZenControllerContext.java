@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import java.util.Objects;
+import crafttweaker.api.world.IWorld;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
@@ -28,8 +31,36 @@ public final class ZenControllerContext {
     @Nullable
     private ZenComponentData data;
 
-    private ZenControllerContext(MachineInstance machine) {
+    public ZenControllerContext(MachineInstance machine) {
         this.machine = machine;
+    }
+
+    @ZenGetter("x")
+    public int x() {
+        return lifecycle().host().identity().controllerPos().getX();
+    }
+    @ZenGetter("y")
+    public int y() {
+        return lifecycle().host().identity().controllerPos().getY();
+    }
+    @ZenGetter("z")
+    public int z() {
+        return lifecycle().host().identity().controllerPos().getZ();
+    }
+    @ZenGetter("dimension")
+    public int dimension() {
+        return lifecycle().host().identity().dimension();
+    }
+    @ZenGetter("formed")
+    public boolean formed() {
+        return lifecycle().formed();
+    }
+    @ZenGetter("world") public IWorld world() {
+        return CraftTweakerMC.getIWorld(lifecycle().host().world());
+    }
+
+    private MachineLifecycle lifecycle() {
+        return Objects.requireNonNull(machine.lifecycle(), "Controller has no world lifecycle");
     }
 
     @ZenGetter("data")

@@ -201,7 +201,7 @@ public final class SimpleRecipePool implements RecipePool {
         var requirement = recipe.orderedRequirements().getFirst();
         return new MachineRecipe(recipe.id(), recipe.durationTicks(),
             List.of(RecipeRequirements.RESOURCES.requirement(requirement.id(), replacement)), recipe.recipeGroups(),
-            recipe.maxConcurrentThreads(), recipe.parallelismSelection(), recipe.resultEvents());
+            recipe.maxConcurrentThreads(), recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
     }
 
     private static ResourceRequirement resource(MachineRecipe recipe, List<GenericStack> auxiliary) {

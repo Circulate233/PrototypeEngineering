@@ -7,6 +7,7 @@ import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Objects;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
 
 @SuppressWarnings("unused")
 @ZenRegister
@@ -17,8 +18,23 @@ public record ZenRecipeEventTransaction(RequirementTransaction value) {
     }
 
     @ZenMethod
+    public static ZenRecipeEventTransaction result(ZenProcessResult result) {
+        return transaction(result.value(), () -> {}, () -> {});
+    }
+
+    @ZenMethod
     public static ZenRecipeEventTransaction success() {
         return new ZenRecipeEventTransaction(RequirementTransaction.SUCCESS);
+    }
+
+    @ZenMethod
+    public static ZenRecipeEventTransaction blocked(ZenText message) {
+        return transaction(new ProcessResult.Blocked(message.value()), () -> {}, () -> {});
+    }
+
+    @ZenMethod
+    public static ZenRecipeEventTransaction failure(ZenText message) {
+        return transaction(new ProcessResult.Failure(message.value()), () -> {}, () -> {});
     }
 
     @ZenMethod

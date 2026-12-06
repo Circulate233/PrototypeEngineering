@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
+import com.circulation.prototype_eng.recipe.RecipeEvents;
 import java.math.BigInteger;
 import com.circulation.prototype_eng.recipe.requirement.RecipeOutputs;
 import ae2.api.stacks.GenericStack;
@@ -532,7 +533,7 @@ public final class RecipeProcess {
      * structural child. This reads only immutable capability/shape metadata and invokes no stage.
      */
     public boolean requiresOwnerThread() {
-        if (!recipe.resultEvents().isEmpty()) return true;
+        if (!recipe.resultEvents().isEmpty() || RecipeEvents.present(this)) return true;
         if (ownerThreadRequirement == 0) {
             var pending = new ObjectArrayList<>(orderedRequirements);
             var visited = new ReferenceOpenHashSet<RecipeRequirement<?>>();
@@ -2544,6 +2545,7 @@ public final class RecipeProcess {
                 process.clearPureFacts();
             }
             if (result != ProcessResult.SUCCESS) {
+                result = RecipeEvents.failure(process, phase, result);
                 session.stopped = true;
                 process.state = new State(result instanceof ProcessResult.Failure ? Lifecycle.FAILED : before.lifecycle(),
                     before.progress(), before.successfulTicks(), result, before.started());
@@ -2552,7 +2554,7 @@ public final class RecipeProcess {
                     RecipeAbortCleanup.run(process);
                 }
             }
-            var kind = result instanceof ProcessResult.Failure ? RecipeExecutionEvent.Kind.FAILED
+            var kind = result.failed() ? RecipeExecutionEvent.Kind.FAILED
                 : result instanceof ProcessResult.Blocked ? RecipeExecutionEvent.Kind.BLOCKED : switch (phase) {
                     case START -> RecipeExecutionEvent.Kind.STARTED;
                     case TICK -> RecipeExecutionEvent.Kind.TICKED;

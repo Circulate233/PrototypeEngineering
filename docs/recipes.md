@@ -438,3 +438,76 @@ final class OreRecipe {
 按机器声明注册 `MachineType.Builder.onEvent(EventClass.class, handler)`。成型变化通过 `MachineLifecycleEvent.FormedChanged` 获取前后状态，每次已接受的结构更新可监听 `MachineStructureUpdateEvent`。加载、卸载、破坏及 pre/normal/post tick 分别使用现有类型。配方结算后发布 `RecipeExecutionEvent`，包含进程、阶段、结果及 `STARTED/TICKED/FINISHED/BLOCKED/FAILED/CANCELLED`。显式取消没有阶段。需要事务控制时继续使用 `RecipeBuilder.event(id, stage, handler)`。
 
 ZS 机器声明的 `onEvent` 接受 `loaded/unloaded/formed/unformed/structureUpdate/broken/preTick/tick/postTick`。回调取得控制器和细节值，如加载边界、卸载原因或结构更新后的成型状态。机器声明的 `onRecipeEvent(kind, callback)` 接受上述六种配方通知，回调取得配方上下文、原因和参数；显式取消时 `context.stage` 为空字符串。
+
+## 类型化配方事件与原生消息
+
+Java 的 MachineType.Builder、RecipeBuilder 和 RecipeConfiguration.Builder 均使用 onEvent(EventClass.class, handler)。配方池使用 withEvent(EventClass.class, handler)。注册按声明顺序执行，机器处理器先于配方处理器；控制事件拒绝当前阶段后停止后续同次事件处理器。配方复制、配置合并和池冻结保留具体回调。存在可改写开始行为的事件时，库存索引保留候选并交由实际准入检查。
+
+| Java 事件类 | 调用位置 | ZS 直接方法 |
+| --- | --- | --- |
+| RecipeCheckEvent | 准入扫描和实际 START 的 PRE、POST | onRecipeCheck、onRecipePreCheck、onRecipePostCheck |
+| RecipeStartEvent | 真实 START 已暂存材料和需求效果之后，正式完成之前 | onRecipeStart |
+| RecipeTickEvent | TICK 的 PRE、POST | onRecipeTick、onRecipePreTick、onRecipePostTick |
+| RecipeFinishEvent | END 的产物和需求效果已暂存之后，正式完成之前 | onRecipeFinish |
+| RecipeFailureEvent | 阶段回滚后，失败状态及是否终止执行确定之前 | onRecipeFailure |
+| RecipeOutputEvent | START 正式开始之前，抽取完成后的产物列表 | onRecipeOutputs |
+
+ZS 的 Builder、Pool 和 MachineType 提供相同的直接注册方法。check 和 tick 的通用方法接收两个阶段，也可以只注册明确的 pre/post 方法。事件公开 phase、context、controller、parallelism、probing、inputs、outputs 和 result。output 事件的 inputs 为不可变视图，outputs 提供完整的增删改和重排。其他事件的材料视图供读取，开始阶段完成后的输入快照随产物保存，重载后继续可读。check 的 PRE 可以通过 event.parallelism 修改当前进程并行值，实际材料按最终值预留；预检回滚此修改。
+
+~~~java
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import net.minecraft.util.text.TextComponentTranslation;
+
+final class TemperatureRules {
+    static void attach(RecipeBuilder builder) {
+        builder.onEvent(RecipeTickEvent.class, event -> {
+            if (event.phase() == RecipeEvent.Phase.PRE && event.parallelism() > 4) {
+                return ProcessResult.blocked(new TextComponentTranslation(
+                    "example.temperature.insufficient", event.parallelism()));
+            }
+            return ProcessResult.success();
+        });
+        builder.onEvent(RecipeFailureEvent.class, event -> {
+            return ProcessResult.failure(false, event.cause());
+        });
+    }
+}
+~~~
+
+~~~zenscript
+import mods.prototype_eng.recipe.Builder;
+import mods.prototype_eng.recipe.TickEvent;
+import mods.prototype_eng.recipe.FailureEvent;
+import mods.prototype_eng.recipe.Result;
+import mods.prototype_eng.text.Text;
+
+var builder = Builder.create("example:temperature", 200);
+builder.onRecipePreTick(function(event as TickEvent) {
+    if (event.parallelism > 4) {
+        return Result.failure(false,
+            Text.translate("example.temperature.insufficient", ["4"]).color("RED"));
+    }
+    return Result.success();
+});
+builder.onRecipeFailure(function(event as FailureEvent) {
+    return Result.failure(false, Text.literal("检查机器状态：").append(event.cause));
+});
+~~~
+
+控制回调必须返回非空结果。Java 返回 ProcessResult，ZS 返回 Result；成功返回 success()，继续后续处理器。blocked(message) 保留进度并等待下次调度；failure(false, message) 显示失败并保留配方，后续可以重试；failure(true, message) 终止本次配方。普通控制事件收到第一个拒绝结果就停止同次分发，暂停和失败均回滚当前阶段，之前成功执行的阶段已经结算。outputs 回调仅修改结束产物列表，不返回控制结果。
+
+失败回调读取 cause、destructRecipe 和 result，并返回保留或替换结果。返回 event.result 保留当前拒绝结果；返回 blocked 或 failure 替换原因和终止策略，后续失败处理器能读取已替换的结果。失败回调中的 success() 表示该处理器没有替换意见，保留当前拒绝；已经回滚的阶段不能通过此回调标记为完成。重试必须重新执行完整阶段，禁止跳过支付和产物结算。
+
+PRE/POST 中的外部效果必须通过 event.transaction(EventTransaction.create(commit, rollback)) 登记完整可回滚操作，登记后仍须返回控制结果。禁止先修改世界再遗漏撤销操作。失败回调发生在回滚完成后，禁止登记事务。业务拒绝必须返回结果；回调抛异常时记录日志并按运行故障处理。
+
+Java 的 ProcessResult.message() 返回 ITextComponent。显式文本通过原生组件构造 Blocked/Failure，旧 reason 和 arguments 构造方法保留，并通过 TextComponentTranslation 在客户端解释。ZS 可用 Result.success、Result.blocked(Text)、Result.failure(destructRecipe, Text) 创建结果包装，并读取 successful、blocked、failed、destructRecipe 和 message。EventTransaction.result(result) 可用于已有事务式事件 API。
+
+消息通过 PacketBuffer.writeTextComponent/readTextComponent 发送，保存时使用 Minecraft 的组件 JSON。服务端保留组件类型、翻译键和参数、兄弟组件及 Style，客户端按本地语言格式化。控制器状态行支持原生文本样式、悬停和点击事件。TOP 通过 AE 采集相同消息，再由可选原生元素传输和绘制；每条失败消息附带工位名称。Waila 在客户端格式化同一组件。
+
+Text 提供 literal、translate、translateComponents、score、selector、keybind、fromJson/toJson、append、style/withStyle，以及颜色、字体、插入、点击与悬停的便捷方法。Style 包装提供对应字段的读取、修改、父样式和清除点击/悬停方法，所有修改方法返回独立包装值。translate 接收字符串数组，translateComponents 接收 Text 数组；任意原生 JSON 参数形式可用 fromJson 表达。
+
+机器声明还提供 onMachineLoaded、onMachineUnloaded、onStructureFormed、onStructureUnformed、onStructureUpdate、onControllerBroken、onMachinePreTick、onMachineTick、onMachinePostTick。Java 仍按对应 MachineLifecycleEvent、MachineStructureUpdateEvent 和 MachineTickEvent 的具体类注册，ZS 回调获得控制器及该事件的边界、原因、成型状态等信息。

@@ -1,5 +1,10 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import java.util.function.Consumer;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
@@ -32,6 +37,7 @@ import java.util.function.UnaryOperator;
 public final class RecipeBuilder {
     private final ResourceLocation id;
     private final List<RecipeResultEvent> resultEvents = new ObjectArrayList<>();
+    private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
     private int durationTicks;
     private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
     private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>();
@@ -48,6 +54,7 @@ public final class RecipeBuilder {
                                                                      .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
                                                                      .parallelismSelection(recipe.parallelismSelection());
         builder.resultEvents.addAll(recipe.resultEvents());
+        builder.events.addAll(recipe.events());
         return builder;
     }
 
@@ -319,6 +326,22 @@ public final class RecipeBuilder {
         return this;
     }
 
+    public <E extends RecipeEvent> RecipeBuilder onEvent(
+        Class<E> type, RecipeCallback<E> callback) {
+        events.add(RecipeEventBinding.control(type, callback));
+        return this;
+    }
+
+    public RecipeBuilder onEvent(Class<RecipeOutputEvent> type,
+                                 Consumer<RecipeOutputEvent> callback) {
+        events.add(RecipeEventBinding.observer(type, callback));
+        return this;
+    }
+
+    void addEventBinding(RecipeEventBinding<?> binding) {
+        events.add(binding);
+    }
+
     public RecipeBuilder event(ResourceLocation eventId, RecipeStage stage, RecipeEventHandler handler) {
         return addRequirement(RecipeRequirements.EVENTS.requirement(eventId, new RecipeEventRequirement(stage, handler)));
     }
@@ -340,6 +363,6 @@ public final class RecipeBuilder {
 
     public MachineRecipe build() {
         return new MachineRecipe(id, durationTicks, new ObjectArrayList<>(requirements),
-            new ObjectArrayList<>(groups), maxConcurrentThreads, parallelismSelection, resultEvents);
+            new ObjectArrayList<>(groups), maxConcurrentThreads, parallelismSelection, resultEvents, events);
     }
 }

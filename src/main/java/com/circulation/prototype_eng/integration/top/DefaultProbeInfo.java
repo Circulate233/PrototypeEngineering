@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.integration.top;
 
+import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraft.util.text.ITextComponent;
+import java.util.Objects;
 import java.math.BigInteger;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import ae2.api.integrations.igtooltip.TooltipBuilder;
@@ -73,7 +76,13 @@ public final class DefaultProbeInfo {
     public static void buildTooltip(NBTTagCompound data, TooltipBuilder tooltip) {
         var rows = data.getTagList("Rows", Constants.NBT.TAG_COMPOUND);
         for (int index = 0; index < rows.tagCount(); index++) {
-            var parts = rows.getCompoundTagAt(index).getTagList("Parts", Constants.NBT.TAG_COMPOUND);
+            var row = rows.getCompoundTagAt(index);
+            if (row.hasKey("Component", Constants.NBT.TAG_STRING)) {
+                if (FMLCommonHandler.instance().getEffectiveSide().isClient())
+                    tooltip.addLine(Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(row.getString("Component"))).getFormattedText());
+                continue;
+            }
+            var parts = row.getTagList("Parts", Constants.NBT.TAG_COMPOUND);
             var text = new StringBuilder();
             for (int partIndex = 0; partIndex < parts.tagCount(); partIndex++) {
                 var part = parts.getCompoundTagAt(partIndex);
@@ -145,7 +154,7 @@ public final class DefaultProbeInfo {
                 line(rows, literal(value));
                 if (entry.parallelism() > 1) label(rows, ProbeText.RecipeParallelism, Integer.toString(entry.parallelism()));
             }
-            if (!entry.reason().isEmpty()) reason(rows, entry);
+            if (!entry.reason().isEmpty() || !entry.messageJson().isEmpty()) reason(rows, entry);
         }
         if (snapshot.totalSlots() > snapshot.entries().size()) {
             label(rows, ProbeText.AdditionalRows, Integer.toString(snapshot.totalSlots() - snapshot.entries().size()));
@@ -195,6 +204,13 @@ public final class DefaultProbeInfo {
     }
 
     private static void reason(NBTTagList rows, MachineGuiSnapshot.Entry entry) {
+        if (!entry.messageJson().isEmpty()) {
+            var row = new NBTTagCompound();
+            row.setString("Component", entry.messageJson());
+            row.setString("Source", entry.name());
+            rows.appendTag(row);
+            return;
+        }
         var value = key(entry.reason());
         for (var reason : RecipeText.VALUES) {
             if (!reason.getTranslationKey().equals(entry.reason())) continue;

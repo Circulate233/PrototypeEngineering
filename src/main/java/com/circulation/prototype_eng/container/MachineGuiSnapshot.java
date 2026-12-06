@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.container;
 
+import java.util.Objects;
 import ae2.container.guisync.PacketWritable;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -14,6 +15,7 @@ import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -125,7 +127,8 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
                     case ProcessResult.Success ignored -> List.<String>of();
                 };
                 result.add(new Entry(slot.name(), process == null ? "" : process.recipe().id().toString(), slot.status(), percent, reason, arguments,
-                    process == null ? 0 : RecipeParallelism.effective(process)));
+                    process == null ? 0 : RecipeParallelism.effective(process),
+                    slot.result() == ProcessResult.SUCCESS ? "" : ITextComponent.Serializer.componentToJson(slot.result().message())));
             }
 
             if (result.size() == rows) {
@@ -176,9 +179,19 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             for (int j = 0; j < size; j++) {
                 arguments.add(packet.readString(MAX_TEXT));
             }
-            entries.add(new Entry(name, recipe, WorkSlotStatus.VALUES[status], percent, reason, arguments, packet.readInt()));
+            int parallelism = packet.readInt();
+            String message = packet.readBoolean() ? ITextComponent.Serializer.componentToJson(readMessage(packet)) : "";
+            entries.add(new Entry(name, recipe, WorkSlotStatus.VALUES[status], percent, reason, arguments, parallelism, message));
         }
         return entries;
+    }
+
+    private static ITextComponent readMessage(PacketBuffer packet) {
+        try {
+            return packet.readTextComponent();
+        } catch (java.io.IOException failure) {
+            throw new IllegalArgumentException("Invalid process text component", failure);
+        }
     }
 
     private static String bounded(String text) {
@@ -214,6 +227,8 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
                 packet.writeString(argument);
             }
             packet.writeInt(entry.parallelism);
+            packet.writeBoolean(!entry.messageJson.isEmpty());
+            if (!entry.messageJson.isEmpty()) packet.writeTextComponent(entry.message());
         }
         packet.writeByte(overallStatus.ordinal());
         packet.writeBoolean(details.crossRecipe).writeBoolean(details.processing).writeInt(details.running).writeInt(details.threadLimit)
@@ -249,7 +264,15 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     }
 
     public record Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason,
-                        List<String> arguments, int parallelism) {
+                        List<String> arguments, int parallelism, String messageJson) {
+        public Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason, List<String> arguments, int parallelism) {
+            this(name, recipe, status, percent, reason, arguments, parallelism, "");
+        }
+
+        public @Nullable ITextComponent message() {
+            return messageJson.isEmpty() ? null : Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson));
+        }
+
         public Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason, List<String> arguments) {
             this(name, recipe, status, percent, reason, arguments, recipe.isEmpty() ? 0 : 1);
         }

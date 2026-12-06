@@ -1,5 +1,9 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import java.util.function.Consumer;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -38,6 +42,16 @@ public interface RecipePool {
 
     default RecipePool withAuxiliaryInputs(List<GenericStack> inputs) {
         return withConfiguration(RecipeConfiguration.builder().auxiliaryInputs(inputs).build());
+    }
+
+    default <E extends RecipeEvent> RecipePool withEvent(
+        Class<E> type, RecipeCallback<E> handler) {
+        return withConfiguration(RecipeConfiguration.builder().onEvent(type, handler).build());
+    }
+
+    default RecipePool withEvent(Class<RecipeOutputEvent> type,
+                                 Consumer<RecipeOutputEvent> handler) {
+        return withConfiguration(RecipeConfiguration.builder().onEvent(type, handler).build());
     }
 
     default RecipePool withEvent(ResourceLocation eventId, RecipeStage stage, RecipeEventHandler handler) {

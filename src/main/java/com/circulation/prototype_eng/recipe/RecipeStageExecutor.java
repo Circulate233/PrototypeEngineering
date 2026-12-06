@@ -677,6 +677,8 @@ public final class RecipeStageExecutor {
         private RecipeProcess.Tick acquiredTick;
         private boolean transitionAdded;
         private boolean outputsCaptured;
+        private boolean eventsStarted;
+        private boolean eventsFinished;
         @Nullable
         private ResourceBatch synchronousBatch;
         private ProcessResult result = ProcessResult.SUCCESS;
@@ -725,6 +727,7 @@ public final class RecipeStageExecutor {
             this.process = process;
             this.stage = stage;
             this.transition = transition;
+            eventsStarted = eventsFinished = !RecipeEvents.present(process);
         }
 
         public boolean rejectCleanupCandidatesWithinBudget(RecipeWorkBudget budget) {
@@ -1003,11 +1006,24 @@ public final class RecipeStageExecutor {
                         else capturedRequirement = false;
                         break;
                     }
+                    if (!eventsStarted) {
+                        if (!takeWork()) { workPending = true; break; }
+                        eventsStarted = true;
+                        capture(RecipeEvents.before(process, stage));
+                        if (capturing != null) workPending = true;
+                        if (capturing != null || !continuations.isEmpty() || result != ProcessResult.SUCCESS) break;
+                    }
                     var requirements = process.orderedRequirements();
                     if (requirementCursor == requirements.size()) {
                         if (!outputsCaptured && stage == RecipeStage.END && !process.probing()) {
                             outputsCaptured = true;
                             capture(process.outputs().deliver(process));
+                            if (capturing != null) workPending = true;
+                        }
+                        if (capturing == null && !eventsFinished) {
+                            if (!takeWork()) { workPending = true; break; }
+                            eventsFinished = true;
+                            capture(RecipeEvents.tail(process, stage));
                             if (capturing != null) workPending = true;
                         }
                         break;
@@ -1048,7 +1064,7 @@ public final class RecipeStageExecutor {
                     }
                 }
                 if (!workPending && (acquisitionFailed || result != ProcessResult.SUCCESS && rejectedAlternative == null
-                    || continuations.isEmpty() && requirementCursor == process.orderedRequirements().size() && (outputsCaptured || stage != RecipeStage.END || process.probing()))) {
+                    || continuations.isEmpty() && requirementCursor == process.orderedRequirements().size() && (outputsCaptured || stage != RecipeStage.END || process.probing()) && eventsFinished)) {
                     addTransition();
                 }
                 state = AcquisitionState.SEALED;

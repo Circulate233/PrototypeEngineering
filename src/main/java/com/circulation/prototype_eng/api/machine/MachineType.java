@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.api.machine;
 
+import java.util.Objects;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
@@ -87,7 +90,10 @@ public final class MachineType {
     }
 
     public void dispatchEvent(MachineEvent event) {
-        for (var handler : machineEvents) handler.accept(event);
+        for (var handler : machineEvents) {
+            if (event instanceof RecipeEvent recipe && recipe.propagationStopped()) break;
+            handler.accept(event);
+        }
     }
 
     public List<Consumer<NetworkDeviceEvent>> networkEvents() {
@@ -189,6 +195,13 @@ public final class MachineType {
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
 
         private final List<Consumer<MachineEvent>> machineEvents = new ObjectArrayList<>();
+
+        @SuppressWarnings("UnusedReturnValue")
+        public <E extends RecipeEvent> Builder onEvent(
+            Class<E> type, RecipeCallback<E> callback) {
+            Objects.requireNonNull(callback);
+            return onEvent(type, (Consumer<E>) event -> event.acceptResult(callback.handle(event)));
+        }
 
         @SuppressWarnings("UnusedReturnValue")
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, Consumer<E> handler) {

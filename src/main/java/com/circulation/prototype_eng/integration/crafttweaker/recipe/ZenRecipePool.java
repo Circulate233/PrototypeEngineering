@@ -1,5 +1,13 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.CompositeRecipePool;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.DeferredRecipePool;
@@ -155,6 +163,79 @@ public class ZenRecipePool {
     @ZenMethod
     public ZenRecipePool parallelism(ZenParallelismSelection selection) {
         return configured(RecipeConfiguration.builder().parallelismSelection(selection.value()).build());
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipePreCheck(ZenRecipeCheckHandler handler) {
+        return transformed(value.withEvent(RecipeCheckEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipePostCheck(ZenRecipeCheckHandler handler) {
+        return transformed(value.withEvent(RecipeCheckEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipePreTick(ZenRecipeTickHandler handler) {
+        return transformed(value.withEvent(RecipeTickEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipePostTick(ZenRecipeTickHandler handler) {
+        return transformed(value.withEvent(RecipeTickEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeCheck(ZenRecipeCheckHandler handler) {
+        return transformed(value.withEvent(RecipeCheckEvent.class, event -> {
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeStart(ZenRecipeStartHandler handler) {
+        return transformed(value.withEvent(RecipeStartEvent.class, event -> {
+            return handler.handle(new ZenRecipeStartEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeTick(ZenRecipeTickHandler handler) {
+        return transformed(value.withEvent(RecipeTickEvent.class, event -> {
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeFinish(ZenRecipeFinishHandler handler) {
+        return transformed(value.withEvent(RecipeFinishEvent.class, event -> {
+            return handler.handle(new ZenRecipeFinishEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeFailure(ZenRecipeFailureHandler handler) {
+        return transformed(value.withEvent(RecipeFailureEvent.class, event -> {
+            return handler.handle(new ZenRecipeFailureEvent(event)).value();
+        }));
+    }
+
+    @ZenMethod
+    public ZenRecipePool onRecipeOutputs(ZenRecipeOutputHandler handler) {
+        return transformed(value.withEvent(RecipeOutputEvent.class,
+            event -> handler.handle(new ZenRecipeOutputEvent(event))));
     }
 
     @ZenMethod

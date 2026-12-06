@@ -1,6 +1,6 @@
 # The One Probe 兼容与扩展
 
-机器探测通过 AE2S 公开的 `ae2.api.integrations.igtooltip.TooltipProvider` 接入。`META-INF/services/ae2.api.integrations.igtooltip.TooltipProvider` 注册本项目提供器，AE 负责向 TOP 注册和发送信息。TOP 保持可选依赖，原生 `getTheOneProbe` IMC 只注册能源显示配置，关闭能源仓重复的 int 能量条。
+机器探测通过 AE2S 公开的 `ae2.api.integrations.igtooltip.TooltipProvider` 接入。`META-INF/services/ae2.api.integrations.igtooltip.TooltipProvider` 注册本项目提供器，AE 负责向 TOP 注册和发送信息。TOP 保持可选依赖，原生 `getTheOneProbe` IMC 注册能源显示配置和文本组件元素，关闭能源仓重复的 int 能量条。文本组件元素读取同一 AE 快照中的消息，以原生 PacketBuffer 文本格式发送，在客户端按各自语言绘制。
 
 默认机器信息包含所有者、成型与运行状态、运行线程或活进程数、并行使用量，以及最多六条工位或活进程的状态、百分比和阻塞原因。潜行时同时显示成功运行时间与配方声明时长，按 tick 换算为秒；声明时长不作为剩余时间预测。超过六行时显示剩余工位数。AE 当前 `TooltipBuilder` 只公开文本接口，因此使用百分比文字展示进度。
 
@@ -171,3 +171,7 @@ final class MachineBar {
 ```
 
 AE 的实现入口是 `ae2.api.integrations.igtooltip.TooltipBuilder`。TOP 专属实现位于 `ae2.integration.modules.theoneprobe`，其中 `TheOneProbeModule.apply` 负责注册，`BlockEntityInfoProvider.addProbeInfo` 接收命中数据并组装正文，`TopTooltipBuilder` 持有原生绘制节点。
+
+## 配方失败的原生文本
+
+配方结果消息保存完整 ITextComponent JSON，采集阶段写入 AE 快照。TOP 原生提供器读取这些已采集的消息，为每条消息附加工位名称并创建原生元素。元素通过 writeTextComponent/readTextComponent 编解码，客户端绘制时解释翻译参数和样式。普通机器信息继续通过 AE 正文回调显示。Waila 在自己的客户端正文回调中解释相同组件。TOP 元素没有交互入口，组件的点击和悬停数据保留在传输内容中，控制器 GUI 提供相应原生交互。

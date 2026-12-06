@@ -26,6 +26,8 @@ public enum MachineGuiText implements LocalizationEnum {
 
     @SideOnly(Side.CLIENT)
     public static String reason(MachineGuiSnapshot.Entry entry) {
+        var component = entry.message();
+        if (component != null) return ErrorWithMessage.getLocal(component.getFormattedText());
         if (entry.reason().isEmpty()) {
             return status(entry.status()).getLocal();
         }

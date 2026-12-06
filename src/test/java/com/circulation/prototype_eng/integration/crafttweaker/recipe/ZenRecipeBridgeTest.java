@@ -1,5 +1,17 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import net.minecraft.util.text.TextFormatting;
+import net.minecraft.util.text.TextComponentTranslation;
+import io.netty.buffer.Unpooled;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenStyle;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPackets;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketWriter;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketType;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketContext;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketBuffer;
+import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKeyType;
@@ -166,6 +178,30 @@ class ZenRecipeBridgeTest {
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
             ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class)) registry.registerNativeClass(type);
+        for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
+            ZenRecipeCheckEvent.class,
+            ZenRecipeStartEvent.class,
+            ZenRecipeTickEvent.class,
+            ZenRecipeFinishEvent.class,
+            ZenRecipeFailureEvent.class,
+            ZenRecipeCheckHandler.class,
+            ZenRecipeStartHandler.class,
+            ZenRecipeTickHandler.class,
+            ZenRecipeFinishHandler.class,
+            ZenRecipeFailureHandler.class,
+            ZenRecipeOutputEvent.class,
+            ZenRecipeOutputHandler.class,
+            ZenInputList.class,
+            ZenOutputList.class,
+            ZenText.class,
+            ZenStyle.class,
+            ZenPackets.class,
+            ZenPacketType.class,
+            ZenPacketBuffer.class,
+            ZenPacketWriter.class,
+            ZenPacketHandler.class,
+            ZenPacketContext.class,
+            ZenControllerContext.class)) registry.registerNativeClass(type);
         for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))
             registry.registerExpansion(expansion);
         for (var expansion : expansions) registry.registerExpansion(expansion);
@@ -178,6 +214,56 @@ class ZenRecipeBridgeTest {
         ZenModule.classes.clear();
         ZenModule.loadedClasses.clear();
         return new Compiled(new ZenModule(classes, ZenRecipeBridgeTest.class.getClassLoader()), output.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void typedCallbacksAndNativePacketWritersExecuteFromRealZenScript() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Builder;
+            import mods.prototype_eng.recipe.TickEvent;
+            import mods.prototype_eng.recipe.FailureEvent;
+            import mods.prototype_eng.recipe.Result;
+            import mods.prototype_eng.text.Text;
+            import mods.prototype_eng.sync.Packets;
+            import tests.prototype_eng.Harness;
+            var recipe = Builder.create("typed_zs:recipe", 1)
+                .onRecipeTick(function(event as TickEvent) {
+                    if (event.phase == "PRE") return Result.failure(true, Text.translate("typed_zs.reason", ["7"]).color("RED"));
+                    return Result.success();
+                })
+                .onRecipeFailure(function(event as FailureEvent) {
+                    return Result.failure(false, Text.literal("waiting ").append(event.cause));
+                }).build("v1");
+            Harness.captureEditedRecipe(recipe, true);
+            var packet = Packets.registerClientbound("typed_zs:native_text", function(buffer, context) {
+                var message = buffer.readText();
+                var number = buffer.readLong();
+            });
+            Harness.capturePacket(packet, function(buffer) {
+                buffer.writeText(Text.translate("typed_zs.packet", ["nested"]).bold(true));
+                buffer.writeLong(1234567890123);
+            });
+            """, "typed_events_and_packets.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        var process = new RecipeProcess(new MachineInstance(), Harness.editedRecipe.recipe(), 71);
+        assertInstanceOf(ProcessResult.Blocked.class, process.tick());
+        assertEquals(RecipeProcess.Lifecycle.RUNNING, process.state().lifecycle());
+        var message = process.state().result().message();
+        var translation = assertInstanceOf(TextComponentTranslation.class, message.getSiblings().getFirst());
+        assertEquals("typed_zs.reason", translation.getKey());
+        assertArrayEquals(new Object[]{"7"}, translation.getFormatArgs());
+        assertEquals(TextFormatting.RED, translation.getStyle().getColor());
+        var packet = new PacketBuffer(Unpooled.wrappedBuffer(Harness.packetWritten));
+        try {
+            var payload = assertInstanceOf(TextComponentTranslation.class, packet.readTextComponent());
+            assertEquals("typed_zs.packet", payload.getKey());
+            assertTrue(payload.getStyle().getBold());
+            assertEquals(1234567890123L, packet.readLong());
+            assertEquals(0, packet.readableBytes());
+        } finally {
+            packet.release();
+        }
     }
 
     @Test
@@ -1095,6 +1181,14 @@ class ZenRecipeBridgeTest {
         @ZenMethod
         public static ZenResource editOutput() {
             return new ZenResource(Objects.requireNonNull(AEItemKey.of(new ItemStack(Items.GOLD_INGOT))), 1);
+        }
+
+        private static byte[] packetWritten;
+
+        @ZenMethod
+        public static void capturePacket(ZenPacketType packet,
+                                         ZenPacketWriter writer) {
+            packetWritten = packet.value().decode(packet.encode(writer));
         }
 
         @ZenMethod

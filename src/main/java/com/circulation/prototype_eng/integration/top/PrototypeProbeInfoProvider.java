@@ -32,7 +32,7 @@ import java.util.UUID;
 public final class PrototypeProbeInfoProvider implements TooltipProvider {
     static final PrototypeProbeInfoProvider INSTANCE = new PrototypeProbeInfoProvider();
     private static final ResourceLocation ID = new ResourceLocation(Tags.MOD_ID, "machine_information");
-    private static final String DATA_KEY = Tags.MOD_ID + ":probe";
+    static final String DATA_KEY = Tags.MOD_ID + ":probe";
     private static final Object2ObjectOpenHashMap<UUID, Request> REQUESTS = new Object2ObjectOpenHashMap<>();
 
     @Override
@@ -52,7 +52,7 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
             || ProbeInfoRegistry.INSTANCE.hasProviders(target);
     }
 
-    private void provideServerData(EntityPlayer player, TileEntity tile, NBTTagCompound serverData) {
+    void provideServerData(EntityPlayer player, TileEntity tile, NBTTagCompound serverData) {
         var world = tile.getWorld();
         if (world == null || world.isRemote || player.world != world) return;
         if (!(world instanceof WorldServer server) || !server.isCallingFromMinecraftThread())

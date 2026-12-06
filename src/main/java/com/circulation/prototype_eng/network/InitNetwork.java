@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.network;
 
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.entity.Entity;
+import com.circulation.prototype_eng.network.clientbound.CustomClientPacket;
 import com.circulation.prototype_eng.api.recipe.RecipeDefinitionManifest;
 import com.circulation.prototype_eng.network.clientbound.ConstructionEffectPacket;
 import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacket;
@@ -39,6 +42,8 @@ public final class InitNetwork {
         registerClientbound(ResearchViewPacket.class);
         CHANNEL.registerMessage(ResearchOverviewEditPacket.Handler.class, ResearchOverviewEditPacket.class, nextPacketId++, Side.SERVER);
         registerClientbound(ConstructionEffectPacket.class);
+        registerClientbound(CustomClientPacket.class);
+        CHANNEL.registerMessage(CustomServerPacket.Handler.class, CustomServerPacket.class, nextPacketId++, Side.SERVER);
         registered = true;
     }
 
@@ -53,6 +58,30 @@ public final class InitNetwork {
 
     public static void editResearch(int window, Consumer<ByteBuf> encoder) {
         ResearchPayload.split(ResearchPayload.encode(encoder), part -> CHANNEL.sendToServer(new ResearchOverviewEditPacket(window, part)));
+    }
+
+    public static void sendCustomToServer(ResourceLocation id, byte[] payload) {
+        CHANNEL.sendToServer(new CustomServerPacket(new CustomPacketPayload(id, payload)));
+    }
+
+    public static void sendCustomTo(EntityPlayerMP player, ResourceLocation id, byte[] payload) {
+        CHANNEL.sendTo(new CustomClientPacket(new CustomPacketPayload(id, payload)), player);
+    }
+
+    public static void sendCustomToAll(ResourceLocation id, byte[] payload) {
+        CHANNEL.sendToAll(new CustomClientPacket(new CustomPacketPayload(id, payload)));
+    }
+
+    public static void sendCustomToDimension(int dimension, ResourceLocation id, byte[] payload) {
+        CHANNEL.sendToDimension(new CustomClientPacket(new CustomPacketPayload(id, payload)), dimension);
+    }
+
+    public static void sendCustomAround(NetworkRegistry.TargetPoint target, ResourceLocation id, byte[] payload) {
+        CHANNEL.sendToAllAround(new CustomClientPacket(new CustomPacketPayload(id, payload)), target);
+    }
+
+    public static void sendCustomTracking(Entity entity, ResourceLocation id, byte[] payload) {
+        CHANNEL.sendToAllTracking(new CustomClientPacket(new CustomPacketPayload(id, payload)), entity);
     }
 
     public static void sendConstructionEffect(EntityPlayerMP player, ConstructionEffectPayload payload) {

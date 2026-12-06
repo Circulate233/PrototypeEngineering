@@ -35,6 +35,7 @@ public abstract class RecipeController extends MachineInstance {
 
     @Override
     public boolean supportsStableFixedInputLowerBounds() {
+        if (type() != null && type().hasMachineEvents()) return false;
         var scanners = recipeScanners();
         if (scanners.isEmpty()) return false;
         for (int index = 0; index < scanners.size(); index++) {

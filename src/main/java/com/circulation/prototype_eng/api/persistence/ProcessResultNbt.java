@@ -34,8 +34,15 @@ public final class ProcessResultNbt implements NbtCodec<ProcessResult> {
         var tag = new NBTTagCompound();
         switch (value) {
             case ProcessResult.Success ignored -> tag.setString("Kind", "SUCCESS");
-            case ProcessResult.Blocked(var reason, var arguments) -> writeDetails(tag, "BLOCKED", reason, arguments);
-            case ProcessResult.Failure(var reason, var arguments) -> writeDetails(tag, "FAILURE", reason, arguments);
+            case ProcessResult.Blocked blocked -> {
+                writeDetails(tag, "BLOCKED", blocked.reason(), blocked.arguments());
+                if (blocked.failed()) tag.setBoolean("Failed", true);
+                if (!blocked.messageJson().isEmpty()) tag.setString("Message", blocked.messageJson());
+            }
+            case ProcessResult.Failure failure -> {
+                writeDetails(tag, "FAILURE", failure.reason(), failure.arguments());
+                if (!failure.messageJson().isEmpty()) tag.setString("Message", failure.messageJson());
+            }
         }
         return tag;
     }
@@ -53,8 +60,8 @@ public final class ProcessResultNbt implements NbtCodec<ProcessResult> {
         }
         var reason = tag.getString("Reason");
         return switch (kind) {
-            case "BLOCKED" -> new ProcessResult.Blocked(reason, arguments);
-            case "FAILURE" -> new ProcessResult.Failure(reason, arguments);
+            case "BLOCKED" -> new ProcessResult.Blocked(reason, arguments, tag.getString("Message"), tag.getBoolean("Failed"));
+            case "FAILURE" -> new ProcessResult.Failure(reason, arguments, tag.getString("Message"));
             default -> throw new IllegalArgumentException("Unknown saved process result");
         };
     }

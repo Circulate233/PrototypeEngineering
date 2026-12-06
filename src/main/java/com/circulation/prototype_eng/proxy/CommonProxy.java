@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.proxy;
 
+import com.circulation.prototype_eng.api.sync.PacketRegistry;
+import com.circulation.prototype_eng.api.sync.PacketRegistrationEvent;
 import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.command.PECommand;
@@ -151,6 +153,9 @@ public class CommonProxy implements IGuiHandler {
         MinecraftForge.EVENT_BUS.post(new StructureConstructionRegistrationEvent());
         StructureConstructionRegistry.INSTANCE.freeze(MachineTypeRegistry.INSTANCE.structureCatalog());
         TopIntegration.registerExtensions();
+        MinecraftForge.EVENT_BUS.post(new PacketRegistrationEvent(
+            PacketRegistry.INSTANCE));
+        PacketRegistry.INSTANCE.freeze();
     }
 
     public final void serverAboutToStart(FMLServerAboutToStartEvent event) {
@@ -178,6 +183,10 @@ public class CommonProxy implements IGuiHandler {
             }
             throw failure;
         }
+    }
+
+    public EntityPlayer customPacketPlayer() {
+        throw new IllegalStateException("Client packet player requested on a dedicated server");
     }
 
     public final void serverStarting(FMLServerStartingEvent event) {

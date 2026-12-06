@@ -56,7 +56,7 @@ public final class WorkSlot {
 
     public WorkSlotStatus status() {
         var result = result();
-        if (result instanceof ProcessResult.Failure) {
+        if (result.failed()) {
             return WorkSlotStatus.FAILED;
         }
         if (process == null) {

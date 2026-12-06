@@ -118,6 +118,7 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
     }
 
     private static List<GenericStack> fixedInputs(MachineRecipe recipe) {
+        if (!recipe.events().isEmpty()) return ObjectLists.emptyList();
         var inputs = new ObjectArrayList<GenericStack>(6);
         var elements7 = recipe.orderedRequirements();
         for (int index7 = 0; index7 < elements7.size(); index7++) {

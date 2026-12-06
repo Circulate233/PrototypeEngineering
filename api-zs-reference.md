@@ -88,7 +88,11 @@ machine.register("v1");
 
 所有池均可调用 `.auxiliaryInputs(Resource[])` 设置整池公共 START 辅助输入。例如 `Pool.simple("example:washing", "pool.example.washing", recipes).auxiliaryInputs([Resource.fluid(<liquid:water>, 1)])` 为每份配方增加 1 mB 水，N 并行按 N 倍支付。材料类型、数量、倍率、来源分配、缺料与事务处理均沿普通固定输入，主辅同键累加。普通材料配置保留原候选策略，单输入池仍只看原主输入。方法返回新池，重复设置替换列表，传 `[]` 清除，必须使用返回值注册。新池自动把原 codec 重绑到完整配方，保留 revision、自定义组件、overlay 和校验函数；更改需求后必须更新 revision，按准确配方对象登记的行为须使用新池实际配方。
 
-`.requirements(Requirement[])` 追加全池公共需求，`.event(id, "START/TICK/END", callback)` 添加普通可逆阶段事件。`.durationTicks/.groups/.maxThreads/.parallelism` 设置全池配方字段。公共任意回调需求不能证明原输入数量稳定时，匹配保留完整组兼容候选。`Builder.create(id, ticks)` 和 `Builder.from(recipe)` 使用相同需求与事件入口，`build(revision)` 创建配方。事件 callback 接收 `EventContext` 并返回 `EventTransaction`；具体事务及 probe 规则见[配方池公共配置](docs/recipe-imports.md#通用阶段事件)。
+`.requirements(Requirement[])` 追加全池公共需求，`.event(id, "START/TICK/END", callback)` 添加普通可逆阶段事件。`.durationTicks/.groups/.maxThreads/.parallelism` 设置全池配方字段。公共任意回调需求不能证明原输入数量稳定时，匹配保留完整组兼容候选。`Builder.create(id, ticks)` 和 `Builder.from(recipe)` 使用相同需求与事件入口，`build(revision)` 创建配方。该阶段事件 callback 接收 `EventContext` 并返回 `EventTransaction`；具体事务及 probe 规则见[配方池公共配置](docs/recipe-imports.md#通用阶段事件)。
+
+Builder、Pool 和 MachineType 还提供 onRecipeCheck、onRecipeStart、onRecipeTick、onRecipeFinish、onRecipeFailure、onRecipeOutputs，以及明确的 pre/post check 和 tick 方法。控制回调直接返回 mods.prototype_eng.recipe.Result.success()、blocked(message) 或 failure(destructRecipe, message)。Text 和 Style 包装提供 Minecraft 原生文本、本地化参数、颜色及悬停和点击事件。材料视图、回滚与失败结果规则见[类型化配方事件](docs/recipes.md#类型化配方事件与原生消息)。
+
+mods.prototype_eng.sync.Packets 提供 registerClientbound、registerServerbound 和运行时 get。注册所得 PacketType 可通过写缓冲区回调向指定玩家、全体、维度、范围、跟踪实体或服务端发送，接收回调获得缓冲区与实际玩家上下文。字段方法和请求回复示例见[脚本自定义包](docs/script-packets.md#zs-注册和收发)。
 
 `mods.prototype_eng.recipe.importing.<modid>` 按来源模组分包，每种配方提供独立池类，例如 `minecraft.FurnaceRecipePool`、`ic2.CompressorRecipePool` 和 `tconstruct.MeltingRecipePool`。各类 `create(id, titleKey, revision[, callback])` 创建自己的实例，构造和配置时不读取来源，首次实际读取才转换。callback 可修改 Builder，返回 false 拒绝收录；省略或传入 `null` 时不调用回调，也不转换仅供回调使用的数据。每种池直接定义额外参数，熔炉为 `function(recipe, experience)`，其中 experience 是保留原生小数的 float；匠魂熔炼为 `function(recipe, temperature, usableTemperature)`，匠魂合金只有 `function(recipe)`。IC2 普通物品加工池提供 `IData metadata`，其他机器按实际来源定义参数；NC 普通加工池提供 `durationTicks/energyPerTick/radiation` 和 `IData[] extras`，多方块再提供专有参数。全部 70 个池的完整类型、参数顺序和默认底层见[机器目录](docs/machine-recipe-pools.md)，公共规则见[模组配方导入](docs/recipe-imports.md#来源组与回调参数)。
 

@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.proxy;
 
+import java.util.Objects;
 import ae2.container.AEBaseContainer;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.gui.MachineScreenRegistry;
@@ -98,6 +99,11 @@ import java.util.function.Consumer;
 
 @SuppressWarnings("resource") // Proxy retains the client manager; connection/world hooks retire its attachment leases.
 public class ClientProxy extends CommonProxy {
+    @Override
+    public EntityPlayer customPacketPlayer() {
+        return Objects.requireNonNull(Minecraft.getMinecraft().player, "Client player");
+    }
+
     private ModelBuildCache modelBuilds;
     private ModelClientThread modelBuildThread;
     private World modelBuildWorld;

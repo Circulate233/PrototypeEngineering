@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.recipe.RecipeEvents;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import java.util.BitSet;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import ae2.api.stacks.GenericStack;
@@ -33,11 +35,19 @@ import java.util.Set;
 
 /** Final products belong to a single execution, including END retries and reloads. */
 public final class RecipeOutputs {
-    private record Plan(Set<String> paths, List<GenericStack> stacks, BitSet voidable) {}
+    private record Plan(Set<String> paths, List<GenericStack> inputs, List<GenericStack> stacks, BitSet voidable) {}
     private @Nullable Plan plan;
 
     public boolean owns(RequirementPath path) {
         return plan != null && plan.paths.contains(path.toString());
+    }
+
+    public List<GenericStack> inputs() {
+        return plan == null ? List.of() : plan.inputs;
+    }
+
+    public List<GenericStack> outputs() {
+        return plan == null ? List.of() : List.copyOf(plan.stacks);
     }
 
     public void discard() {
@@ -51,15 +61,17 @@ public final class RecipeOutputs {
         for (var root : process.orderedRequirements())
             collect(process, root, null, paths, outputs, voidable);
         var callbacks = process.recipe().resultEvents();
-        if (paths.isEmpty() && callbacks.isEmpty()) return;
+        if (paths.isEmpty() && callbacks.isEmpty() && !RecipeEvents.present(process)) return;
         if (!callbacks.isEmpty()) {
             var inputs = process.heldInputs();
             for (var callback : callbacks) callback.prepare(process, inputs, outputs);
         }
+        RecipeEvents.output(
+            new RecipeOutputEvent(process, process.heldInputs(), outputs));
         ResourceRequirement.validateStacks(outputs);
         var policy = new BitSet(outputs.size());
         for (int i = 0; i < outputs.size(); i++) if (voidable.contains(outputs.get(i))) policy.set(i);
-        plan = new Plan(paths, List.copyOf(outputs), policy);
+        plan = new Plan(paths, process.heldInputs(), List.copyOf(outputs), policy);
     }
 
     private static <C> void collect(RecipeProcess process, RecipeRequirement<C> declaration, @Nullable RequirementPath parent,
@@ -129,6 +141,7 @@ public final class RecipeOutputs {
         for (int i = plan.voidable.nextSetBit(0); i >= 0; i = plan.voidable.nextSetBit(i + 1))
             entries.getCompoundTagAt(i).setBoolean("VoidExcess", true);
         tag.setTag("Stacks", entries);
+        tag.setTag("Inputs", codec.writeStacks(plan.inputs));
         parent.setTag("FinalOutputs", tag);
     }
 
@@ -145,6 +158,6 @@ public final class RecipeOutputs {
         ResourceRequirement.validateStacks(stacks);
         var policy = new BitSet(stacks.size());
         for (int i = 0; i < entries.tagCount(); i++) if (entries.getCompoundTagAt(i).getBoolean("VoidExcess")) policy.set(i);
-        plan = new Plan(paths, stacks, policy);
+        plan = new Plan(paths, List.copyOf(codec.readStacks(tag.getTagList("Inputs", Constants.NBT.TAG_COMPOUND))), stacks, policy);
     }
 }

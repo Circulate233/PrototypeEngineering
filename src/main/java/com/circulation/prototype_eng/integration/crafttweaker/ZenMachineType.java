@@ -1,5 +1,24 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.ComputerController;
@@ -294,6 +313,166 @@ public final class ZenMachineType {
         DefinitionRegistrations.machines(event -> event.registry().register(definition.type()));
         DefinitionRegistrations.runtime(event -> event.assembly(definition));
         registered = true;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeOutputs(ZenRecipeOutputHandler handler) {
+        open();
+        builder.onEvent(RecipeOutputEvent.class,
+            event -> handler.handle(new ZenRecipeOutputEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePreCheck(ZenRecipeCheckHandler handler) {
+        open();
+        builder.onEvent(RecipeCheckEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePostCheck(ZenRecipeCheckHandler handler) {
+        open();
+        builder.onEvent(RecipeCheckEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePreTick(ZenRecipeTickHandler handler) {
+        open();
+        builder.onEvent(RecipeTickEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePostTick(ZenRecipeTickHandler handler) {
+        open();
+        builder.onEvent(RecipeTickEvent.class, event -> {
+            if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeCheck(ZenRecipeCheckHandler handler) {
+        open();
+        builder.onEvent(RecipeCheckEvent.class, event -> {
+            return handler.handle(new ZenRecipeCheckEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeStart(ZenRecipeStartHandler handler) {
+        open();
+        builder.onEvent(RecipeStartEvent.class, event -> {
+            return handler.handle(new ZenRecipeStartEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeTick(ZenRecipeTickHandler handler) {
+        open();
+        builder.onEvent(RecipeTickEvent.class, event -> {
+            return handler.handle(new ZenRecipeTickEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeFinish(ZenRecipeFinishHandler handler) {
+        open();
+        builder.onEvent(RecipeFinishEvent.class, event -> {
+            return handler.handle(new ZenRecipeFinishEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeFailure(ZenRecipeFailureHandler handler) {
+        open();
+        builder.onEvent(RecipeFailureEvent.class, event -> {
+            return handler.handle(new ZenRecipeFailureEvent(event)).value();
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachineLoaded(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineLifecycleEvent.Loaded.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachineUnloaded(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineLifecycleEvent.Unloaded.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onStructureFormed(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineLifecycleEvent.FormedChanged.class, event -> {
+            if (event.context().formed()) handler.handle(new ZenMachineLifecycleEvent(event));
+        });
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onStructureUpdate(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineStructureUpdateEvent.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onControllerBroken(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineLifecycleEvent.ControllerBroken.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachinePreTick(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineTickEvent.Pre.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachineTick(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineTickEvent.Normal.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachinePostTick(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineTickEvent.Post.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onStructureUnformed(ZenMachineLifecycleHandler handler) {
+        open();
+        builder.onEvent(MachineLifecycleEvent.FormedChanged.class, event -> {
+            if (!event.context().formed()) handler.handle(new ZenMachineLifecycleEvent(event));
+        });
+        return this;
     }
 
     @ZenMethod

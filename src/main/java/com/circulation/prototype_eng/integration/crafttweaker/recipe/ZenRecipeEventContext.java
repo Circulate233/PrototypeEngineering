@@ -22,6 +22,11 @@ public final class ZenRecipeEventContext {
         this.stage = stage;
     }
 
+    @ZenGetter("result")
+    public ZenProcessResult result() {
+        return new ZenProcessResult(process.state().result());
+    }
+
     @ZenGetter("recipeId")
     public String recipeId() {
         return process.recipe().id().toString();

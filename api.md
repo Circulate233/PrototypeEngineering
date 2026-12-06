@@ -43,6 +43,7 @@ Java addon 通过 Forge 事件提交定义。库在对应事件结束后检查�
 | `ResearchRegistrationEvent`                 | 添加研究及等级要求。                               |
 | `ResearchItemDownloadRegistrationEvent`     | 注册研究下载和物品导入配方，包含材料、输出、研究要求与费用。 |
 | `ResearchServerConfigurationEvent`          | 设置研究操作的权限规则。                           |
+| `PacketRegistrationEvent`                   | 注册载荷类、方向、原生缓冲区 codec 与收包处理器。 |
 | `RecipeRegistrationEvent`                   | 注册配方池、配方及保存版本。                       |
 | `RecipeDeclarationRegistrationEvent`        | 给整套配方目录声明身份，用于客户端校验和目录替换。 |
 | `StructurePredicateRegistrationEvent`       | 添加结构 JSON 可以引用的自定义条件。               |
@@ -382,6 +383,10 @@ ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, 
 `StructurePreviewSettings` 借用 sliceCounts、displayOptions、cellOptions，改变选择时建立新配置；`explicitOption(cell)` 的 `-1` 表示没有显式选择。`StructureProjectionOptions.layer()` 的 null 表示三维模式，层号为相对 Y 坐标且允许负数。`StructurePreviewModel.Builder.freeze(bounds)` 直接交付完成列表，调用后必须停止使用 builder。
 
 ### TOP 探测扩展
+
+机器、配方及配方池可按事件类注册 check、start、tick、finish、failure 与 outputs 回调。控制回调返回 ProcessResult，成功继续执行，暂停或失败回滚当前阶段；失败可选择保留进程重试或终止。错误消息采用 ITextComponent，由客户端按本地语言解释。类名、阶段、事务与实际材料视图见[类型化事件](docs/recipes.md#类型化配方事件与原生消息)。
+
+自定义包通过 api.sync.PacketRegistry 按载荷类与资源 ID 注册，PacketType 提供客户端和服务端发送、广播、范围及跟踪目标，收包回调在主线程执行。ZS 可使用相同网络通道注册缓冲区式包。完整注册与收发方法见[自定义网络包](docs/script-packets.md)。
 
 TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeInfoRegistrationEvent` 注册，支持按机器类型或方块实体类追加和替换显示，采集和正文直接采用 AE 的 `ServerDataProvider`、`BodyProvider`。机器采集经过安全边界，以独立 NBT 传递给正文方法；注册和方法引用示例见 [TOP 兼容与扩展](docs/top-integration.md)。
 
