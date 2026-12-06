@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
@@ -330,6 +332,9 @@ public class ZenRecipePool {
         DefinitionRegistrations.recipes(event -> {
             var recipes = recipes();
             event.registry().register(value);
+            var codecs = new ObjectArrayList<RecipeProcessNbt>(recipes.size());
+            for (var recipe : recipes) codecs.add(recipe.codec());
+            event.registry().registerProcessCodecs(new RecipeProcessCodecs(codecs));
             for (int index2 = 0; index2 < recipes.size(); index2++) {
                 var recipe = recipes.get(index2);
                 event.registry().declareRevision(recipe.recipe(), recipe.revision());

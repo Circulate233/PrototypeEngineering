@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import java.util.Objects;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickHandler;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickEvent;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartHandler;
@@ -38,7 +39,6 @@ import com.circulation.prototype_eng.api.network.DataCenter;
 import com.circulation.prototype_eng.api.network.MachineDataCenterStorage;
 import com.circulation.prototype_eng.api.network.resource.ComputerRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanning;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
@@ -90,7 +90,7 @@ public final class ZenMachineType {
     @Nullable
     private ComponentType<MachineInstance, RecipeScanner> scanner;
     @Nullable
-    private RecipeProcessCodecs processCodecs;
+    private RecipeRegistry processSource;
     @Nullable
     private ZenNetworkConfiguration network;
     private boolean data;
@@ -202,19 +202,21 @@ public final class ZenMachineType {
     public ZenMachineType processing(ZenRecipeBindings definitions, int candidates, int probes) {
         open();
         if (scanner != null) throw new IllegalStateException("Recipe processing is already declared");
-        var resolver = definitions.resolver();
+        Objects.requireNonNull(definitions, "Recipe bindings");
         var limits = new ScanLimits(candidates, probes);
         if (factory == null) factory = ZenMachineFactory.multithreaded();
         var registry = RecipeRegistry.INSTANCE;
-        var descriptor = RecipeScanning.component(new ResourceLocation(id.getNamespace(), id.getPath() + "/recipe_scanner"), host ->
-            host.owner().createRecipeScanner(host, registry.snapshot().catalog(), () -> ThreadLocalRandom.current().nextLong())
+        var descriptor = RecipeScanning.component(new ResourceLocation(id.getNamespace(), id.getPath() + "/recipe_scanner"), host -> {
+            var resolver = Objects.requireNonNull(registry.processCodecs(), "Recipe source has no process codecs");
+            return host.owner().createRecipeScanner(host, registry.snapshot().catalog(), () -> ThreadLocalRandom.current().nextLong())
                 .decorateProcessFactory(delegate -> DataComponents.withProcessData(delegate, recipe -> {
                     var codec = resolver.snapshot().get(recipe);
                     return codec != null && codec.supportsComponent(DataComponents.PROCESS);
-                }), true).follow(registry, resolver), limits, _ -> true);
+                }), true).follow(registry, resolver);
+        }, limits, _ -> true);
         builder.component(MachineWorkSlots.TYPE).component(descriptor);
         scanner = descriptor;
-        processCodecs = resolver;
+        processSource = registry;
         return this;
     }
 
@@ -546,7 +548,7 @@ public final class ZenMachineType {
         if (data) assembly.component(DataComponents.MACHINE, DataComponents.MACHINE_CODEC);
         if (controllerContext) assembly.recreated(ZenControllerContext.TYPE);
         if (scanner != null) {
-            assembly.workSlots(new MachineWorkSlotsNbt(revision, processCodecs)).recreated(scanner);
+            assembly.workSlots(MachineWorkSlotsNbt.following(revision, processSource)).recreated(scanner);
         } else if (!type.workSlots().isEmpty() && !type.componentTypes().contains(MachineWorkSlots.TYPE)) {
             throw new IllegalArgumentException("Work slots require explicit recipe processing");
         }

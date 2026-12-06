@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -115,6 +116,20 @@ public final class RecipeRegistry {
         if (processCodecs != null) throw new IllegalStateException("Process codecs are already bound");
         codecPublisher = codecs.bindRegistry(this);
         processCodecs = codecs;
+    }
+
+    /**
+     * Merges initial codec declarations into this source's canonical resolver before freezing.
+     */
+    public synchronized void registerProcessCodecs(RecipeProcessCodecs codecs) {
+        requireRegistration();
+        Objects.requireNonNull(codecs, "Process codec declarations");
+        if (processCodecs == null) {
+            bindProcessCodecs(codecs);
+        } else if (processCodecs != codecs) {
+            var prepared = processCodecs.prepare(processCodecs.snapshot(), codecs.snapshot().codecs());
+            codecPublisher.install(prepared);
+        }
     }
 
     @Nullable

@@ -12,7 +12,7 @@ MachineType.create("pe_run_tests:me_assemblies", Text.MeAssemblies.key, "pe_run_
 MachineType.create("pe_run_tests:me_interface", Text.MeInterface.key, "pe_run_tests:me_interface_shape")
     .recipePool("pe_run_tests:me_resources_pool").processing(names, 32, 32).register("me-run-v1");
 MachineType.create("pe_run_tests:me_pattern", Text.MePattern.key, "pe_run_tests:me_pattern_shape")
-    .controllerModel("prototype_eng:block_controller_frame")
+    .controllerModel("pe_visual_examples:framed_controller")
     .recipePool("pe_run_tests:me_pattern_pool").processing(names, 32, 32).register("me-run-v1");
 MachineType.create("pe_run_tests:me_colors", Text.MeColors.key, "pe_run_tests:me_colors_shape")
     .recipePool("pe_run_tests:me_color_pool").processing(names, 32, 32).register("me-run-v1");

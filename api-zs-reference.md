@@ -50,7 +50,7 @@ machine.register("v1");
 | `componentData()`                               | 给机器安装库提供的普通 NBT 数据组件，并绑定它的保存方式。                                                   |
 | `component(handle)`                             | 安装 Java addon 创建的组件和该组件对应的装配设置。                                                          |
 | `factory(handle)`                               | 改用 `MachineFactory.multithreaded()` 或 `crossRecipe()` 创建逻辑控制器。                                   |
-| `processing(bindings, candidates, probes)`      | 安装工作槽和自动扫描器。两个正整数分别限制一次扫描的候选量和尝试数；bindings 必须与配方脚本取得同一 scope。 |
+| `processing(bindings, candidates, probes)`      | 安装工作槽和自动扫描器。两个正整数分别限制一次扫描的候选量和尝试数；bindings 为名称声明域；扫描和工位保存使用实际配方源的统一 codec，不要求机器与全部配方共用一个 scope。 |
 | `workSlot(name, groups, isCore, restartPolicy)` | 为多线程控制器声明逻辑工位及其配方组和阻塞后的重扫方式。                                                    |
 | `executionPolicy(policy)`                       | 选择扫描和可异步配方工作使用主线程还是工作线程。默认值为 `FULL_ASYNC`。                                     |
 | `executionMode(mode)`                           | 设置机器调度方式，与上述配方执行策略分别生效。                                                              |

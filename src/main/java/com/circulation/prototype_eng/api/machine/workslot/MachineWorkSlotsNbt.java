@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.api.machine.workslot;
 
+import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
+import java.util.function.Supplier;
+import java.util.Objects;
 import com.circulation.prototype_eng.api.persistence.ProcessResultNbt;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
@@ -20,13 +23,24 @@ import java.util.Collection;
  */
 public final class MachineWorkSlotsNbt {
     private final String revision;
-    private final RecipeProcessCodecs recipes;
+    private final Supplier<RecipeProcessCodecs> recipes;
 
     public MachineWorkSlotsNbt(String revision, Collection<RecipeProcessNbt> recipes) {
         this(revision, RecipeProcessCodecs.fixed(recipes));
     }
 
     public MachineWorkSlotsNbt(String revision, RecipeProcessCodecs recipes) {
+        this(revision, () -> recipes);
+        Objects.requireNonNull(recipes, "Process codecs");
+    }
+
+    public static MachineWorkSlotsNbt following(String revision, RecipeRegistry registry) {
+        Objects.requireNonNull(registry, "Recipe source");
+        return new MachineWorkSlotsNbt(revision, () ->
+            Objects.requireNonNull(registry.processCodecs(), "Recipe source has no process codecs"));
+    }
+
+    private MachineWorkSlotsNbt(String revision, Supplier<RecipeProcessCodecs> recipes) {
         this.revision = revision;
         this.recipes = recipes;
         if (revision.isBlank()) {
@@ -60,12 +74,12 @@ public final class MachineWorkSlotsNbt {
     }
 
     public RecipeProcessCodecs processCodecs() {
-        return recipes;
+        return recipes.get();
     }
 
     public NBTTagCompound encode(MachineWorkSlots host) {
         host.owner().requirePersistenceBoundary();
-        var codecs = recipes.snapshot();
+        var codecs = processCodecs().snapshot();
         var snapshot = host.snapshot();
         var tag = new NBTTagCompound();
         if (host.dynamicRoster()) {
@@ -92,7 +106,7 @@ public final class MachineWorkSlotsNbt {
      */
     public void restore(MachineWorkSlots host, NBTTagCompound tag) {
         host.owner().requirePersistenceBoundary();
-        var codecs = recipes.snapshot();
+        var codecs = processCodecs().snapshot();
         var old = host.snapshot();
         if (!tag.getString("Revision").equals(revision)
             || host.dynamicRoster() && !tag.getBoolean("Dynamic")

@@ -19,7 +19,6 @@ import java.util.Collections;
  * An author's declaration table. Same-name definitions affect subsequent lookups only; consumers
  * capture concrete handles, never this table. Freeze closes declarations without changing any handle.
  */
-// ZenScript discovers these entry points through annotations rather than Java call sites.
 @SuppressWarnings("unused")
 @ZenRegister
 @ZenClass("mods.prototype_eng.recipe.Bindings")
@@ -120,8 +119,7 @@ public final class ZenRecipeBindings {
     }
 
     /**
-     * One explicit following directory, including cold-start history. Machine declarations can
-     * retain resolver() before this call; the same resolver is bound during the recipe event.
+     * Declares this scope's exact codecs and cold-start history for the shared recipe source.
      */
     @ZenMethod
     public synchronized void registerPools(ZenRecipePool[] pools, ZenRecipe[] historical) {
@@ -155,7 +153,7 @@ public final class ZenRecipeBindings {
                 var recipe = history.get(index5);
                 event.registry().declareHistoricalRevision(recipe.recipe(), recipe.revision());
             }
-            event.registry().bindProcessCodecs(resolver);
+            event.registry().registerProcessCodecs(resolver);
         });
         frozen = true;
     }
@@ -173,6 +171,7 @@ public final class ZenRecipeBindings {
         resolver.install(resolver.prepare(resolver.snapshot(), codecs));
     }
 
+    /** Initial declarations for this scope; running hosts use the recipe source's canonical resolver. */
     public RecipeProcessCodecs resolver() {
         return resolver;
     }

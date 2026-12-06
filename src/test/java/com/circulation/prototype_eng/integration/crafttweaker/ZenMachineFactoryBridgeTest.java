@@ -99,7 +99,7 @@ class ZenMachineFactoryBridgeTest {
                 .attribute("prototype_eng:process_parallelism", 4).processing(names, 8, 8).executionPolicy("ASYNC_WORK"));
             FactoryHarness.machine(MachineType.create("ct_factory:addon", "machine.title", "ct_factory:shape")
                 .factory(FactoryHarness.factory()).recipePool("ct_factory:external_pool")
-                .processing(names, 8, 8).executionMode("MAIN_THREAD"));
+                .processing(Bindings.create(), 8, 8).executionMode("MAIN_THREAD"));
             """);
         Objects.requireNonNull(module.getMain()).run();
         var declarations = Harness.machines.stream().map(value -> value.buildAssembly("v1")).toList();

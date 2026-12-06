@@ -71,7 +71,6 @@ public final class ZenNetworkConfiguration {
             if (computer != null) builder.component(computer);
             builder.component(device).component(work);
         }, builder -> {
-            builder.component(MachineOwnership.TYPE, MachineOwnership.CODEC);
             if (database != null) builder.component(database, MachineDataCenterStorage.CODEC);
             if (computer != null) builder.recreated(computer);
             builder.recreated(device, work);

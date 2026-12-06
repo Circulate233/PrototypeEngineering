@@ -161,3 +161,12 @@ preinit 执行时 CT 的物品和流体括号缓存可能尚未建立。必须�
 ZS 推断为 any[] 的字符串数组在当前 SDK 的转换路径中可能生成无法通过 JVM 校验的调用。渲染示例的 passes 必须显式声明为 string[]。run/verification 的验证器在 SDK 编译后逐个加载生成的脚本与回调类并解析其方法及构造器，检查 VerifyError 和缺失类型；只做语法编译不能据此判断脚本可执行。涉及世界和游戏注册时序的脚本仍需完整启动复验。
 
 验证器会记录并排除 SDK 的原生 Any 空标记与共享 any 包适配器，字节码检查范围为脚本和回调本体；实际执行的核心脚本继续经过其真实运行路径，世界相关脚本留待游戏内执行。
+
+
+## 配方作用域与控制器装配
+
+Bindings.registerPools 将本域的准确配方 codec 和显式历史版本登记到实际 RecipeRegistry，多个域合并到该源唯一的过程 codec。Pool.register 也必须登记其配方 codec，不能仅登记池和 revision。合并必须通过 RecipeRegistry.registerProcessCodecs 完成，发现相同 recipe/revision 的冲突绑定时保持原快照并报错，冻结后禁止继续登记。
+
+processing 的扫描器必须在装配时取得实际配方源的 codec，工位保存使用 MachineWorkSlotsNbt.following(revision, registry) 延后取得同一对象。禁止在 preinit 将某个局部 Bindings 的 codec 固定为全局扫描器的 codec；否则其他作用域或独立 Pool.register 的机器会在放置时拒绝装配。RecipeScanner.follow 和工位验证继续要求对象身份一致，禁止移除该检查。
+
+MachineAssembly 自动绑定 MachineOwnership 的保存方式。ZS NetworkConfiguration 只声明该组件及网络需求，禁止再次为 ownership 添加保存绑定，否则网络机器注册会失败。controllerModel 接收包含完整朝向和成型 variant 的 blockstate ID；模型几何文件的 ID 不能直接代替 blockstate。

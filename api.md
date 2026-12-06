@@ -400,6 +400,8 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 
 需要跟随运行中目录替换时，扫描器与工作槽应共用 `RecipeProcessCodecs`，并调用 `RecipeRegistry.bindProcessCodecs(...)` 和扫描器的 `follow(...)`。目录替换只影响新扫描，已经开始的进程继续使用原配方和原 codec。客户端也必须有相应的新定义，才能正确显示更新后的配方。初始化期的 `register(...)` 不能用来修改运行中的目录。
 
+初始化期的多个声明来源可调用 RecipeRegistry.registerProcessCodecs(codecs) 合并到该源的统一过程 codec。首次登记采用传入对象，后续登记严格检查准确配方对象及 revision 冲突，冻结后禁止追加。MachineWorkSlotsNbt.following(revision, registry) 可在配方事件前声明保存方式，在实际装配与保存时取得该源的 codec；扫描器仍须使用同一对象。
+
 `RecipeDefinitionUpdates.forServer(server).replace(expectedSession, expectedSnapshot, definitions, codecs)` 在服务器工作线程退出后的边界准备并发布新目录；请求集合及元素必须保持不变直到 future 完成。已由同一发布入口准备的目录可用 `submit(expectedSession, prepared)` 提交。结果必须同时检查 `status()` 和 `published()`：`NOTIFICATION_FAILED` 表示安装后通知失败，`INSTALLATION_FAILED` 也可能已经安装，禁止仅按失败状态重复提交。
 
 ## Java：添加自己的行为

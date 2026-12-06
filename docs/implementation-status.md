@@ -1,5 +1,15 @@
 # 实施进度
 
+## 2026-12-06 ZS 控制器装配与网络声明修复
+
+本次放置崩溃发生在 RecipeScanner.follow 的 codec 身份校验。processing 曾捕获局部 Bindings 的 resolver，却跟随全局 RecipeRegistry；独立 Pool.register 又没有登记其过程 codec。新增 RecipeRegistry.registerProcessCodecs，在初始化期将多个域及独立池的准确绑定合并到同一源对象，冲突时保持旧快照并报错。MachineWorkSlotsNbt.following 延后取得实际源的 codec，ZS 扫描器在实际装配时取得同一对象。保留原有扫描器、保存与替换的身份校验，没有忽略异常或采用局部备用 codec。[作用域与装配规则](crafttweaker.md#配方作用域与控制器装配)。
+
+网络声明异常来自 ZenNetworkConfiguration 再次添加 MachineAssembly 已自动提供的 ownership 保存绑定，现只声明组件，由装配提供 codec。ME 示例的 controllerModel 曾引用几何 ID，现增加独立 framed_controller blockstate 与物品模型，包含全部 48 个方向/成型状态及 inventory，并引用原有 frame 几何。示例 addon 已重新构建、安装，已核对两个资源都存在于实际 Jar 中。梦之能量核心的本地脚本与模型没有加入 Git。
+
+新增四项测试覆盖多域及独立池的真实 ZS 注册、初始化绑定合并和冲突原子性、五种网络角色及内置设备声明。现有工厂回归改为使用不同的空 Bindings 域，实际执行机器新建、合作式扫描、保存和恢复，覆盖本次放置失败的装配调用路径。专项、完整离线 build、Spotless、325 个套件共 2,042 项测试通过，失败、错误和跳过均为零。17 份实际脚本编译与脚本/回调字节码校验、97 项核心行为检查通过。证据为 build/zs-machine-assembly-tests.log、zs-machine-assembly-build.log、zs-machine-assembly-addon.log 和 zs-machine-assembly-scripts/script-verifier-result.json。
+
+本次没有启动客户端或服务端，IDEA MCP 沿用此前暂时跳过的指示。所附日志中的 Maven 目录推断、缺少开发环境二进制补丁和目录形式 Mixin 配置来源提示仍属于框架启动输出，本轮没有修改相关框架代码。下一步完整重启后复验已放置控制器的装配、网络机器注册及 geo 模型实际显示。
+
 ## 2026-12-06 ZS 启动类加载与示例脚本修复
 
 用户启动日志包含执行期 PE/addon 类型缺失、preinit 原版材料括号解析失败，以及两份渲染脚本的 IAny/String 字节码校验失败。CT 开发依赖改为同版完整 718 发行包，将 API、编译器与 MC 桥接放入同一模组 Jar。原包带有三组重复元数据，prepareCraftTweakerDistribution 合并 AT 规则和 FML 注解/类版本缓存后交由 MDG 重映射；未知重复项或同键冲突必须报错。已核对 1,168 个类的原始字节完全保留，元数据条目和全部 AT 规则均保留，输出无重名条目。当前实际导出类路径只有一个 CT 包。入口见[开发依赖与字节码检查](crafttweaker.md#开发运行依赖与脚本字节码)。

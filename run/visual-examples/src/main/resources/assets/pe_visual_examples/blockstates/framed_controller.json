@@ -1,0 +1,203 @@
+{
+  "variants": {
+    "inventory": {
+      "model": "pe_visual_examples:item/framed_controller"
+    },
+    "facing=north,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=south,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=east,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=west,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=up,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270
+    },
+    "facing=up,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 90
+    },
+    "facing=up,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 180
+    },
+    "facing=up,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 270
+    },
+    "facing=down,formed=false,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90
+    },
+    "facing=down,formed=false,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 270
+    },
+    "facing=down,formed=false,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 180
+    },
+    "facing=down,formed=false,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 90
+    },
+    "facing=north,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=north,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame"
+    },
+    "facing=south,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=south,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 180
+    },
+    "facing=east,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=east,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 90
+    },
+    "facing=west,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=west,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "y": 270
+    },
+    "facing=up,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270
+    },
+    "facing=up,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 90
+    },
+    "facing=up,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 180
+    },
+    "facing=up,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 270,
+      "y": 270
+    },
+    "facing=down,formed=true,spin=2": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90
+    },
+    "facing=down,formed=true,spin=1": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 270
+    },
+    "facing=down,formed=true,spin=0": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 180
+    },
+    "facing=down,formed=true,spin=3": {
+      "model": "prototype_eng:block_controller_frame",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

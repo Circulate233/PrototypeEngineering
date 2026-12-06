@@ -225,6 +225,33 @@ class ZenRecipeBridgeTest {
     }
 
     @Test
+    void separateScopesAndDirectPoolsContributeExactCodecsToOneRecipeSource() throws Exception {
+        try (var registration = new IsolatedRecipeRegistration()) {
+            var compiled = compile("""
+                import mods.prototype_eng.recipe.Bindings;
+                import mods.prototype_eng.recipe.Recipe;
+                import mods.prototype_eng.recipe.Pool;
+                var first = Recipe.create("scope_bridge:first", "v1", 10, []);
+                var second = Recipe.create("scope_bridge:second", "v2", 10, []);
+                var direct = Recipe.create("scope_bridge:direct", "v3", 10, []);
+                Bindings.create().registerPools([Pool.create("scope_bridge:a", "a", [first])], []);
+                Bindings.create().registerPools([Pool.create("scope_bridge:b", "b", [second])], []);
+                Pool.create("scope_bridge:c", "c", [direct]).register();
+                """, "scope_registration.zs");
+            assertEquals("", compiled.diagnostics());
+            Objects.requireNonNull(compiled.module().getMain()).run();
+            var source = new RecipeRegistry();
+            registration.dispatch(source);
+            source.freeze();
+            var codecs = Objects.requireNonNull(source.processCodecs());
+            for (var pool : source.snapshot().catalog().pools()) {
+                for (var recipe : pool.recipes()) assertSame(recipe, codecs.snapshot().require(recipe).recipe());
+            }
+            assertEquals(3, codecs.snapshot().codecs().size());
+        }
+    }
+
+    @Test
     void realZenScriptRegistersAeCustomTextRenderersAndBothCodecs() throws Exception {
         var compiled = compile("""
             import mods.prototype_eng.text.CustomTexts;
