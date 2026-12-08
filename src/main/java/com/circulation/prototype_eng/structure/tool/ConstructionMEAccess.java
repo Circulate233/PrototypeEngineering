@@ -119,8 +119,8 @@ public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentIte
         if (grid != null) {
             for (var accessPoint : grid.getMachines(TileWirelessAccessPoint.class)) {
                 var location = accessPoint.getLocation();
-                if (location.getLevel() != getPlayer().world || !accessPoint.isActive()) continue;
-                var pos = location.getPos();
+                if (location.level() != getPlayer().world || !accessPoint.isActive()) continue;
+                var pos = location.pos();
                 double distance = getPlayer().getDistanceSq(pos.getX(), pos.getY(), pos.getZ());
                 double range = accessPoint.getRange();
                 if (distance < range * range) {

@@ -170,3 +170,7 @@ Bindings.registerPools 将本域的准确配方 codec 和显式历史版本登�
 processing 的扫描器必须在装配时取得实际配方源的 codec，工位保存使用 MachineWorkSlotsNbt.following(revision, registry) 延后取得同一对象。禁止在 preinit 将某个局部 Bindings 的 codec 固定为全局扫描器的 codec；否则其他作用域或独立 Pool.register 的机器会在放置时拒绝装配。RecipeScanner.follow 和工位验证继续要求对象身份一致，禁止移除该检查。
 
 MachineAssembly 自动绑定 MachineOwnership 的保存方式。ZS NetworkConfiguration 只声明该组件及网络需求，禁止再次为 ownership 添加保存绑定，否则网络机器注册会失败。controllerModel 接收包含完整朝向和成型 variant 的 blockstate ID；模型几何文件的 ID 不能直接代替 blockstate。
+
+## TOP 信息扩展
+
+AE2S 1.1.3 起，`mods.prototype_eng.top.ProbeInformation.machine/blockEntity` 支持脚本采集及追加或替换正文。`Builder` 开放布局、文本组件、物品、实体、图标及 long 进度条，样式包装与调用时机见 [TOP 注册与绘制](top-integration.md#zs-注册与绘制)。必须在采集回调读取机器并返回 IData map，禁止在正文重新读取机器状态或在回调结束后使用构建器。

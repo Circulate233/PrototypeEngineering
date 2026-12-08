@@ -23,6 +23,9 @@ class OptionalTopLoadingTest {
             for (var name : List.of("com.circulation.prototype_eng.PrototypeEngineering",
                 "com.circulation.prototype_eng.proxy.CommonProxy", "com.circulation.prototype_eng.integration.top.TopIntegration",
                 "com.circulation.prototype_eng.integration.top.PrototypeProbeInfoProvider",
+                "com.circulation.prototype_eng.integration.top.DefaultProbeInfo",
+                "com.circulation.prototype_eng.integration.crafttweaker.top.ZenProbeInformation",
+                "com.circulation.prototype_eng.integration.crafttweaker.top.ZenProbeBuilder",
                 "com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistry",
                 "com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistrationEvent")) {
                 var unloaded = Class.forName(name, false, loader);
@@ -32,8 +35,8 @@ class OptionalTopLoadingTest {
                 assertTrue(unloaded.getDeclaredConstructors().length > 0);
             }
             var provider = ServiceLoader.load(TooltipProvider.class, loader).stream()
-                .filter(entry -> entry.type().getName().equals("com.circulation.prototype_eng.integration.top.PrototypeProbeInfoProvider"))
-                .findFirst().orElseThrow().get();
+                                        .filter(entry -> entry.type().getName().equals("com.circulation.prototype_eng.integration.top.PrototypeProbeInfoProvider"))
+                                        .findFirst().orElseThrow().get();
             assertSame(loader, provider.getClass().getClassLoader());
             assertEquals(0, loader.rejected.get());
         }

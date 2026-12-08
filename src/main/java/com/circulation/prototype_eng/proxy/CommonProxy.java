@@ -81,7 +81,6 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
@@ -107,7 +106,6 @@ public class CommonProxy implements IGuiHandler {
     }
 
     public void preInit(FMLPreInitializationEvent event) {
-        if (Loader.isModLoaded("theoneprobe")) TopIntegration.preInit();
         configRoot = event.getModConfigurationDirectory().toPath();
         HatchConfig.load(event.getModConfigurationDirectory());
         ControllerConfig.load(event.getModConfigurationDirectory());

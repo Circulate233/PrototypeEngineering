@@ -1,9 +1,13 @@
 package com.circulation.prototype_eng.integration.top;
 
-import net.minecraftforge.fml.common.FMLCommonHandler;
+import ae2.api.integrations.igtooltip.styles.ProgressStyle;
+import ae2.api.integrations.igtooltip.styles.NumberFormat;
 import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
+
 import java.util.Objects;
 import java.math.BigInteger;
+
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import ae2.api.integrations.igtooltip.TooltipBuilder;
 import ae2.api.networking.IGridNode;
@@ -78,8 +82,11 @@ public final class DefaultProbeInfo {
         for (int index = 0; index < rows.tagCount(); index++) {
             var row = rows.getCompoundTagAt(index);
             if (row.hasKey("Component", Constants.NBT.TAG_STRING)) {
-                if (FMLCommonHandler.instance().getEffectiveSide().isClient())
-                    tooltip.addLine(Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(row.getString("Component"))).getFormattedText());
+                var label = new TextComponentTranslation(row.getString("Source"));
+                label.getStyle().setColor(TextFormatting.RED);
+                label.appendText(": ");
+                label.appendSibling(Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(row.getString("Component"))));
+                TopIntegration.text(tooltip, label);
                 continue;
             }
             var parts = row.getTagList("Parts", Constants.NBT.TAG_COMPOUND);
@@ -89,7 +96,11 @@ public final class DefaultProbeInfo {
                 text.append(part.hasKey("Key", Constants.NBT.TAG_STRING)
                     ? tooltip.localize(part.getString("Key")) : part.getString("Text"));
             }
-            tooltip.addLine(text.toString());
+            if (row.hasKey("Maximum", Constants.NBT.TAG_LONG)) {
+                var style = new ProgressStyle().numberFormat(NumberFormat.NONE).prefix(text.toString());
+                if (row.getBoolean("Energy")) style.filledColor(0xffcc3333).alternateFilledColor(0xffaa2222);
+                tooltip.progress(row.getLong("Current"), row.getLong("Maximum"), style);
+            } else tooltip.addLine(text.toString());
         }
     }
 
@@ -151,8 +162,10 @@ public final class DefaultProbeInfo {
                     ? String.format(Locale.ROOT, "%.2f%%", Math.clamp(time.progress() / time.duration() * 100, 0, 100))
                     : entry.percent() + "%";
                 if (sneaking) value += " (" + timing.get(index).seconds() + ")";
-                line(rows, literal(value));
-                if (entry.parallelism() > 1) label(rows, ProbeText.RecipeParallelism, Integer.toString(entry.parallelism()));
+                double fraction = time.duration() <= 0 ? 0 : Math.clamp(time.progress() / time.duration(), 0, 1);
+                progress(rows, Math.round(fraction * 1_000_000), 1_000_000, false, literal(value));
+                if (entry.parallelism() > 1)
+                    label(rows, ProbeText.RecipeParallelism, Integer.toString(entry.parallelism()));
             }
             if (!entry.reason().isEmpty() || !entry.messageJson().isEmpty()) reason(rows, entry);
         }
@@ -174,7 +187,8 @@ public final class DefaultProbeInfo {
                 timings.add(process == null ? new Timing(0, 0, 0) : new Timing(process.state().successfulTicks(), process.durationTicks(), process.state().progress()));
             }
         }
-        if (timings.size() != snapshot.entries().size()) throw new IllegalStateException("Machine probe rows changed during capture");
+        if (timings.size() != snapshot.entries().size())
+            throw new IllegalStateException("Machine probe rows changed during capture");
         return timings;
     }
 
@@ -182,7 +196,8 @@ public final class DefaultProbeInfo {
     private static @Nullable NBTTagCompound owner(MachineInstance machine, EntityPlayer player) {
         var bindings = machine.components().orderedBindings();
         for (int index = 0; index < bindings.size(); index++) {
-            if (!(bindings.get(index).component() instanceof MachineOwnership ownership) || ownership.registration() == null) continue;
+            if (!(bindings.get(index).component() instanceof MachineOwnership ownership) || ownership.registration() == null)
+                continue;
             var owner = ownership.identity().ownerId();
             if (owner.equals(player.getUniqueID())) return key(ProbeText.OwnerSelf);
             var server = player.world.getMinecraftServer();
@@ -246,9 +261,10 @@ public final class DefaultProbeInfo {
             }
             long stored = storage.storedEnergy();
             long capacity = storage.capacity();
-            if (stored < 0 || capacity < 0 || stored > capacity) throw new IllegalStateException("Invalid energy probe storage values");
+            if (stored < 0 || capacity < 0 || stored > capacity)
+                throw new IllegalStateException("Invalid energy probe storage values");
             String value = stored + " / " + capacity + " FE";
-            line(rows, key(side), literal(" "), key(GuiText.Energy), literal(": " + value));
+            progress(rows, stored, capacity, true, key(side), literal(" "), key(GuiText.Energy), literal(": " + value));
         } finally {
             context.unlock();
         }
@@ -300,12 +316,20 @@ public final class DefaultProbeInfo {
         return part;
     }
 
-    private static void line(NBTTagList rows, NBTTagCompound... parts) {
+    private static void progress(NBTTagList rows, long current, long maximum, boolean energy, NBTTagCompound... parts) {
+        var row = line(rows, parts);
+        row.setLong("Current", current);
+        row.setLong("Maximum", maximum);
+        row.setBoolean("Energy", energy);
+    }
+
+    private static NBTTagCompound line(NBTTagList rows, NBTTagCompound... parts) {
         var content = new NBTTagList();
         for (var part : parts) content.appendTag(part);
         var row = new NBTTagCompound();
         row.setTag("Parts", content);
         rows.appendTag(row);
+        return row;
     }
 
     private record Timing(long elapsed, int duration, double progress) {

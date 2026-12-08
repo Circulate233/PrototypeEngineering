@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
 import com.circulation.prototype_eng.Tags;
+import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistrationEvent;
 import com.circulation.prototype_eng.api.machine.MachineRuntimeRegistrationEvent;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistrationEvent;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentRegistrationEvent;
@@ -20,6 +21,11 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
  */
 @Mod.EventBusSubscriber(modid = Tags.MOD_ID)
 public final class ScriptRegistrationEvents {
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void probes(ProbeInfoRegistrationEvent event) {
+        DefinitionRegistrations.dispatch(event);
+    }
+
     private ScriptRegistrationEvents() {
     }
 

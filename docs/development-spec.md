@@ -509,7 +509,7 @@ Applied-Flux FE Key 的资源视图与能源视图共享同一余额。一次工
 
 ### 4.8 TOP 探测与扩展
 
-2026-12-04 TOP 兼容必须使用 AE2S 已有的 `TooltipProvider` 探测 API 接入，参考 MMCE 显示机器成型、状态、线程、并行、进度及 ME 网络状态。能源仓按两侧独立的 long 储量和容量显示。必须提供按机器类型和方块实体类型注册的公开追加、替换 API，直接采用 AE 的 `ServerDataProvider` 和 `BodyProvider`，允许使用方实现自己的方法。机器读取必须经过现有调度器边界，将 NBT 快照交给正文方法；禁止在延期回调里修改当前探测请求的输出。TOP 保持可选依赖，原生接口仅用于关闭能源仓的重复 int 能量条。具体注册与生命周期规则见 [TOP 兼容与扩展](top-integration.md)。
+2026-12-04 TOP 兼容必须使用 AE2S 已有的 `TooltipProvider` 探测 API 接入，参考 MMCE 显示机器成型、状态、线程、并行、进度及 ME 网络状态。能源仓按两侧独立的 long 储量和容量显示。必须提供按机器类型和方块实体类型注册的公开追加、替换 API，直接采用 AE 的 `ServerDataProvider` 和 `BodyProvider`，允许使用方实现自己的方法。机器读取必须经过现有调度器边界，将 NBT 快照交给正文方法；禁止在延期回调里修改当前探测请求的输出。TOP 保持可选依赖。AE2S 1.1.3 起，必须使用 AE 的绘制 API 显示工位进度和两侧 long 能源条，原生服务通过 AE 的 TopIntegration 注册配置与文本元素。自定义消息必须使用 AE TextComponents 编解码，并在原行位置绘制。Java 和 ZS 均开放自定义采集及正文绘制。具体注册与生命周期规则见 [TOP 兼容与扩展](top-integration.md)。
 
 ## 5. 代码组织与 API 边界
 

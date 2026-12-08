@@ -14,6 +14,9 @@ dependencies {
     }
     modImplementation 'mezz:jei:4.35.1'
     modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
+    if (propertyBool('enable_junit_testing')) {
+        testImplementation('curse.maven:the-one-probe-245211:2667280') { transitive = false }
+    }
     modImplementation(files(tasks.named('prepareCraftTweakerDistribution')))
     modCompileOnly('curse.maven:industrialcraft-2-242638:3078604') { transitive = false }
     modCompileOnly('curse.maven:nuclearcraft-overhauled-336895:6605808') { transitive = false }

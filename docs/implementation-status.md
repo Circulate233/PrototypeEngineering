@@ -1,5 +1,19 @@
 # 实施进度
 
+## 2026-12-09 AE 1.1.3 TOP 绘制与 ZS 扩展
+
+PE 编译及运行最低 AE2S 版本更新为 1.1.3。工位进度和输入、输出两侧能源条直接使用 AE 的 TooltipBuilder.progress(long, long, ProgressStyle)，能源数值不转换为 int。工位进度按实际比例生成，百分比与潜行时间沿用现有配置；文本后端显示同一快照的完整标签。构建器无线网络访问同步改用 DimensionalBlockPos 的 level()/pos() record 访问器。
+
+原生补充改由 AE 的 TopIntegration ServiceLoader 服务注册，负责关闭重复能源条和注册文本元素工厂。错误及自定义文本从同一次正文快照插入当前方块或实体节点，不再为消息执行第二次采集。AE TextComponents 网络编解码保留翻译参数、样式和自定义文本类型，客户端完成翻译。
+
+ZS 新增 mods.prototype_eng.top.ProbeInformation 的 machine/blockEntity 注册入口，复用 Java 的追加、替换、独立 NBT 和注册冻结规则。采集返回 IData map 并复制为快照；正文收到自己的数据及 Builder，开放横纵布局、文本、原生文本组件、物品、实体、图标和 long 进度。五种样式包装支持 AE 公共样式的全部参数。根构建器和子布局共享有效期，正文退出后调用报错。接口、调用时机及 Java/ZS 示例见 [TOP 文档](top-integration.md)。
+
+完整离线 build、Spotless 和 327 个套件共 2,051 项测试通过，失败、错误及跳过均为零。专项覆盖真实 AE TopTooltipBuilder 与 ServiceLoader、long 进度参数、错误行顺序及翻译参数、AE 自定义文本编解码、纯文本显示、无 TOP 类加载，以及真实 ZS 编译后注册和绘制、子布局有效期。日志为 build/top-113-build.log、top-113-tests3.log，详细测试结果为 build/test-results/test/。
+
+本机 IDEA MCP 通过已启用的 64343 端口 tools/list 发现工具，23 份改动 Java 均经 reformat_file 及 errorsOnly:false 逐文件检查，错误、警告、弱警告全为零。工具与逐文件结果为 build/top-113/idea-tools.json、idea-format.json、idea-problems.json。本机 MCP 定向 build_project 同样成功且无问题，证据为 idea-build.json。TOP 文档、依赖配置和服务声明全级零诊断；其余文档既有段落合计 351 条警告、21 条弱警告，无错误，本轮新增段落无诊断。详细结果为 idea-doc-merged.json。
+
+导出 AE 1.1.3 的实际开发类路径后，run 示例 addon 重编并安装成功；17 份实际 ZS 脚本编译与字节码检查、97 项核心行为检查通过。证据为 build/top-113/addon.log、scripts.log 及 scripts/script-verifier-result.json。未启动游戏，进度条外观、不同客户端语言和未安装 TOP 的完整启动仍须游戏内复验。run 测试资产及脚本未加入 Git。
+
 ## 2026-12-06 世界 geo 闪烁、结构检查和 JEI 注册修复
 
 通过 Arthas 附加用户自行重新启动的客户端 16020，读取实际类来源、模型提交与隐藏资格、结构检查耗时及 JEI 拒绝原因。实际 TileEntityRendererDispatcher 字节码先执行 CMH 的 HEAD 回调并返回 null，PE 原 1100 优先级保护回调随后才执行。现使用 900 优先级，使保护代码在 CMH 注入后插入方法头并先执行。独立检查联合加载当前编译的 PE 与实际 CMH mixin，通过真实 CleanMix/Mixin 0.8.7 转换及控制流遍历，确认三个返回路径均先经过 PE 保护；原 1100 优先级对照明确失败。源码与日志在 build/geo-world/MixinReturnCheck.java、mixin-run.log、mixin-old-run.log，原客户端导出的类及反汇编在 dump/ 和 dispatcher-dump.txt。该检查覆盖实际联合注入顺序，没有启动 Minecraft 客户端或服务端。
