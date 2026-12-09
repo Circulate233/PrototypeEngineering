@@ -1,6 +1,8 @@
 package com.circulation.prototype_eng.machine;
 
-import ae2.api.inventories.InternalInventory;
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
+
+import ae2.helpers.externalstorage.GenericStackInv;
 import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
@@ -81,9 +83,9 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
     }
 
     @Override
-    public InternalInventory controllerInventory() {
+    public GenericStackInv controllerInventory() {
         requireServerThread();
-        return controller instanceof MachineControllerHost host ? host.controllerInventory() : InternalInventory.empty();
+        return controller instanceof MachineControllerHost host ? host.controllerInventory() : ControllerInventory.empty();
     }
 
     @Override

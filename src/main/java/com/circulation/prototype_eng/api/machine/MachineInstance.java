@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.machine;
 
 import com.circulation.prototype_eng.api.network.NetworkDeviceEvent;
-import ae2.api.inventories.InternalInventory;
+import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.machine.attribute.MachineAttributes;
@@ -400,11 +400,11 @@ public class MachineInstance implements PlannedMachineTask {
     }
 
     /**
-     * Controller items are owner-thread state; recipe workers must capture required facts first.
+     * Controller resources are owner-thread state; recipe workers must capture required facts first.
      */
     @SuppressWarnings("unused") // Addon components obtain the native controller inventory.
-    public InternalInventory controllerInventory() {
-        return lifecycle == null ? InternalInventory.empty() : lifecycle.host().controllerInventory();
+    public GenericStackInv controllerInventory() {
+        return lifecycle == null ? ControllerInventory.empty() : lifecycle.host().controllerInventory();
     }
 
     public void requirePersistenceBoundary() {

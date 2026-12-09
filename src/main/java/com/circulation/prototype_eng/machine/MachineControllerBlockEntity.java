@@ -1,5 +1,11 @@
 package com.circulation.prototype_eng.machine;
 
+import java.util.Objects;
+
+import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
+
+import ae2.api.stacks.AEKey;
+
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -62,7 +68,7 @@ import java.util.function.UnaryOperator;
  */
 @SuppressWarnings("resource") // FML owns the shared server scheduler, never an individual tile.
 public class MachineControllerBlockEntity extends AEBaseTile implements MachineControllerHost {
-    private final ControllerInventory controllerInventory = new ControllerInventory(this::markDirty);
+    private final ControllerInventory controllerInventory = new ControllerInventory(this::markDirty, this::controllerInserted, this::controllerExtracted);
     private final UUID dataSession = UUID.randomUUID();
     private final MachineDataSnapshots dataSnapshots = new MachineDataSnapshots();
     private MachineType type;
@@ -166,10 +172,35 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         return count;
     }
 
+    private void controllerInserted(AEKey key, long amount, int slot) {
+        controllerInventoryChanged(key, amount, slot, true);
+    }
+
+    private void controllerExtracted(AEKey key, long amount, int slot) {
+        controllerInventoryChanged(key, amount, slot, false);
+    }
+
+    private void controllerInventoryChanged(AEKey key, long amount, int slot, boolean insertion) {
+        requireServer();
+        var original = machine();
+        if (original == null) return;
+        var lifecycle = Objects.requireNonNull(original.lifecycle(), "Attached controller has no lifecycle");
+        if (lifecycle.retired()) return;
+        var epoch = attachmentEpoch;
+        scheduler().runAtBoundary(() -> {
+            if (epoch != attachmentEpoch || machine() != original || lifecycle.retired()) return;
+            var event = insertion
+                ? new ControllerInventoryEvent.Insert(original, key, amount, slot)
+                : new ControllerInventoryEvent.Extract(original, key, amount, slot);
+            type().dispatchEvent(event);
+        });
+    }
+
     @Override
     public void addAdditionalDrops(List<ItemStack> drops) {
         super.addAdditionalDrops(drops);
-        controllerInventory.addDrops(drops);
+        controllerInventory.forEachStored((stack, _) ->
+            stack.what().addDrops(stack.amount(), drops, world, pos));
     }
 
     @Override

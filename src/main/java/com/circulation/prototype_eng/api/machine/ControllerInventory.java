@@ -1,30 +1,47 @@
 package com.circulation.prototype_eng.api.machine;
 
-import ae2.api.inventories.BaseInternalInventory;
+import ae2.api.config.Actionable;
+import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.AEKey;
+import ae2.api.stacks.GenericStack;
+import ae2.api.stacks.KeyCounter;
+import ae2.helpers.externalstorage.GenericStackInv;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.ObjIntConsumer;
 
-/**
- * Controller-owned item slots. Use only after the machine's workers have joined.
- * Slot arguments must be between zero and CAPACITY - 1.
- * List arguments and results, including nested lists, must support constant-time indexed access.
- */
-public final class ControllerInventory extends BaseInternalInventory {
+/** Controller-owned AE resources. Access requires joined, exclusive owner-thread execution. */
+public final class ControllerInventory extends GenericStackInv {
     public static final int CAPACITY = 16;
-    private final Runnable changed;
-    @Nullable
-    private ItemStack[] stacks;
+    private static final GenericStackInv EMPTY = new GenericStackInv(Set.of(), null, Mode.STORAGE, 0);
+    private final OperationListener inserted;
+    private final OperationListener extracted;
     private int availableSlots;
 
-    public ControllerInventory(Runnable changed) {
-        this.changed = changed;
+    @FunctionalInterface
+    public interface OperationListener {
+        void accept(AEKey key, long amount, int slot);
+    }
+
+    public ControllerInventory(@Nullable Runnable changed) {
+        this(changed, (_, _, _) -> {}, (_, _, _) -> {});
+    }
+
+    public ControllerInventory(@Nullable Runnable changed, OperationListener inserted, OperationListener extracted) {
+        super(changed, CAPACITY);
+        this.inserted = Objects.requireNonNull(inserted);
+        this.extracted = Objects.requireNonNull(extracted);
+    }
+
+    public static GenericStackInv empty() {
+        return EMPTY;
     }
 
     public static int requireSlotCount(int count) {
@@ -37,9 +54,7 @@ public final class ControllerInventory extends BaseInternalInventory {
         return availableSlots;
     }
 
-    /**
-     * Closing a slot retains its contents, including through save/load and controller drops.
-     */
+    /** Closing a slot retains its contents through save/load and controller drops. */
     public void setAvailableSlots(int count) {
         availableSlots = requireSlotCount(count);
     }
@@ -49,116 +64,139 @@ public final class ControllerInventory extends BaseInternalInventory {
     }
 
     @Override
-    public int size() {
-        return CAPACITY;
+    public boolean isAllowedIn(int slot, AEKey key) {
+        Objects.checkIndex(slot, size());
+        return isAvailable(slot) && super.isAllowedIn(slot, key);
     }
 
-    /**
-     * Borrowed native stack, including retained contents of closed slots. Do not mutate it directly.
-     */
+    /** Trusted direct replacement also reports actual resource deltas; loading uses readFromNBT. */
     @Override
-    public @NotNull ItemStack getStackInSlot(int slot) {
-        var stack = stacks == null ? null : stacks[slot];
-        return stack == null ? ItemStack.EMPTY : stack;
+    public void setStack(int slot, @Nullable GenericStack stack) {
+        Objects.checkIndex(slot, size());
+        if (stack != null) validate(stack);
+        var previous = stacks[slot];
+        if (Objects.equals(previous, stack)) return;
+        stacks[slot] = stack;
+        onChange();
+        boolean sameKey = previous != null && stack != null && previous.what().equals(stack.what());
+        long removed = previous == null ? 0 : previous.amount() - (sameKey ? stack.amount() : 0);
+        long added = stack == null ? 0 : stack.amount() - (sameKey ? previous.amount() : 0);
+        if (removed > 0) extracted.accept(previous.what(), removed, slot);
+        if (added > 0) inserted.accept(stack.what(), added, slot);
     }
 
-    /**
-     * Native container synchronization and trusted writes; ordinary insertion must use insertItem.
-     */
-    @Override
-    public void setItemDirect(int slot, @NotNull ItemStack stack) {
-        if (stack.isEmpty() && stacks == null) return;
-        if (stacks == null) stacks = new ItemStack[CAPACITY];
-        stacks[slot] = stack.isEmpty() ? null : stack;
-        changed.run();
-    }
-
-    @Override
-    @SuppressWarnings("UnstableApiUsage") // AE native slots notify their backing inventory through this hook.
-    public void sendChangeNotification(int slot) {
-        changed.run();
+    private void validate(GenericStack stack) {
+        if (!isSupportedType(stack.what()) || stack.amount() <= 0 || stack.amount() > getMaxAmount(stack.what()))
+            throw new IllegalArgumentException("Invalid controller resource or quantity: " + stack);
     }
 
     @Override
-    public boolean isItemValid(int slot, @NotNull ItemStack stack) {
-        return isAvailable(slot);
+    public long insert(int slot, AEKey key, long amount, Actionable mode) {
+        Objects.requireNonNull(key);
+        Objects.requireNonNull(mode);
+        Objects.checkIndex(slot, size());
+        if (amount < 0) throw new IllegalArgumentException("Negative insertion amount");
+        if (!canInsert() || !isAllowedIn(slot, key)) return 0;
+        var current = getStack(slot);
+        if (current != null && !current.what().equals(key)) return 0;
+        long stored = current == null ? 0 : current.amount();
+        long accepted = Math.clamp(getMaxAmount(key) - stored, 0, amount);
+        if (accepted > 0 && mode == Actionable.MODULATE) setStack(slot, new GenericStack(key, stored + accepted));
+        return accepted;
     }
 
     @Override
-    public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
-        return isAvailable(slot) ? super.insertItem(slot, stack, simulate) : stack;
+    public long extract(int slot, AEKey key, long amount, Actionable mode) {
+        Objects.requireNonNull(key);
+        Objects.requireNonNull(mode);
+        Objects.checkIndex(slot, size());
+        if (amount < 0) throw new IllegalArgumentException("Negative extraction amount");
+        var current = getStack(slot);
+        if (!canExtract() || !isAvailable(slot) || current == null || !current.what().equals(key)) return 0;
+        long taken = Math.min(amount, current.amount());
+        if (taken > 0 && mode == Actionable.MODULATE)
+            setStack(slot, taken == current.amount() ? null : new GenericStack(key, current.amount() - taken));
+        return taken;
     }
 
     @Override
-    public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
-        return isAvailable(slot) ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY;
+    public void getAvailableStacks(KeyCounter out) {
+        forEachAvailable((stack, _) -> {
+            if (stack != null) out.add(stack.what(), stack.amount());
+        });
     }
 
-    /**
-     * Visits every open slot in index order, including empty slots, without building a collection.
-     */
-    public void forEachAvailable(ObjIntConsumer<? super ItemStack> visitor) {
-        int count = availableSlots;
-        for (int slot = 0; slot < count; slot++) visitor.accept(getStackInSlot(slot), slot);
+    public void forEachAvailable(ObjIntConsumer<? super GenericStack> visitor) {
+        for (int slot = 0; slot < availableSlots; slot++) visitor.accept(stacks[slot], slot);
     }
 
-    /**
-     * Visits occupied physical slots, including items retained while a slot is closed.
-     */
-    public void forEachStored(ObjIntConsumer<? super ItemStack> visitor) {
-        if (stacks == null) return;
-        for (int slot = 0; slot < CAPACITY; slot++) {
-            var stack = stacks[slot];
-            if (stack != null && !stack.isEmpty()) visitor.accept(stack, slot);
-        }
+    public void forEachStored(ObjIntConsumer<? super GenericStack> visitor) {
+        for (int slot = 0; slot < size(); slot++)
+            if (stacks[slot] != null) visitor.accept(stacks[slot], slot);
+    }
+
+    @Override
+    public NBTTagList writeToTag() {
+        var saved = new NBTTagList();
+        forEachStored((stack, slot) -> {
+            var entry = new NBTTagCompound();
+            entry.setInteger("Slot", slot);
+            entry.setTag("Key", ResourceKeyNbt.INSTANCE.encode(stack.what()));
+            entry.setLong("Quantity", stack.amount());
+            saved.appendTag(entry);
+        });
+        return saved;
     }
 
     public void writeToNBT(NBTTagCompound tag, String key) {
-        var saved = new NBTTagList();
-        if (stacks != null) for (int slot = 0; slot < CAPACITY; slot++) {
-            var stack = stacks[slot];
-            if (stack == null || stack.isEmpty()) continue;
-            var entry = stack.writeToNBT(new NBTTagCompound());
-            entry.setInteger("Slot", slot);
-            saved.appendTag(entry);
-        }
-        if (saved.tagCount() == 0) tag.removeTag(key);
-        else tag.setTag(key, saved);
+        writeToChildTag(tag, key);
     }
 
-    /**
-     * Parses before replacing storage, so malformed entries cannot partially overwrite an inventory.
-     */
-    public void readFromNBT(NBTTagCompound tag, String key) {
-        ItemStack[] replacement = null;
-        if (tag.hasKey(key)) {
-            var saved = tag.getTagList(key, 10);
-            if (saved.tagCount() > CAPACITY)
-                throw new IllegalArgumentException("Too many controller inventory entries");
-            for (int index = 0; index < saved.tagCount(); index++) {
-                var entry = saved.getCompoundTagAt(index);
-                int slot = Objects.checkIndex(entry.getInteger("Slot"), CAPACITY);
-                var stack = new ItemStack(entry);
-                if (stack.isEmpty() || stack.getCount() > Math.min(64, stack.getMaxStackSize()))
-                    throw new IllegalArgumentException("Invalid saved controller item");
-                if (replacement == null) replacement = new ItemStack[CAPACITY];
-                if (replacement[slot] != null)
-                    throw new IllegalArgumentException("Duplicate controller inventory slot");
-                replacement[slot] = stack;
+    /** Parses all entries before replacement. Old item-only saves are explicitly migrated. */
+    @Override
+    public void readFromTag(NBTTagList saved) {
+        if (!saved.isEmpty() && saved.getTagType() != 10)
+            throw new IllegalArgumentException("Controller inventory entries must be compounds");
+        if (saved.tagCount() > size()) throw new IllegalArgumentException("Too many controller inventory entries");
+        var replacement = new GenericStack[size()];
+        for (int index = 0; index < saved.tagCount(); index++) {
+            var entry = saved.getCompoundTagAt(index);
+            if (!entry.hasKey("Slot", 3)) throw new IllegalArgumentException("Missing controller slot index");
+            int slot = Objects.checkIndex(entry.getInteger("Slot"), size());
+            GenericStack stack;
+            if (entry.hasKey("Key", 10)) {
+                if (!entry.hasKey("Quantity", 4)) throw new IllegalArgumentException("Missing controller resource quantity");
+                stack = new GenericStack(ResourceKeyNbt.INSTANCE.decode(entry.getCompoundTag("Key")), entry.getLong("Quantity"));
+            } else {
+                if (!entry.hasKey("id", 8)) throw new IllegalArgumentException("Missing controller resource key");
+                var item = new ItemStack(entry);
+                var itemKey = AEItemKey.of(item);
+                if (itemKey == null) throw new IllegalArgumentException("Invalid saved controller item");
+                stack = new GenericStack(itemKey, item.getCount());
             }
+            validate(stack);
+            if (replacement[slot] != null) throw new IllegalArgumentException("Duplicate controller inventory slot");
+            replacement[slot] = stack;
         }
-        stacks = replacement;
+        System.arraycopy(replacement, 0, stacks, 0, size());
     }
 
-    public void addDrops(List<ItemStack> drops) {
-        forEachStored((stack, _) -> drops.add(stack.copy()));
+    @Override
+    public void readFromChildTag(NBTTagCompound tag, String name) {
+        if (!tag.hasKey(name)) {
+            Arrays.fill(stacks, null);
+            return;
+        }
+        if (!tag.hasKey(name, 9)) throw new IllegalArgumentException("Controller inventory requires a list");
+        readFromTag((NBTTagList) tag.getTag(name));
+    }
+
+    public void readFromNBT(NBTTagCompound tag, String key) {
+        readFromChildTag(tag, key);
     }
 
     @Override
     public void clear() {
-        if (stacks != null) {
-            stacks = null;
-            changed.run();
-        }
+        for (int slot = 0; slot < size(); slot++) setStack(slot, null);
     }
 }

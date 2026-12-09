@@ -1,5 +1,9 @@
 package com.circulation.prototype_eng.api.machine;
 
+import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
+
+import com.circulation.prototype_eng.api.machine.event.ControllerInventoryCallback;
+
 import java.util.Objects;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
@@ -210,6 +214,20 @@ public final class MachineType {
                 if (eventType.isInstance(event)) handler.accept(eventType.cast(event));
             });
             return this;
+        }
+
+        @SuppressWarnings("UnusedReturnValue")
+        public Builder onControllerInsert(ControllerInventoryCallback callback) {
+            Objects.requireNonNull(callback);
+            return onEvent(ControllerInventoryEvent.Insert.class,
+                event -> callback.accept(event.machine(), event.key(), event.amount(), event.slot()));
+        }
+
+        @SuppressWarnings("UnusedReturnValue")
+        public Builder onControllerExtract(ControllerInventoryCallback callback) {
+            Objects.requireNonNull(callback);
+            return onEvent(ControllerInventoryEvent.Extract.class,
+                event -> callback.accept(event.machine(), event.key(), event.amount(), event.slot()));
         }
 
         public Builder networkEvent(Consumer<NetworkDeviceEvent> listener) {

@@ -8,7 +8,8 @@ import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import crafttweaker.annotations.ZenRegister;
-import crafttweaker.api.item.IItemStack;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
+import ae2.api.config.Actionable;
 import crafttweaker.api.minecraft.CraftTweakerMC;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -85,11 +86,44 @@ public final class ZenControllerContext {
         for (int slot = 0; slot < count; slot++) visitor.visit(slot, inventoryStack(slot));
     }
 
-    /**
-     * Borrowed read-only for the current callback; do not retain or mutate the native stack.
-     */
+    @Nullable
     @ZenMethod
-    public IItemStack inventoryStack(int slot) {
-        return CraftTweakerMC.getIItemStack(machine.controllerInventory().getStackInSlot(slot));
+    public ZenResource inventoryStack(int slot) {
+        var stack = machine.controllerInventory().getStack(slot);
+        return stack == null ? null : new ZenResource(stack.what(), stack.amount());
+    }
+
+    @Nullable
+    @ZenMethod
+    public ZenResourceKey inventoryKey(int slot) {
+        var key = machine.controllerInventory().getKey(slot);
+        return key == null ? null : new ZenResourceKey(key);
+    }
+
+    @ZenMethod
+    public boolean inventoryEmpty(int slot) {
+        return machine.controllerInventory().getStack(slot) == null;
+    }
+
+    @ZenMethod
+    public long inventoryAmount(int slot) {
+        return machine.controllerInventory().getAmount(slot);
+    }
+
+    @ZenMethod
+    public long inventoryCapacity(ZenResourceKey key) {
+        return machine.controllerInventory().getMaxAmount(key.key());
+    }
+
+    @ZenMethod
+    public long insertInventory(int slot, ZenResource resource, boolean simulate) {
+        return machine.controllerInventory().insert(slot, resource.key(), resource.amount(),
+            simulate ? Actionable.SIMULATE : Actionable.MODULATE);
+    }
+
+    @ZenMethod
+    public long extractInventory(int slot, ZenResourceKey key, long amount, boolean simulate) {
+        return machine.controllerInventory().extract(slot, key.key(), amount,
+            simulate ? Actionable.SIMULATE : Actionable.MODULATE);
     }
 }

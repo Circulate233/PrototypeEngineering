@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
+
 import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
@@ -109,6 +111,11 @@ public final class ZenResource {
     public IItemStack item() {
         if (!(key() instanceof AEItemKey item)) throw new IllegalStateException("Resource is not an item");
         return CraftTweakerMC.getIItemStack(item.toStack(1));
+    }
+
+    @ZenGetter("key")
+    public ZenResourceKey resourceKey() {
+        return new ZenResourceKey(key());
     }
 
     public AEKey key() {

@@ -1,6 +1,8 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
-import ae2.api.inventories.InternalInventory;
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
+
+import ae2.helpers.externalstorage.GenericStackInv;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
@@ -16,10 +18,10 @@ public interface MachineLifecycleHost {
     MachineIdentity identity();
 
     /**
-     * Owner-thread access to physical controller items; non-block hosts are empty by default.
+     * Owner-thread access to physical controller resources; non-block hosts are empty by default.
      */
-    default InternalInventory controllerInventory() {
-        return InternalInventory.empty();
+    default GenericStackInv controllerInventory() {
+        return ControllerInventory.empty();
     }
 
     /**

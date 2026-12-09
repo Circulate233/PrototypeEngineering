@@ -1,11 +1,11 @@
 package com.circulation.prototype_eng.api.machine;
 
-import ae2.api.inventories.InternalInventory;
+import ae2.helpers.externalstorage.GenericStackInv;
 import ae2.api.orientation.BlockOrientation;
 import ae2.tile.AEBaseTile;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.item.ItemStack;
+import ae2.api.stacks.GenericStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.ObjIntConsumer;
@@ -22,8 +22,8 @@ public interface MachineControllerHost {
     /**
      * Real controller storage. Custom hosts may expose their own inventory up to sixteen slots.
      */
-    default InternalInventory controllerInventory() {
-        return InternalInventory.empty();
+    default GenericStackInv controllerInventory() {
+        return ControllerInventory.empty();
     }
 
     /**
@@ -37,18 +37,19 @@ public interface MachineControllerHost {
      * Reads the physical slot, including retained contents in a currently closed slot.
      */
     @SuppressWarnings("unused") // Downstream controller and component code reads physical slots.
-    default ItemStack controllerStack(int slot) {
-        return controllerInventory().getStackInSlot(slot);
+    @Nullable
+    default GenericStack controllerStack(int slot) {
+        return controllerInventory().getStack(slot);
     }
 
     /**
-     * Visits available slots in index order. The callback must not retain or mutate borrowed stacks.
+     * Visits available slots in index order. The callback receives immutable stacks; empty slots are null.
      */
     @SuppressWarnings("unused") // Downstream addons iterate the open controller slots.
-    default void forEachControllerStack(ObjIntConsumer<? super ItemStack> visitor) {
+    default void forEachControllerStack(ObjIntConsumer<? super GenericStack> visitor) {
         int count = refreshControllerInventorySlots();
         var inventory = controllerInventory();
-        for (int slot = 0; slot < count; slot++) visitor.accept(inventory.getStackInSlot(slot), slot);
+        for (int slot = 0; slot < count; slot++) visitor.accept(inventory.getStack(slot), slot);
     }
 
     @Nullable

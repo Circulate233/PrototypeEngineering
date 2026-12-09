@@ -16,15 +16,23 @@
 
 默认扩展页没有任何实际内容提供者，只显示主页面；背景按主体和主tab两块绘制，裁去原图中仍然存在的第二页空线框，自定义内容继续通过既有Java容器/screen注册入口提供。主tab提示在客户端调用枚举getLocal；已退役的扩展/占位、执行策略和检查中枚举及双语条目直接删除，不保留占位翻译。
 
-对照 PM 的 [DefaultMachineUI.kt](F:/clone/PrototypeMachinery/src/main/kotlin/client/gui/DefaultMachineUI.kt)：其七行工位列表与玩家背包是实际功能；`buildGridSlots` 的 4×4 区域新建临时 `ItemStackHandler`，`Status: Idle` 是固定文本，扩展页只含占位说明。当前默认 GUI 展示真实状态，4×4区域现已接入控制器持久化物品库存，不再创建临时占位库存。PM 的 [DefaultMachineUIBindings.kt](F:/clone/PrototypeMachinery/src/main/kotlin/impl/ui/binding/DefaultMachineUIBindings.kt) 为旧 bindKey/脚本 GUI 服务；本项目扩展改用 Java 容器与 screen，不迁入字符串绑定运行时。
+对照 PM 的 [DefaultMachineUI.kt](F:/clone/PrototypeMachinery/src/main/kotlin/client/gui/DefaultMachineUI.kt)：其七行工位列表与玩家背包是实际功能；`buildGridSlots` 的 4×4 区域新建临时 `ItemStackHandler`，`Status: Idle` 是固定文本，扩展页只含占位说明。当前默认 GUI 展示真实状态，4×4区域现已接入控制器持久化通用库存，不再创建临时占位库存。PM 的 [DefaultMachineUIBindings.kt](F:/clone/PrototypeMachinery/src/main/kotlin/impl/ui/binding/DefaultMachineUIBindings.kt) 为旧 bindKey/脚本 GUI 服务；本项目扩展改用 Java 容器与 screen，不迁入字符串绑定运行时。
 
 ## 控制器库存
 
-默认控制器左下角提供16个物品格。`controllerInventorySlots(int)` 设置开放数量，默认0；`controllerInventorySlots(ToIntFunction<MachineInstance>)` 按当前机器实例计算数量。配置动态函数后优先使用其返回值；没有函数、函数被设为null、机器尚未装配或已注销时使用固定值。返回值必须在0到16之间，越界会抛出 `IllegalArgumentException`，不会自动裁剪。动态函数在服务端工作线程结束后的边界执行，必须只读取状态，禁止在函数内修改机器、库存或世界。
+默认控制器左下角提供16个 AE 通用资源格。`controllerInventorySlots(int)` 设置开放数量，默认0；函数重载按当前机器计算，优先于固定值。函数缺失、被设为null、机器尚未装配或已注销时使用固定值；合法范围为0到16，越界抛出IllegalArgumentException。动态函数在服务端工作线程结束后的边界执行，必须只读取状态，禁止修改机器、库存或世界。
 
-`machine.controllerInventory()` 返回物理控制器的原生 `InternalInventory`，可用 `getStackInSlot(slot)` 按索引读取，用原生迭代器遍历。默认宿主的具体实现为 `ControllerInventory`，`availableSlots()` 返回当前开放数，`forEachAvailable((stack, slot) -> ...)` 遍历开放格，`forEachStored(...)` 只遍历实际有物品的格子，包括临时关闭的格子。`MachineControllerHost.controllerStack(slot)` 和 `forEachControllerStack(...)` 供自定义控制器使用。必须在服务端拥有机器执行权时读取这些物品，禁止从配方工作线程直接访问物品堆栈；需要异步计算时，先在服务端采集所需的只读事实。
+`machine.controllerInventory()` 返回AE的 `GenericStackInv`，实现 `GenericInternalInventory`。`getStack(slot)` 返回不可变 `GenericStack`，空格为null；`getKey(slot)` 返回 `AEKey`，`getAmount(slot)` 返回long数量。`insert/extract(slot, key, amount, Actionable)` 返回实际操作量，`Actionable.SIMULATE` 只模拟。默认物品容量遵守最大堆叠数，其他资源容量为 `Long.MAX_VALUE`；可用 `setCapacity(AEKeyType, long)` 设置类型容量。
 
-格子从左到右、从上到下开放。未开放格子覆盖半透明白色，普通点击、拖动、双击、数字键及Shift移动都必须通过相同的服务端开放状态检查。关闭格子保留其中物品，重新开放后恢复访问；全部物品随控制器保存，拆除控制器时参与正常物品掉落。
+默认实现 `ControllerInventory` 的 `availableSlots()` 返回开放数，`forEachAvailable((stack, slot) -> ...)` 遍历开放格（含null空格），`forEachStored(...)` 只遍历有资源的格子，含临时关闭格。`MachineControllerHost.controllerStack` 和 `forEachControllerStack` 同样使用 `GenericStack`。必须在服务端拥有机器执行权时访问库存，禁止配方工作线程直接操作库存；异步计算前必须采集只读数据。
+
+格子从左到右、从上到下开放。未开放格子覆盖半透明白色，点击、拖动、双击、数字键、Shift移动与AE资源操作共用服务端开放状态检查。关闭格子保留资源，重新开放后恢复访问。存档保存完整资源键和long数量，读取时显式转换旧物品格式，不触发存取回调；拆除控制器通过 `AEKey.addDrops` 生成物品或AE真实资源包。
+
+`MachineType.Builder.onControllerInsert(callback)` 和 `onControllerExtract(callback)` 分别注册置入和取出监听器，签名均为 `(machine, key, amount, slot)`。key为真实 `AEKey`，amount为实际变化的正long数量，slot为从0开始的物理槽位。也可按类注册 `builder.onEvent(ControllerInventoryEvent.Insert.class, event -> ...)`，取出事件为 `ControllerInventoryEvent.Extract`，事件类型位于 `com.circulation.prototype_eng.api.machine.event`。
+
+模拟、拒绝、零量、相同内容写入和读档不触发事件；同格更换资源先通知取出旧资源，再通知置入新资源。回调在操作完成后执行，不能取消操作，可以继续操作库存。默认控制器在服务端调度边界分发事件，已替换或已注销的机器不会收到旧操作事件。自定义宿主提供自己的库存时，必须把实际操作接入对应机器类型的事件分发。
+
+GUI使用AE原生 `AppEngSlot` 和 `ConfigGuiInventory` 展示资源键与long数量，并保留AE原生容器装填、排空操作。`ControllerGuiInventory` 在槽位变更通知时提交原版物品原地修改，保证Shift合并写回实际库存。
 
 ## 服务端读取与有界同步
 

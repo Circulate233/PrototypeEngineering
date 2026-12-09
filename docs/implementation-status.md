@@ -1,5 +1,17 @@
 # 实施进度
 
+## 2026-12-10 控制器通用库存与存取回调
+
+控制器库存改为 AE GenericStackInv，宿主、生命周期和机器实例统一返回通用库存；槽位使用 GenericStack、AEKey 与 long 数量。默认16格，保留动态开放规则、关闭格内容、完整资源键保存和旧物品存档显式转换。非物品拆卸通过 AEKey.addDrops 生成真实资源包。GUI 接入原生 ConfigGuiInventory/AppEngSlot，保留 AE 资源显示、装填和排空操作，并提交 Shift 合并的原地物品修改。
+
+Java 提供 onControllerInsert/onControllerExtract，亦支持按 ControllerInventoryEvent.Insert/Extract 类注册。两者参数为机器、AEKey、实际正 long 数量和0基物理槽位。实际操作完成后触发，模拟、拒绝、零量、相同写入及读档不触发；替换键先取出后置入。默认控制器通过服务端 scheduler 边界分发，并检查机器生命周期与附着代数。ZS 提供同名方法及 ControllerInventoryCallback、ResourceKey，开放实际库存读取、模拟与真实存取；ResourceKey 保留完整 AEKey 和 NBT，可与配方 Resource 双向取得键和数量。
+
+Java 25 离线执行 spotlessApply build spotlessCheck 成功，327个测试套件共2,055项，失败、错误、跳过均为0。库存行为覆盖 long 容量、部分存取、模拟、方向、关闭保留、回调重入返回值和原子读档；真实 ZS 编译执行验证两种回调参数、键编解码、库存访问和模拟不触发。19个 Java 文件通过本机 IDEA MCP 逐文件 errorsOnly:false 检查，错误、警告、弱警告全零；build_project 成功且 problems 为空。编译保留既有 incubator、sun.misc.Unsafe 和过时 API 警告。未启动游戏，原生槽位点击、Shift、装填/排空与资源包掉落仍需游戏内复验。
+
+文档全级检查中，api.md保留1条表格弱警告，api-zs-reference.md保留2条，INDEX.md保留1条；implementation-status.md保留32条历史链接警告和1条表格弱警告。machine-gui.md保留19条本机参考链接警告，以及既有GUI注册语句片段被IDEA作为顶层Java解析产生的11条语法诊断；诊断位置均在本轮新增库存段落之外。
+
+公开用法见 api.md 的机器库存与 ZS 段落、api-zs-reference.md 和 machine-gui.md。下一步完整启动后复验物品、流体及附加资源类型的槽位显示、存取回调、关闭再开放、保存重进和拆卸掉落。本轮仅本地提交。
+
 ## 2026-12-09 JitPack 安装入口与开发产物修复
 
 用户的新日志对应 bd65ca72，JitPack 使用默认命令 `clean -Pgroup=com.github.Circulate233 -Pversion=v0.1.0 -xtest assemble publishToMavenLocal`。Gradle 编译成功，但两个发布开关默认关闭，未创建 MavenPublication，`publishToMavenLocal` 没有动作。构建脚本还会按 mod_version、root_package 设置项目版本与 group，最终日志识别为 `com.circulation:prototype_eng:0.0.0+bd65ca7`，随后报告 No build artifacts found。这次失败发生在产物安装与收集阶段，前次 Javadoc 解析修复继续有效。

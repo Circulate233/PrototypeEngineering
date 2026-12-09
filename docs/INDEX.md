@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-10 控制器库存改为 AE 通用资源库存，槽位和数量使用 GenericStack/AEKey/long；Java 与 ZS 分别注册置入、取出回调，并提供实际数量和0基槽位。完整 build/Spotless、2,055项测试和真实 ZS 回调执行通过，19 Java 本机 IDEA 全级零诊断，项目构建成功。入口为[库存与回调](../api.md)、[ZS 用法](../api-zs-reference.md)、[GUI](machine-gui.md#控制器库存)及[验证记录](implementation-status.md#2026-12-10-控制器通用库存与存取回调)。下一步游戏内复验资源槽、Shift、装填/排空、关闭保留与资源包掉落。
+
 - 2026-12-09 补齐与 AE2S 相同的 JitPack Release 安装入口；修复默认 publishToMavenLocal 空执行导致无产物，以及仓库 ZIP 遗漏 dev Jar。真实 Gradle 发布、四类 Jar/POM、隔离 HTTP 安装及缺产物/下载失败验证通过，4 文件 IDEA 全级零诊断且构建成功。入口为[验证记录](implementation-status.md#2026-12-09-jitpack-安装入口与开发产物修复)。下一步发布包含修复的新标签，等待 Release 仓库资产上传后请求 JitPack。
 
 - 2026-12-09 修复发布时 Javadoc 错误解析 GeckoLib 内嵌源码的问题，显式限定项目与生成源码目录。原配置已在本机复现，开启文档 Jar 的完整本地 JitPack 发布和产物检查通过，IDEA 构建成功；extra.gradle 无新增诊断，保留两条既有警告。入口为[验证记录](implementation-status.md#2026-12-09-发布-javadoc-的依赖源码解析修复)。下一步重新运行远端 CI。

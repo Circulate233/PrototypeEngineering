@@ -293,6 +293,33 @@ public final class ZenMachineType {
     }
 
     @ZenMethod
+    public ZenMachineType onControllerInsert(ZenControllerInventoryCallback callback) {
+        open();
+        Objects.requireNonNull(callback);
+        ensureControllerContext();
+        builder.onControllerInsert((machine, key, amount, slot) ->
+            callback.accept(machine.components().get(ZenControllerContext.TYPE), new ZenResourceKey(key), amount, slot));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onControllerExtract(ZenControllerInventoryCallback callback) {
+        open();
+        Objects.requireNonNull(callback);
+        ensureControllerContext();
+        builder.onControllerExtract((machine, key, amount, slot) ->
+            callback.accept(machine.components().get(ZenControllerContext.TYPE), new ZenResourceKey(key), amount, slot));
+        return this;
+    }
+
+    private void ensureControllerContext() {
+        if (!controllerContext) {
+            builder.component(ZenControllerContext.TYPE);
+            controllerContext = true;
+        }
+    }
+
+    @ZenMethod
     public ZenMachineType controllerModel(String modelId) {
         open();
         builder.controllerModel(new ResourceLocation(modelId));

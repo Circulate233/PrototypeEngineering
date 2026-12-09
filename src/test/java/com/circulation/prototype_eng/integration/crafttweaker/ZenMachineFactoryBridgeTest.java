@@ -1,5 +1,19 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
+
+import ae2.helpers.externalstorage.GenericStackInv;
+
+import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
+
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+import ae2.api.stacks.AEKeyTypes;
+
+import com.circulation.prototype_eng.testsupport.TestResources;
+
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -161,6 +175,75 @@ class ZenMachineFactoryBridgeTest {
         }
     }
 
+    @Test
+    void compiledInventoryCallbacksReceiveExactKeysAmountsSlotsAndNativeInventoryAccess() throws Exception {
+        Harness.machines.clear();
+        var module = compile("""
+            import mods.prototype_eng.MachineType;
+            import mods.prototype_eng.ControllerContext;
+            import mods.prototype_eng.ResourceKey;
+            import mods.prototype_eng.recipe.Resource;
+            import tests.prototype_eng.FactoryHarness;
+            FactoryHarness.machine(MachineType.create("ct_inventory:controller", "machine.title", "ct_inventory:shape")
+                .componentData().controllerInventorySlots(4)
+                .onControllerInsert(function(controller as ControllerContext, key as ResourceKey, amount as long, slot as int) {
+                    controller.data.setLong("inserted", controller.data.getLong("inserted", 0) + amount);
+                    controller.data.setInt("insertSlot", slot);
+                    controller.data.setString("key", key.id);
+                    controller.data.setBool("sameKey", key.sameKey(key.withAmount(amount).key));
+                    controller.data.setBool("roundtripKey", ResourceKey.fromTag(key.toTag()).sameKey(key));
+                    controller.data.setLong("simulated", controller.extractInventory(slot, key, amount, true));
+                    controller.data.setLong("readAmount", controller.inventoryStack(slot).amount);
+                    controller.data.setInt("size", controller.inventorySize);
+                    controller.forEachInventory(function(index as int, resource as Resource) {
+                        if (!controller.inventoryEmpty(index)) controller.data.setInt("visited", index);
+                    });
+                })
+                .onControllerExtract(function(controller as ControllerContext, key as ResourceKey, amount as long, slot as int) {
+                    controller.data.setLong("extracted", controller.data.getLong("extracted", 0) + amount);
+                    controller.data.setInt("extractSlot", slot);
+                    controller.data.setLong("remaining", controller.inventoryAmount(slot));
+                    controller.data.setBool("empty", controller.inventoryEmpty(slot));
+                }));
+            """);
+        Objects.requireNonNull(module.getMain()).run();
+        var assembly = Harness.machines.getFirst().buildAssembly("v1");
+        var type = new TestResources.KeyType("ct_controller_inventory");
+        AEKeyTypes.register(type);
+        var key = new TestResources.Key(type, "resource");
+        var reference = new AtomicReference<MachineInstance>();
+        var inventory = new ControllerInventory(null,
+            (what, amount, slot) -> assembly.type().dispatchEvent(new ControllerInventoryEvent.Insert(reference.get(), what, amount, slot)),
+            (what, amount, slot) -> assembly.type().dispatchEvent(new ControllerInventoryEvent.Extract(reference.get(), what, amount, slot)));
+        inventory.setAvailableSlots(4);
+        var owner = assembly.create(new MachineLifecycleHost() {
+            @Override public MachineIdentity identity() { return new MachineIdentity(assembly.type().id(), 0, BlockPos.ORIGIN); }
+            @Override public World world() { throw new AssertionError("No game bootstrap"); }
+            @Override public void requireServerThread() {}
+            @Override public GenericStackInv controllerInventory() { return inventory; }
+        }, new MachineLifecycleRegistry());
+        reference.set(owner);
+        var context = Objects.requireNonNull(owner.components().get(ZenControllerContext.TYPE));
+        long amount = (long) Integer.MAX_VALUE + 712;
+        assertEquals(amount, context.insertInventory(2, new ZenResource(key, amount), false));
+        var data = context.data();
+        assertEquals(amount, data.getLong("inserted", 0));
+        assertEquals(amount, data.getLong("simulated", 0));
+        assertEquals(amount, data.getLong("readAmount", 0));
+        assertEquals(2, data.getInt("insertSlot", -1));
+        assertEquals(2, data.getInt("visited", -1));
+        assertEquals(4, data.getInt("size", -1));
+        assertEquals(key.getId().toString(), data.getString("key", ""));
+        assertTrue(data.getBool("sameKey", false));
+        assertTrue(data.getBool("roundtripKey", false));
+        assertFalse(data.has("extracted"));
+        assertEquals(amount, context.extractInventory(2, new ZenResourceKey(key), Long.MAX_VALUE, false));
+        assertEquals(amount, data.getLong("extracted", 0));
+        assertEquals(2, data.getInt("extractSlot", -1));
+        assertEquals(0, data.getLong("remaining", -1));
+        assertTrue(data.getBool("empty", false));
+    }
+
     @SuppressWarnings("SameParameterValue") // A reusable real compiler fixture has one focused script here.
     private ZenModule compile(String script) throws Exception {
         var output = new ByteArrayOutputStream();
@@ -168,6 +251,7 @@ class ZenMachineFactoryBridgeTest {
         var registry = new GenericRegistry(environment, new GenericErrorLogger(new PrintStream(output, true, StandardCharsets.UTF_8)));
         for (var type : List.of(ZenMachineType.class, ZenMachineFactory.class, ZenMachineComponent.class,
             ZenControllerContext.class, ZenControllerInventorySize.class, ZenComponentData.class, ZenControllerSlotVisitor.class,
+            ZenResourceKey.class, ZenControllerInventoryCallback.class, ZenResource.class,
             ZenRecipeBindings.class, ZenRecipe.class, ZenRecipePool.class, ZenParallelismSelection.class, ZenParallelismCallback.class, IData.class, Harness.class))
             registry.registerNativeClass(type);
         for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))

@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
 import crafttweaker.annotations.ZenRegister;
-import crafttweaker.api.item.IItemStack;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
 import stanhebben.zenscript.annotations.ZenClass;
 
 /**
@@ -11,5 +11,5 @@ import stanhebben.zenscript.annotations.ZenClass;
 @ZenClass("mods.prototype_eng.ControllerSlotVisitor")
 @FunctionalInterface
 public interface ZenControllerSlotVisitor {
-    void visit(int slot, IItemStack stack);
+    void visit(int slot, ZenResource stack);
 }
