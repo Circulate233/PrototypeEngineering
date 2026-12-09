@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-09 补齐与 AE2S 相同的 JitPack Release 安装入口；修复默认 publishToMavenLocal 空执行导致无产物，以及仓库 ZIP 遗漏 dev Jar。真实 Gradle 发布、四类 Jar/POM、隔离 HTTP 安装及缺产物/下载失败验证通过，4 文件 IDEA 全级零诊断且构建成功。入口为[验证记录](implementation-status.md#2026-12-09-jitpack-安装入口与开发产物修复)。下一步发布包含修复的新标签，等待 Release 仓库资产上传后请求 JitPack。
+
 - 2026-12-09 修复发布时 Javadoc 错误解析 GeckoLib 内嵌源码的问题，显式限定项目与生成源码目录。原配置已在本机复现，开启文档 Jar 的完整本地 JitPack 发布和产物检查通过，IDEA 构建成功；extra.gradle 无新增诊断，保留两条既有警告。入口为[验证记录](implementation-status.md#2026-12-09-发布-javadoc-的依赖源码解析修复)。下一步重新运行远端 CI。
 
 - 2026-12-09 接入 AE2S 1.1.3 的 TOP 绘制 API，工位进度和两侧 long 能源条使用 AE 构建器；原生配置及消息元素通过 AE ServiceLoader 注册，消息在原行插入。新增 ZS 探测注册、布局与绘制及五类样式包装。完整 build/Spotless、2,051 项测试、23 Java 本机 IDEA 全级检查及 17 份实际脚本通过，addon 已重编安装。入口为 [TOP API 与 ZS 示例](top-integration.md)及[验证记录](implementation-status.md#2026-12-09-ae-113-top-绘制与-zs-扩展)。下一步游戏内复验进度、能源条、参数本地化与可选依赖加载。

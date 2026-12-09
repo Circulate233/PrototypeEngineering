@@ -1,5 +1,19 @@
 # 实施进度
 
+## 2026-12-09 JitPack 安装入口与开发产物修复
+
+用户的新日志对应 bd65ca72，JitPack 使用默认命令 `clean -Pgroup=com.github.Circulate233 -Pversion=v0.1.0 -xtest assemble publishToMavenLocal`。Gradle 编译成功，但两个发布开关默认关闭，未创建 MavenPublication，`publishToMavenLocal` 没有动作。构建脚本还会按 mod_version、root_package 设置项目版本与 group，最终日志识别为 `com.circulation:prototype_eng:0.0.0+bd65ca7`，随后报告 No build artifacts found。这次失败发生在产物安装与收集阶段，前次 Javadoc 解析修复继续有效。
+
+对照本地 AE2S 和 PrototypeNetwork，两者均包含 jitpack.yml 与 scripts/install-jitpack-release.sh，通过下载 GitHub Release 的 jitpack-repository 压缩包安装到 Maven 本地仓库。PE 缺少这两个文件，虽然引用相同的共享 Release workflow，JitPack 并未使用相同的安装流程。本次补入与 AE2S 相同的配置和脚本，并通过 .gitattributes 固定脚本为 LF。必须由包含这些文件的标签触发 JitPack，安装前必须已有该标签对应的 Release 仓库资产。
+
+另一个差异是 PE 仅使用 components.java，MDG 的组件发布结果缺少 dev Jar。共享 Release workflow 的远端运行 48313419908 已成功，build job 148339198324 的日志确认只上传主 Jar、sources、javadoc 和 POM；缺少 dev Jar 会导致安装脚本继续失败。publishing.gradle 现在显式发布生产重混淆任务与开发任务，并按开关附加 sources、javadoc；启用 Shadow 时使用对应的 reobfShadowJar、shadowJar。JitPack 的 POM 无依赖检查同时应用到该 publication 的仓库和 Maven 本地发布任务。
+
+验证使用 `com.github.Circulate233:PrototypeEngineering:v0.1.0`、mod_version=0.1.0，显式启用 sources 与 javadoc，执行共享 workflow 的 publishMavenJavaPublicationToJitpackRepository 任务，17 项任务成功，日志为 build/ci-jitpack/publish.log。实际产出四类 Jar 和 POM，POM 坐标正确且无 dependencies，无 module 元数据。javap 核对 HatchBlock，主 Jar 使用 func_180664_k，dev Jar 使用 getRenderLayer，确认开发产物保留命名环境。源码与文档 Jar 均含 ProbeInfoRegistry API。
+
+将实际生成的仓库打包为 ZIP，通过临时本机 HTTP 服务，逐条执行 jitpack.yml 的 install 命令。隔离目录安装成功，Maven 本地仓库、build/jitpack-repository 和 build/libs 的五类文件 SHA-256 与原产物一致。删除 ZIP 中的 dev Jar 后脚本退出 1，HTTP 404 时退出 22，均未报告成功。证据为 build/ci-jitpack/artifacts.json、install-success.log、install-missing-dev.log、install-http-404.log 和 javap 两份输出。原配置的默认入口任务图保存在 before.log。没有新增项目测试，验证直接使用真实发布和安装结果。
+
+本机 IDEA MCP 对 publishing.gradle、jitpack.yml、install-jitpack-release.sh 和 .gitattributes 逐文件执行 errorsOnly:false，错误、警告、弱警告全零；build_project 成功且 problems 为空。两份文档新增段落无诊断，历史内容仍有表格格式弱警告和已清理 build 证据链接的解析警告。Javadoc 仍存在此前的说明缺失警告，达到默认 100 条显示上限。远端 Release 安装未执行；只读查询时 v0.1.0 Release API 返回 404，Actions 历史日志则记录该 Release 曾创建成功，不能将本机验证视为当前远端资产可用。下一步发布包含本次修复的新标签，待对应 Release 仓库资产上传完成后请求 JitPack。只在本地提交，不推送。
+
 ## 2026-12-09 发布 Javadoc 的依赖源码解析修复
 
 用户提供的 CI 日志在 publishMavenJavaPublicationToJitpackRepository 的 javadoc 阶段失败，compileJava 已通过。GeckoLib 3.0.31 的 Jar 同时包含源码和重定位后的类；内嵌源码仍引用 com.fasterxml.jackson 与 com.eliotlash，编译类使用 software.bernie.shadowed 下的类型。Javadoc 未指定 sourcepath 时会搜索类路径中的源码，因而解析到不适用于该发行包的源码，报缺少 Jackson、Molang 和 IValue。本机先执行原配置的 javadoc，复现同类错误，日志为 build/ci-javadoc/before.log。

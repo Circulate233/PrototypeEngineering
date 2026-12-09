@@ -32,11 +32,21 @@ setDefaultProperty('jitpack_group', false, '')
 setDefaultProperty('jitpack_artifact_id', false, '')
 setDefaultProperty('jitpack_version', false, '')
 
+def publishMainJarTask = propertyBool('enable_shadow') ? 'reobfShadowJar' : 'reobfJar'
+def publishDevJarTask = propertyBool('enable_shadow') ? 'shadowJar' : 'jar'
+
 def configureMavenJavaPublication = { MavenPublication publication, String groupId, String artifactId, String publicationVersion ->
     def scmUrl = propertyString('maven_scm_url')
     def scmConnectionUrl = scmUrl.endsWith('.git') ? scmUrl : "${scmUrl}.git"
 
     publication.from components.java
+    publication.setArtifacts([tasks.named(publishMainJarTask), tasks.named(publishDevJarTask)])
+    if (propertyBool('generate_sources_jar')) {
+        publication.artifact(tasks.named('sourcesJar'))
+    }
+    if (propertyBool('generate_javadocs_jar')) {
+        publication.artifact(tasks.named('javadocJar'))
+    }
     publication.setGroupId(groupId)
     publication.setArtifactId(artifactId)
     publication.setVersion(publicationVersion)
@@ -152,7 +162,9 @@ if (propertyBool('publish_to_jitpack')) {
             }
         }
     }
-    tasks.named('publishMavenJavaPublicationToJitpackRepository').configure {
+    tasks.matching { task ->
+        task.name.startsWith('publishMavenJavaPublicationTo')
+    }.configureEach {
         dependsOn verifyJitpackMavenPomHasNoDependencies
     }
 }
