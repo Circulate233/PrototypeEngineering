@@ -1,5 +1,15 @@
 # 实施进度
 
+## 2026-12-09 发布 Javadoc 的依赖源码解析修复
+
+用户提供的 CI 日志在 publishMavenJavaPublicationToJitpackRepository 的 javadoc 阶段失败，compileJava 已通过。GeckoLib 3.0.31 的 Jar 同时包含源码和重定位后的类；内嵌源码仍引用 com.fasterxml.jackson 与 com.eliotlash，编译类使用 software.bernie.shadowed 下的类型。Javadoc 未指定 sourcepath 时会搜索类路径中的源码，因而解析到不适用于该发行包的源码，报缺少 Jackson、Molang 和 IValue。本机先执行原配置的 javadoc，复现同类错误，日志为 build/ci-javadoc/before.log。
+
+gradle/scripts/extra.gradle 为所有 Javadoc 任务显式设置 sourcepath，使用 sourceSets.main.java.sourceDirectories.asPath，包含项目源码与生成源码目录。依赖类型继续从编译类路径加载，禁止通过补入依赖包的原始库或忽略 Javadoc 错误解决该问题。保留原失败规则和文档产物生成。
+
+本机显式开启 generate_javadocs_jar 与 publish_to_jitpack 后执行完整 publishMavenJavaPublicationToJitpackRepository，通过 javadoc、javadocJar、reobfJar、sourcesJar 及无依赖 POM 检查。任务只发布至 build/jitpack-repository。实际检查主 Jar、sources Jar、javadoc Jar 和 POM，确认文档含 ProbeInfoRegistry API 页面，POM 无 dependencies。日志、Javadoc 参数及产物检查分别为 build/ci-javadoc/after.log、build/tmp/javadoc/javadoc.options 与 build/ci-javadoc/artifacts.json。Javadoc 保留已有缺少说明或参数注释等警告，日志达到默认 100 条警告上限，没有错误。
+
+本机 IDEA MCP 对 extra.gradle 执行 errorsOnly:false 检查，错误和弱警告为零，保留既有两条闭包并非所有路径返回值的警告，位于 223 和 557 行；新增 sourcepath 配置无诊断。MCP build_project 成功且无问题。本次只修改构建配置与记录，不新增逻辑测试。远端 Linux CI 仍需重新运行确认。
+
 ## 2026-12-09 AE 1.1.3 TOP 绘制与 ZS 扩展
 
 PE 编译及运行最低 AE2S 版本更新为 1.1.3。工位进度和输入、输出两侧能源条直接使用 AE 的 TooltipBuilder.progress(long, long, ProgressStyle)，能源数值不转换为 int。工位进度按实际比例生成，百分比与潜行时间沿用现有配置；文本后端显示同一快照的完整标签。构建器无线网络访问同步改用 DimensionalBlockPos 的 level()/pos() record 访问器。

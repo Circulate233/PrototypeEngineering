@@ -15,6 +15,8 @@ tasks.withType(Test).configureEach {
 }
 tasks.withType(Javadoc).configureEach {
     options.addStringOption('-add-modules', 'jdk.incubator.vector')
+    // Dependency jars may embed sources with imports that differ from their relocated classes.
+    options.addStringOption('sourcepath', sourceSets.main.java.sourceDirectories.asPath)
 }
 
 // Legacy coremods consume ForgeGradle2 mapping properties during development startup.
