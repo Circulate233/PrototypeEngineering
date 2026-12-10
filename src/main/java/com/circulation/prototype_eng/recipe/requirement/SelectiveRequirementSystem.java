@@ -68,6 +68,35 @@ public final class SelectiveRequirementSystem implements RecipeRequirementSystem
         }
     }
 
+    static RequirementTransaction beginEarlyEffects(RecipeProcess process, SelectiveState state, RequirementPath path,
+                                                    int index, List<ResourceReservation> reservations,
+                                                    List<SelectiveModifierDescriptor> modifiers) {
+        SelectiveState.Selection selection = null;
+        try {
+            selection = state.begin(path, index);
+            var child = reservations.isEmpty() ? EMPTY
+                : new CapturedTransaction(ProcessResult.SUCCESS, reservations, RequirementTransaction.SUCCESS);
+            var transaction = new StartTransaction(process, path, state, selection, child, modifiers);
+            transaction.effects.install();
+            return transaction;
+        } catch (RuntimeException | Error failure) {
+            if (selection != null) {
+                try {
+                    selection.cleanupEffects();
+                    state.discard(path, selection);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+            }
+            ReservedRequirement.rollbackAfterFailure(reservations, failure);
+            throw failure;
+        }
+    }
+
+    static RequirementTransaction finishEffects(SelectiveState.Selection selection) {
+        return new EndTransaction(EMPTY, selection);
+    }
+
     private static CapturedTransaction capture(RecipeProcess process, RecipeRequirement<?> requirement, RecipeStage stage) {
         return capture(requirement.acquire(process, stage));
     }
@@ -784,31 +813,18 @@ public final class SelectiveRequirementSystem implements RecipeRequirementSystem
 
     private static final class StartTransaction implements RequirementTransaction {
         private final CapturedTransaction child;
+        private final ModifierEffects effects;
         private final TransactionGroup group;
 
         private StartTransaction(RecipeProcess process, RequirementPath path, SelectiveState state,
                                  SelectiveState.Selection selection, CapturedTransaction child,
                                  List<SelectiveModifierDescriptor> modifiers) {
             this.child = child;
+            effects = new ModifierEffects(process, path, selection, modifiers);
             // Reverse rollback cleans exact effects, then the child, and finally discards our choice.
             group = new TransactionGroup(List.of(
                 TransactionGroup.callbacks(NO_OP, NO_OP, () -> state.discard(path, selection)),
-                child,
-                new ModifierEffects(process, path, selection, modifiers)));
-        }
-
-        private static void applyModifiers(RecipeProcess process, RequirementPath path,
-                                           SelectiveState.Selection selection, List<SelectiveModifierDescriptor> modifiers) {
-            for (int ordinal = 0; ordinal < modifiers.size(); ordinal++) {
-                var descriptor = modifiers.get(ordinal);
-                var context = new Context(process, path, selection, descriptor.id(), ordinal);
-                try {
-                    descriptor.modifier().apply(context);
-                } finally {
-                    context.close();
-                }
-            }
-            selection.markCommitted();
+                child, effects));
         }
 
         @Override
@@ -904,7 +920,23 @@ public final class SelectiveRequirementSystem implements RecipeRequirementSystem
 
         @Override
         public void commit() {
-            StartTransaction.applyModifiers(process, path, selection, modifiers);
+            install();
+            selection.markCommitted();
+        }
+
+        private void install() {
+            while (ordinal < modifiers.size()) applyNext();
+        }
+
+        private void applyNext() {
+            int index = ordinal++;
+            var descriptor = modifiers.get(index);
+            var context = new Context(process, path, selection, descriptor.id(), index);
+            try {
+                descriptor.modifier().apply(context);
+            } finally {
+                context.close();
+            }
         }
 
         @Override
@@ -932,14 +964,7 @@ public final class SelectiveRequirementSystem implements RecipeRequirementSystem
         public boolean commitWithinBudget(RecipeWorkBudget budget) {
             while (ordinal < modifiers.size()) {
                 if (!budget.take()) return false;
-                int index = ordinal++; // No descriptor is replayed after its callback throws.
-                var descriptor = modifiers.get(index);
-                var context = new Context(process, path, selection, descriptor.id(), index);
-                try {
-                    descriptor.modifier().apply(context);
-                } finally {
-                    context.close();
-                }
+                applyNext();
             }
             if (!budget.take()) return false;
             selection.markCommitted();

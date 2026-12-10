@@ -18,6 +18,8 @@ public final class BuiltinOverlayCodecs {
         @Override
         public NBTTagCompound encode(EnergyRequirementPatch value) {
             var tag = new NBTTagCompound();
+            if (value.startInput() != -1) tag.setLong("StartInput", value.startInput());
+            if (value.endOutput() != -1) tag.setLong("EndOutput", value.endOutput());
             if (value.inputsPerTick() != -1) {
                 tag.setLong("InputsPerTick", value.inputsPerTick());
             }
@@ -32,8 +34,10 @@ public final class BuiltinOverlayCodecs {
 
         @Override
         public EnergyRequirementPatch decode(NBTTagCompound tag) {
-            return new EnergyRequirementPatch(tag.hasKey("InputsPerTick") ? tag.getLong("InputsPerTick") : -1,
+            return new EnergyRequirementPatch(tag.hasKey("StartInput") ? tag.getLong("StartInput") : -1,
+                tag.hasKey("InputsPerTick") ? tag.getLong("InputsPerTick") : -1,
                 tag.hasKey("OutputsPerTick") ? tag.getLong("OutputsPerTick") : -1,
+                tag.hasKey("EndOutput") ? tag.getLong("EndOutput") : -1,
                 tag.hasKey("VoidExcessOutputs") ? tag.getBoolean("VoidExcessOutputs") ? 1 : 0 : -1);
         }
     };
@@ -50,6 +54,7 @@ public final class BuiltinOverlayCodecs {
                 write(tag, "InputsPerTick", value.inputsPerTick());
                 write(tag, "OutputsPerTick", value.outputsPerTick());
                 write(tag, "Outputs", value.outputs());
+                if (value.chancePercent() != -1) tag.setDouble("ChancePercent", value.chancePercent());
                 if (value.voidExcessOutputs() != -1) {
                     tag.setBoolean("VoidExcessOutputs", value.voidExcessOutputs() == 1);
                 }
@@ -59,7 +64,8 @@ public final class BuiltinOverlayCodecs {
             @Override
             public ResourceRequirementPatch decode(NBTTagCompound tag) {
                 return new ResourceRequirementPatch(read(tag, "Inputs"), read(tag, "InputsPerTick"), read(tag, "OutputsPerTick"),
-                    read(tag, "Outputs"), tag.hasKey("VoidExcessOutputs") ? tag.getBoolean("VoidExcessOutputs") ? 1 : 0 : -1);
+                    read(tag, "Outputs"), tag.hasKey("VoidExcessOutputs") ? tag.getBoolean("VoidExcessOutputs") ? 1 : 0 : -1,
+                    tag.hasKey("ChancePercent") ? tag.getDouble("ChancePercent") : -1);
             }
 
             private void write(NBTTagCompound tag, String field, @Nullable List<GenericStack> stacks) {

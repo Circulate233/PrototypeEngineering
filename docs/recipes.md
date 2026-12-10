@@ -77,6 +77,30 @@ var energy = RecipeRequirements.ENERGY.requirement(energyRequirementId,
 
 `ResourcePresenceRequirement` 使用 `RecipeRequirements.RESOURCE_PRESENCE`，在 START 检查普通输入的存在数量，立即释放临时预留，不执行扣料、不按并行扩大。固定、fuzzy、dynamic 和来源分配共用正常输入解析，禁止输出、逐 tick 输入、概率或随机输出。JEI 显示非消耗条件，加工样板只保留实际消费材料。浇铸模具与 Extruder 流体门槛使用该需求，完整规则见[非消耗材料条件](machine-recipe-pools.md#非消耗材料条件)。
 
+### 催化剂
+
+`CatalystRequirement.of(id, stack, consumptionPercent, modifiers)` 创建独立的 Java 配方需求，`stack` 接受任何 AEKey 的 `GenericStack`。用 `RecipeRequirements.CATALYST.requirement(id, new CatalystRequirement(candidates, consumptionPercent, modifiers, tooltips))` 可以声明有序候选和自定义提示。使用第一种足量的候选资源，同一资源可分散在配方能访问的多个输入仓中。
+
+催化剂是可选输入。库存不足时用基础配方继续检查。命中后先应用修改器，再检查普通开工材料和启动能量。一次配方进程检查一份声明数量，整批并行共用。消耗概率使用 0 至 100，0 表示只检查持有量，100 表示命中必扣。命中后始终应用修改器。若开工受阻，取消本次催化剂预留并撤销修改器。开工成功后，效果随本次配方进程保存，结束或取消时清理。
+
+ZenScript 通过 `Requirement.catalyst(id, resource, consumptionPercent, modifiers[, tooltips])` 声明单种资源，通过 `Requirement.catalystAlternatives(id, resources, consumptionPercent, modifiers, tooltips)` 声明候选。以下例子使用 Botania 魔力。
+
+```zenscript
+import mods.prototype_eng.recipe.Requirement;
+import mods.prototype_eng.recipe.Resource;
+import mods.prototype_eng.recipe.SelectiveContext;
+import mods.prototype_eng.recipe.SelectiveModifier;
+
+val power = Requirement.energy("pack:power", 100, 0, 0, 0, false);
+val discount = SelectiveModifier.create("pack:startup_discount", function(ctx as SelectiveContext) {
+    ctx.putEnergyIO(power, "startup", 50, -1, -1, -1, -1);
+});
+val catalyst = Requirement.catalyst("pack:catalyst", Resource.mana(500), 0.0, [discount],
+    ["启动能耗降至 50 FE"]);
+```
+
+将 `power` 和 `catalyst` 同时加入配方。修改器可用 `putResourcePatch` 修改资源数量、`putResourceChance` 修改目标资源需求的概率、`putEnergyIO` 修改四个能量阶段，或用 `mulProcessSpeed` 调节加工速度。JEI 把候选放进同一个催化剂槽，悬停显示扣料概率和自定义提示。加工样板只写入基础配方的材料。
+
 资源同 key 条目先精确聚合，按声明和仓室顺序分配，别名通过真实 context 去重；快照/模拟和确切预留在同一个 context 锁内完成。FE 的单次需求分配也只遍历每个真实来源一次，按未预留余额/空间及当前单次限额取交集，不累计重复模拟同一余额。多个需求共享存储时，后续需求看到前面已经占用的数量/容量；任一需求阻塞会释放整个阶段的占用。
 
 `voidExcessOutputs` 对应 PM 的 ignore_output_full：只预留实际可接收量，允许丢弃放不下的剩余产物；没有任何有效目标时仍阻塞。未启用时必须预留完整产出。输出阻塞时不会留下部分写入，重试需要重新取得阶段令牌。内置原因统一由实现 LocalizationEnum 的 `RecipeText` 提供中英键，不在系统中拼接翻译键。
@@ -147,8 +171,8 @@ END 获取/业务 commit 保留选择的属性和需求 overlay 效果，到全�
 
 | 类型 | 覆盖字段 | 未指定字段与显式值 |
 |---|---|---|
-| `RESOURCE_IO` / `ResourceRequirementPatch` | inputs、inputsPerTick、outputsPerTick、outputs、voidExcessOutputs | null 继承此前层的字段，空列表明确清空；数量必须为正。chance、randomOutputs、fuzzyInputs、dynamicInputs 保留。物品、流体及其他 AEKey 共用此 patch。 |
-| `ENERGY_RATES` / `EnergyRequirementPatch` | inputsPerTick、outputsPerTick、voidExcessOutputs | null 继承，0 明确关闭该刻速率，负数拒绝；START input 和 END output 保留。Boolean false 是有效覆盖值。 |
+| `RESOURCE_IO` / `ResourceRequirementPatch` | inputs、inputsPerTick、outputsPerTick、outputs、voidExcessOutputs、chancePercent | null 继承已有列表，空列表明确清空，数量必须为正。概率为 -1 时继承，概率属性、随机产物定义和候选组保留。 |
+| `ENERGY_RATES` / `EnergyRequirementPatch` | startInput、inputsPerTick、outputsPerTick、endOutput、voidExcessOutputs | -1 继承，0 关闭相应阶段的传输。旧三参数构造继承 START 输入和 END 输出。 |
 
 `RecipeOverlays` 是进程组件，按完整 RequirementPath 定位 canonical requirement，再按写入者自有的非空白 String layerId 保存层。层按首次插入顺序应用；同层替换保持原顺序，删除后重新插入视为新层。put/remove/rollback 在写时从 canonical payload 按剩余层重算 effective view，全部成功才发布新层与新 view；读取和执行热路径不重复运行 applier。撤销只恢复自己那一层的前次内容或移除自己新增的层，不用整 payload 快照覆盖其他写入者。
 

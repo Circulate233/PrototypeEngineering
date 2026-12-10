@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequir
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
 import com.circulation.prototype_eng.api.recipe.requirement.AttributeRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
@@ -196,6 +197,28 @@ public final class ZenRequirement {
         var value = RecipeRequirements.ENERGY.requirement(ZenRecipeSupport.id(id),
             new EnergyRequirement(input, inputPerTick, outputPerTick, output, voidExcessOutputs));
         return new ZenRequirement(value, null, value);
+    }
+
+    @ZenMethod
+    public static ZenRequirement catalyst(String id, ZenResource input, double consumptionPercent,
+                                          ZenSelectiveModifier[] modifiers) {
+        return new ZenRequirement(CatalystRequirement.of(ZenRecipeSupport.id(id), input.stack(), consumptionPercent,
+            ZenRecipeSupport.modifiers(modifiers)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement catalyst(String id, ZenResource input, double consumptionPercent,
+                                          ZenSelectiveModifier[] modifiers, String[] tooltips) {
+        return new ZenRequirement(RecipeRequirements.CATALYST.requirement(ZenRecipeSupport.id(id),
+            new CatalystRequirement(input.stack(), consumptionPercent, ZenRecipeSupport.modifiers(modifiers), List.of(tooltips))));
+    }
+
+    @ZenMethod
+    public static ZenRequirement catalystAlternatives(String id, ZenResource[] candidates, double consumptionPercent,
+                                                      ZenSelectiveModifier[] modifiers, String[] tooltips) {
+        return new ZenRequirement(RecipeRequirements.CATALYST.requirement(ZenRecipeSupport.id(id),
+            new CatalystRequirement(ZenRecipeSupport.stacks(candidates), consumptionPercent, ZenRecipeSupport.modifiers(modifiers),
+                List.of(tooltips))));
     }
 
     @ZenMethod

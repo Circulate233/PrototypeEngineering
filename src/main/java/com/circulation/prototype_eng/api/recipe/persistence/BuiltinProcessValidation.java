@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveState;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
@@ -123,7 +124,8 @@ public final class BuiltinProcessValidation {
         for (int index8 = 0; index8 < receipts.size(); index8++) {
             var receipt = receipts.get(index8);
             var path = receipt.selectionPath();
-            if (index.require(path).type() != RecipeRequirements.SELECTIVE || !paths.add(path)) {
+            var type = index.require(path).type();
+            if ((type != RecipeRequirements.SELECTIVE && type != RecipeRequirements.CATALYST) || !paths.add(path)) {
                 throw invalid("Unknown or duplicate selector abort receipt: " + path);
             }
             String framed = path.toString().length() + ":" + path;
@@ -185,11 +187,15 @@ public final class BuiltinProcessValidation {
         for (var entry : selections.entrySet()) {
             var path = entry.getKey();
             var definition = index.require(path);
-            if (definition.type() != RecipeRequirements.SELECTIVE || !(definition.payload() instanceof SelectiveRequirement payload)) {
-                throw invalid("Selection path does not identify a built-in selector: " + path);
-            }
+            int candidates;
+            if (definition.type() == RecipeRequirements.CATALYST && definition.payload() instanceof CatalystRequirement catalyst)
+                candidates = catalyst.candidates().size();
+            else if (definition.type() == RecipeRequirements.SELECTIVE && definition.payload() instanceof SelectiveRequirement payload)
+                candidates = payload.candidates().size();
+            else throw invalid("Selection path does not identify a built-in selector or catalyst: " + path);
             var selection = entry.getValue();
-            if (!selection.committed() || selection.index() < -1 || stableStructure && selection.index() >= payload.candidates().size()) {
+            if (!selection.committed() || selection.index() < -1
+                || (stableStructure || definition.type() == RecipeRequirements.CATALYST) && selection.index() >= candidates) {
                 throw invalid("Selection has an invalid committed candidate index: " + path);
             }
             if ((selection.index() == -1 || selection.completed()) && (!selection.modifiers().isEmpty() || !selection.overlays().isEmpty())) {
@@ -272,11 +278,13 @@ public final class BuiltinProcessValidation {
                     requireGroups(path, ResourceInputLocks.Kind.FUZZY, payload.fuzzyInputs().size());
                     requireGroups(path, ResourceInputLocks.Kind.DYNAMIC, payload.dynamicInputs().size());
                 }
-            } else if (requirement.type() == RecipeRequirements.SELECTIVE && requirement.payload() instanceof SelectiveRequirement payload) {
+            } else if (requirement.type() == RecipeRequirements.CATALYST
+                || requirement.type() == RecipeRequirements.SELECTIVE && requirement.payload() instanceof SelectiveRequirement) {
                 var selection = selections.get(path);
                 if (selection == null || selection.completed() != execution.endCompleted()) {
                     throw invalid("Required selection is absent or has inconsistent END completion: " + path);
                 }
+                if (!(requirement.payload() instanceof SelectiveRequirement payload)) return;
                 for (int candidateIndex = 0; candidateIndex < payload.candidates().size(); candidateIndex++) {
                     var candidate = payload.candidates().get(candidateIndex);
                     if (candidateIndex == selection.index()) {

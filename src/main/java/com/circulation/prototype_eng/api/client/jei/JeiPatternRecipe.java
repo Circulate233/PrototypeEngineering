@@ -43,7 +43,8 @@ public record JeiPatternRecipe(List<List<GenericStack>> inputs, List<List<Generi
             var candidates = new ObjectArrayList<GenericStack>(group.size());
             for (int index5 = 0; index5 < group.size(); index5++) {
                 var row = group.get(index5);
-                if (input && row.role() == JeiRecipeDisplay.Role.INPUT && row.hasDetail(JeiText.NotConsumed)) continue;
+                if (input && row.role() == JeiRecipeDisplay.Role.INPUT
+                    && (row.hasDetail(JeiText.NotConsumed) || row.hasDetail(JeiText.Catalyst))) continue;
                 boolean perTick = row.hasDetail(JeiText.Tick);
                 long amount = perTick ? Math.multiplyExact(row.stack().amount(), durationTicks) : row.stack().amount();
                 candidates.add(new GenericStack(row.stack().what(), amount));

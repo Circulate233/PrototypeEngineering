@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.recipe.requirement.RecipeConditionSystem;
 import com.circulation.prototype_eng.recipe.requirement.InventoryInputSystem;
 import com.circulation.prototype_eng.recipe.requirement.AttributeRequirementSystem;
+import com.circulation.prototype_eng.recipe.requirement.CatalystRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CheckpointRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.EnergyRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.ResourceRequirementSystem;
@@ -17,6 +18,8 @@ import net.minecraft.util.ResourceLocation;
  * Built-in execution responsibilities; downstream types use the same public registration path.
  */
 public final class RecipeRequirements {
+    public static final RecipeRequirementType<CatalystRequirement> CATALYST =
+        new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "catalyst"), new CatalystRequirementSystem());
     public static final RecipeRequirementType<RecipeCondition> CONDITION =
         new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "condition"), new RecipeConditionSystem());
     public static final RecipeRequirementType<RandomResourceAmount> RANDOM_AMOUNT = new RecipeRequirementType<>(

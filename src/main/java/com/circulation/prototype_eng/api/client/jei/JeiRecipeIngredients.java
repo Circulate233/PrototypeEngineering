@@ -129,7 +129,7 @@ public class JeiRecipeIngredients {
             if (isTiming(detail)) timing = detail;
         }
         boolean input = resource.role() == JeiRecipeDisplay.Role.INPUT;
-        boolean presence = input && resource.hasDetail(JeiText.NotConsumed);
+        boolean presence = input && (resource.hasDetail(JeiText.NotConsumed) || resource.hasDetail(JeiText.Catalyst));
         lines.add(presence ? JeiText.PresentAmount.getLocal(amount)
             : timing == null ? (input ? JeiText.Consume : JeiText.Produce).getLocal(amount)
             : (input ? JeiText.ConsumeAt : JeiText.ProduceAt).getLocal(timing.local(), amount));

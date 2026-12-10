@@ -261,6 +261,28 @@ class ZenRecipeBridgeTest {
     }
 
     @Test
+    void catalystFactoryAcceptsAnUnrestrictedResourceAndModifierCallbackInZenScript() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Requirement;
+            import mods.prototype_eng.recipe.SelectiveModifier;
+            import mods.prototype_eng.recipe.SelectiveContext;
+            import tests.prototype_eng.Harness;
+
+            val power = Requirement.energy("bridge:power", 6, 0, 0, 0, false);
+            val resources = Requirement.resources("bridge:material", [Harness.resource()], []);
+            val discount = SelectiveModifier.create("bridge:discount", function(ctx as SelectiveContext) {
+                ctx.putEnergyIO(power, "power", 3, -1, -1, -1, -1);
+                ctx.putResourceChance(resources, "chance", 100.0);
+            });
+            val catalyst = Requirement.catalyst("bridge:catalyst", Harness.resource(), 0.0, [discount], ["Effect"]);
+            val alternatives = Requirement.catalystAlternatives("bridge:alternatives",
+                [Harness.resource(), Harness.resource().withAmount(3)], 25.0, [discount], []);
+            """, "catalyst_preset.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+    }
+
+    @Test
     void separateScopesAndDirectPoolsContributeExactCodecsToOneRecipeSource() throws Exception {
         try (var registration = new IsolatedRecipeRegistration()) {
             var compiled = compile("""

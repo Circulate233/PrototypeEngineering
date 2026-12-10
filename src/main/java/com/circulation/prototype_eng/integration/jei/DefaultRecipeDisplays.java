@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -55,6 +56,19 @@ public class DefaultRecipeDisplays {
         } else if (requirement.type() == RecipeRequirements.RESOURCE_PRESENCE) {
             resources(requirement, ((ResourcePresenceRequirement) requirement.payload()).resources(),
                 display.scoped(of(JeiText.NotConsumed)), inputStage);
+        } else if (requirement.type() == RecipeRequirements.CATALYST) {
+            var catalyst = (CatalystRequirement) requirement.payload();
+            var details = new JeiRecipeDisplay.Text[catalyst.tooltips().size() + 2];
+            details[0] = of(JeiText.Catalyst);
+            details[1] = catalyst.consumptionPercent() == 0 ? of(JeiText.NotConsumed)
+                : of(JeiText.ConsumeChance, catalyst.consumptionPercent());
+            for (int index = 0; index < catalyst.tooltips().size(); index++) {
+                details[index + 2] = of(JeiText.CatalystTooltip, catalyst.tooltips().get(index));
+            }
+            var slot = display.candidates(new JeiRecipeDisplay.CandidateGroup(requirement.id().toString()));
+            for (int index = 0; index < catalyst.candidates().size(); index++) {
+                slot.resource(catalyst.candidates().get(index), INPUT, details);
+            }
         } else if (requirement.type() == RecipeRequirements.ENERGY) {
             energy((EnergyRequirement) requirement.payload(), display, inputStage);
         } else if (requirement.type() == ComputerInputRecipe.END_INPUT) {

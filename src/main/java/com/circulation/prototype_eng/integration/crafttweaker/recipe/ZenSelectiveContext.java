@@ -97,6 +97,19 @@ public final class ZenSelectiveContext {
     }
 
     @ZenMethod
+    public void putEnergyIO(ZenRequirement target, String layerId, long startInput, long inputPerTick,
+                            long outputPerTick, long endOutput, int voidExcessOutputs) {
+        context.putRequirementOverlay(target.energy(), layerId, RecipeOverlayTypes.ENERGY_RATES,
+            new EnergyRequirementPatch(startInput, inputPerTick, outputPerTick, endOutput, voidExcessOutputs));
+    }
+
+    @ZenMethod
+    public void putResourceChance(ZenRequirement target, String layerId, double percent) {
+        context.putRequirementOverlay(target.resource(), layerId, RecipeOverlayTypes.RESOURCE_IO,
+            new ResourceRequirementPatch(null, null, null, null, -1, percent));
+    }
+
+    @ZenMethod
     public void putOverlay(ZenRequirementOverlay overlay, String layerId) {
         overlay.put(context, layerId);
     }
