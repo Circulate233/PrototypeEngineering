@@ -64,6 +64,13 @@ public final class ZenResource {
         return new ZenResource(key, amount);
     }
 
+    @ZenMethod
+    public static ZenResource essentia(String name, long amount) {
+        var key = ResourceKeys.essentia(name);
+        if (key == null) throw new IllegalArgumentException("Unavailable Thaumcraft aspect: " + name);
+        return new ZenResource(key, amount);
+    }
+
     /**
      * Accepts the public ResourceKeyNbt Type/Data format, including addon AEKey types.
      */

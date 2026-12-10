@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.integration.appflux.AppliedFluxIntegration;
 import com.circulation.prototype_eng.integration.botania.BotaniaIntegration;
 import com.circulation.prototype_eng.integration.mekanism.MekanismIntegration;
+import com.circulation.prototype_eng.integration.thaumcraft.ThaumcraftIntegration;
 import com.circulation.prototype_eng.energy.EnergyCompatibility;
 import net.minecraftforge.fml.common.Loader;
 import com.circulation.prototype_eng.command.PECommand;
@@ -117,6 +118,7 @@ public class CommonProxy implements IGuiHandler {
     public void preInit(FMLPreInitializationEvent event) {
         configRoot = event.getModConfigurationDirectory().toPath();
         if (Loader.isModLoaded("botania")) BotaniaIntegration.preInit(event.getModConfigurationDirectory());
+        if (Loader.isModLoaded("thaumcraft")) ThaumcraftIntegration.preInit(event.getModConfigurationDirectory());
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismIntegration.registerStorage();
         HatchConfig.load(event.getModConfigurationDirectory());
         ControllerConfig.load(event.getModConfigurationDirectory());
@@ -136,6 +138,7 @@ public class CommonProxy implements IGuiHandler {
     public void postInit() {
         EnergyCompatibility.register();
         if (Loader.isModLoaded("botania")) BotaniaIntegration.postInit();
+        if (Loader.isModLoaded("thaumcraft")) ThaumcraftIntegration.postInit();
         if (Loader.isModLoaded("appflux")) AppliedFluxIntegration.register();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismIntegration.registerTransfer();
         var resourceEvent = new ModResourceRegistrationEvent();

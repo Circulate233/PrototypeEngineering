@@ -1,0 +1,11 @@
+{
+  "variants": {
+    "inventory": { "model": "prototype_eng:item/input_hatch_1" },
+    "facing=up": { "model": "prototype_eng:material_hatch/input/lv1" },
+    "facing=down": { "model": "prototype_eng:material_hatch/input/lv1", "x": 180 },
+    "facing=north": { "model": "prototype_eng:material_hatch/input/lv1", "x": 90 },
+    "facing=south": { "model": "prototype_eng:material_hatch/input/lv1", "x": 90, "y": 180 },
+    "facing=east": { "model": "prototype_eng:material_hatch/input/lv1", "x": 90, "y": 90 },
+    "facing=west": { "model": "prototype_eng:material_hatch/input/lv1", "x": 90, "y": 270 }
+  }
+}

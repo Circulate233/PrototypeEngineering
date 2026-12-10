@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.storage;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
+import ae2.api.stacks.AEKeyType;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
@@ -15,16 +16,18 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * A key-counted output buffer: no slot limit, with long capacity and exact compensation per key.
+ * A key-counted buffer with no slot limit and exact compensation per key.
  */
 public final class UnboundedResourceBuffer implements ResourceStorage {
     private final AEKey2LongMap totals = new AEKey2LongMap.OpenHashMap();
     private final AEKey2LongMap insertHolds = new AEKey2LongMap.OpenHashMap();
     private final AEKey2LongMap extractHolds = new AEKey2LongMap.OpenHashMap();
     private final StorageContext context;
+    private final @Nullable SharedCapacity sharedCapacity;
     private int reservations;
     private int externalReservations;
     private boolean destroyed;
@@ -32,6 +35,15 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
     private @Nullable StorageSnapshot cachedSnapshot;
 
     public UnboundedResourceBuffer(Runnable onChanged) {
+        this(null, onChanged);
+    }
+
+    public UnboundedResourceBuffer(AEKeyType type, long capacity, Runnable onChanged) {
+        this(new SharedCapacity(type, capacity), onChanged);
+    }
+
+    private UnboundedResourceBuffer(@Nullable SharedCapacity sharedCapacity, Runnable onChanged) {
+        this.sharedCapacity = sharedCapacity;
         context = new StorageContext(() -> {
             try {
                 onChanged.run();
@@ -41,9 +53,35 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         });
     }
 
-    private static void add(AEKey2LongMap map, AEKey key, long delta) {
+    private static final class SharedCapacity {
+        private final AEKeyType type;
+        private final long limit;
+        private long restoredLimit;
+        private long stored;
+        private long heldInsert;
+        private long heldExtract;
+        private volatile @Nullable AEKey filter;
+
+        private SharedCapacity(AEKeyType type, long limit) {
+            if (limit <= 0) throw new IllegalArgumentException("Shared capacity must be positive");
+            this.type = Objects.requireNonNull(type);
+            this.limit = limit;
+            restoredLimit = limit;
+        }
+
+        private long room(long capacity) {
+            return Math.max(0, Math.max(0, capacity - stored) - heldInsert);
+        }
+    }
+
+    private void add(AEKey2LongMap map, AEKey key, long delta) {
         long next = Math.addExact(map.getLong(key), delta);
         if (next < 0) throw new IllegalStateException("Negative output resource balance");
+        if (sharedCapacity != null) {
+            if (map == totals) sharedCapacity.stored = Math.addExact(sharedCapacity.stored, delta);
+            if (map == insertHolds) sharedCapacity.heldInsert = Math.addExact(sharedCapacity.heldInsert, delta);
+            if (map == extractHolds) sharedCapacity.heldExtract = Math.addExact(sharedCapacity.heldExtract, delta);
+        }
         map.addTo(key, delta);
         if (next == 0) map.removeLong(key);
     }
@@ -108,6 +146,57 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         return Long.MAX_VALUE - totals.getLong(key) - insertHolds.getLong(key);
     }
 
+    private long insertionRoom(AEKey key) {
+        if (sharedCapacity == null) return room(key);
+        var filter = sharedCapacity.filter;
+        return key.getType() == sharedCapacity.type && (filter == null || filter.equals(key))
+            ? sharedCapacity.room(sharedCapacity.limit) : 0;
+    }
+
+    private long refundRoom(AEKey key) {
+        return sharedCapacity == null ? room(key) : sharedCapacity.room(sharedCapacity.restoredLimit);
+    }
+
+    public long storedTotal() {
+        context.requireLock();
+        return Objects.requireNonNull(sharedCapacity).stored;
+    }
+
+    public long availableTotal() {
+        context.requireLock();
+        var capacity = Objects.requireNonNull(sharedCapacity);
+        return context.isValid() ? capacity.stored - capacity.heldExtract : 0;
+    }
+
+    public @Nullable AEKey firstAvailableKey() {
+        context.requireLock();
+        if (!context.isValid()) return null;
+        for (var key : totals.keySet()) {
+            if (totals.getLong(key) > extractHolds.getLong(key)) return key;
+        }
+        return null;
+    }
+
+    public @Nullable AEKey insertionFilter() {
+        return Objects.requireNonNull(sharedCapacity).filter;
+    }
+
+    public boolean setInsertionFilter(@Nullable AEKey key) {
+        var capacity = Objects.requireNonNull(sharedCapacity);
+        if (key != null && key.getType() != capacity.type) throw new IllegalArgumentException("Filter key type must match the buffer");
+        if (!context.tryOrdinaryLock()) return false;
+        try {
+            if (!context.isValid() || reservations != 0) return false;
+            if (Objects.equals(capacity.filter, key)) return true;
+            context.requireChange();
+            capacity.filter = key;
+            context.changed();
+            return true;
+        } finally {
+            context.unlock();
+        }
+    }
+
     @Override
     public long insert(AEKey key, long amount, Actionable mode) {
         return transfer(key, amount, mode, true);
@@ -123,7 +212,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         context.lock();
         try {
             if (!context.isValid()) return 0;
-            long accepted = Math.min(amount, insert ? room(key) : totals.getLong(key) - extractHolds.getLong(key));
+            long accepted = Math.min(amount, insert ? insertionRoom(key) : totals.getLong(key) - extractHolds.getLong(key));
             if (accepted > 0 && mode == Actionable.MODULATE) {
                 context.requireChange();
                 add(totals, key, insert ? accepted : -accepted);
@@ -152,7 +241,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
             if (!context.isValid()) return ReservationResult.INVALID_STORAGE;
             if (snapshot != null && (snapshot.context() != context || !context.current(snapshot.revision())))
                 return ReservationResult.STALE_SNAPSHOT;
-            if (amount > (insert ? room(key) : totals.getLong(key) - extractHolds.getLong(key)))
+            if (amount > (insert ? insertionRoom(key) : totals.getLong(key) - extractHolds.getLong(key)))
                 return ReservationResult.INSUFFICIENT;
             if (reservations == Integer.MAX_VALUE) throw new IllegalStateException("Too many output reservations");
             context.requireChange(3);
@@ -214,7 +303,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
     /**
      * A detached list for save/drop ownership; callers retain this context throughout multi-side capture.
      */
-    List<GenericStack> committedContents() {
+    public List<GenericStack> committedContents() {
         context.requireLock();
         var result = new ObjectArrayList<GenericStack>(totals.size());
         totals.forEachEntry((key, amount) -> {
@@ -228,10 +317,16 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
      */
     public void restore(List<GenericStack> contents) {
         var next = new AEKey2LongMap.OpenHashMap(contents.size());
+        long total = 0;
         for (int index = 0; index < contents.size(); index++) {
             var stack = contents.get(index);
             if (stack.amount() <= 0 || stack.amount() > Long.MAX_VALUE - next.getLong(stack.what()))
                 throw new IllegalArgumentException("Invalid saved output resource amount");
+            if (sharedCapacity != null) {
+                if (stack.what().getType() != sharedCapacity.type)
+                    throw new IllegalArgumentException("Unexpected saved resource type: " + stack.what().getType().getId());
+                total = Math.addExact(total, stack.amount());
+            }
             next.addTo(stack.what(), stack.amount());
         }
         context.lock();
@@ -241,13 +336,17 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
             context.requireChange();
             totals.clear();
             totals.putAll(next);
+            if (sharedCapacity != null) {
+                sharedCapacity.stored = total;
+                sharedCapacity.restoredLimit = Math.max(sharedCapacity.limit, total);
+            }
             context.changed();
         } finally {
             context.unlock();
         }
     }
 
-    List<GenericStack> removeForDrops(Consumer<List<GenericStack>> deferredDrops) {
+    public List<GenericStack> removeForDrops(Consumer<List<GenericStack>> deferredDrops) {
         context.requireLock();
         if (destroyed) return List.of();
         context.invalidate();
@@ -261,6 +360,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         context.requireLock();
         var contents = committedContents();
         totals.clear();
+        if (sharedCapacity != null) sharedCapacity.stored = 0;
         destructionDrops = null;
         return contents;
     }
@@ -383,7 +483,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
             context.requireReservedChange(changes);
             if (ambiguous) throw new IllegalStateException("Output reservation retains unknown mutation effects");
             if (state != State.RESERVED) {
-                if (state == State.EXPOSED && amount > (insert ? totals.getLong(key) - extractHolds.getLong(key) : room(key)))
+                if (state == State.EXPOSED && amount > (insert ? totals.getLong(key) - extractHolds.getLong(key) : refundRoom(key)))
                     throw new IllegalStateException("Resolve later dependent reservations before rollback");
                 ambiguous = true;
                 add(totals, key, insert ? -amount : amount);

@@ -53,6 +53,12 @@ public record ZenResourceKey(AEKey key) {
     }
 
     @ZenMethod
+    public static @Nullable ZenResourceKey essentia(String name) {
+        var key = ResourceKeys.essentia(name);
+        return key == null ? null : new ZenResourceKey(key);
+    }
+
+    @ZenMethod
     public static ZenResourceKey fromTag(IData data) {
         var tag = NBTConverter.from(data);
         if (!(tag instanceof NBTTagCompound compound))
