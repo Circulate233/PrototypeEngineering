@@ -38,6 +38,7 @@ import java.util.function.Predicate;
 public final class SlottedResourceBuffer implements SlottedResourceStorage {
     private final StorageContext context;
     private final Predicate<AEKey> accepted;
+    private final long insertionLimitPerSlot;
     private final Reference2LongArrayMap<AEKeyType> capacities = new Reference2LongArrayMap<>();
     private final AEKey[] keys;
     private final long[] amounts;
@@ -61,11 +62,22 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
         this(slots, capacities, _ -> true, onChanged);
     }
 
+    SlottedResourceBuffer(int slots, Reference2LongMap<AEKeyType> capacities, long insertionLimitPerSlot, Runnable onChanged) {
+        this(slots, capacities, _ -> true, insertionLimitPerSlot, onChanged);
+    }
+
     /**
      * The insertion predicate is immutable, thread-safe and independent of inventory state.
      */
     public SlottedResourceBuffer(int slots, Reference2LongMap<AEKeyType> capacities, Predicate<AEKey> accepted, Runnable onChanged) {
+        this(slots, capacities, accepted, Long.MAX_VALUE, onChanged);
+    }
+
+    private SlottedResourceBuffer(int slots, Reference2LongMap<AEKeyType> capacities, Predicate<AEKey> accepted,
+                                  long insertionLimitPerSlot, Runnable onChanged) {
         this.accepted = accepted;
+        if (insertionLimitPerSlot <= 0) throw new IllegalArgumentException("Slot insertion limit must be positive");
+        this.insertionLimitPerSlot = insertionLimitPerSlot;
         if (slots <= 0 || capacities.isEmpty()) {
             throw new IllegalArgumentException("A buffer needs slots and supported resource types");
         }
@@ -474,7 +486,9 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
             long nextAmount = replacement == null ? 0 : replacement.amount();
             long nextTotal = 0;
             if (nextKey != null) {
-                long base = totals.getLong(nextKey) - (nextKey.equals(previousKey) ? amounts[slot] : 0);
+                long previousAmount = nextKey.equals(previousKey) ? amounts[slot] : 0;
+                if (nextAmount > Math.max(insertionLimitPerSlot, previousAmount)) return false;
+                long base = totals.getLong(nextKey) - previousAmount;
                 if (nextAmount > Long.MAX_VALUE - base - insertHolds.getLong(nextKey)) {
                     return false;
                 }
@@ -687,10 +701,14 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
     }
 
     private long slotTransferable(int slot, AEKey key, long requested, boolean insert) {
+        return slotTransferable(slot, key, requested, insert, insertionLimitPerSlot);
+    }
+
+    private long slotTransferable(int slot, AEKey key, long requested, boolean insert, long insertionLimit) {
         if (requested == 0 || keys[slot] != null && !key.equals(keys[slot])) {
             return 0;
         }
-        long available = insert ? capacities.getLong(key.getType()) - amounts[slot] - reservedInsert[slot]
+        long available = insert ? Math.max(0, Math.min(capacities.getLong(key.getType()), insertionLimit) - amounts[slot] - reservedInsert[slot])
             : amounts[slot] - reservedExtract[slot];
         return Math.min(requested, available);
     }
@@ -1492,7 +1510,7 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
             if (currentWork.kind == WorkKind.ROLLBACK && applied) {
                 // Recheck the whole remaining journal after every yielded physical scope.
                 validateRollbackTotals();
-                if (exposed && slotTransferable(slot, key, portion, !insert) != portion) {
+                if (exposed && slotTransferable(slot, key, portion, !insert, Long.MAX_VALUE) != portion) {
                     throw new IllegalStateException("Sequential rollback requires later dependent reservations to resolve first");
                 }
                 checkedSlotChange(slot, key, portion, !insert);

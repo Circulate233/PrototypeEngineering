@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.integration.botania;
 
 import com.circulation.prototype_eng.Tags;
+import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.block.HatchBlock;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
@@ -20,13 +21,19 @@ import vazkii.botania.client.core.handler.HUDHandler;
 
 public final class ManaHatchBlock extends HatchBlock<ManaHatchTile> implements IWandHUD {
     private final int level;
+    private final HatchMode mode;
 
-    public ManaHatchBlock(int level) {
-        super(new ResourceLocation(Tags.MOD_ID, "mana_input_hatch_" + level), ManaHatchTile.class, 5);
+    public ManaHatchBlock(int level, HatchMode mode) {
+        super(new ResourceLocation(Tags.MOD_ID, switch (mode) {
+            case INPUT -> "mana_input_hatch_" + level;
+            case OUTPUT -> "mana_output_hatch_" + level;
+            case MIXED -> "mana_mixed_hatch_" + level;
+        }), ManaHatchTile.class, 5);
         this.level = level;
+        this.mode = mode;
     }
 
-    @Override protected ManaHatchTile createHatch(World world, IBlockState state) { return new ManaHatchTile(level); }
+    @Override protected ManaHatchTile createHatch(World world, IBlockState state) { return new ManaHatchTile(level, mode); }
     @Override protected NBTTagCompound itemDropData(ManaHatchTile tile) { return tile.saveForItemDrop(); }
 
     @Override

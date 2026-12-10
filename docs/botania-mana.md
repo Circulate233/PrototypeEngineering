@@ -1,15 +1,19 @@
-# 植魔魔力输入仓与资源 Key
+# 植魔魔力仓与资源 Key
 
-安装 Botania 后注册 `prototype_eng:mana_input_hatch_1` 至 `prototype_eng:mana_input_hatch_4`。仓室接收魔力脉冲，也可在顶部放置火花，从附近装有火花的魔力池接收魔力。配方通过普通资源输入读取同一份余额和预留。仓室没有容器界面，手持森林法杖看向仓室时绘制 Botania 原生魔力条。在仓室上右键使用法杖会在聊天栏报告当前值和容量，原交互仍可执行。
+安装 Botania 后注册三种魔力仓。每种都有四级，方块 ID 分别为 `prototype_eng:mana_input_hatch_N`、`prototype_eng:mana_output_hatch_N` 和 `prototype_eng:mana_mixed_hatch_N`，其中 `N` 为 1 至 4。
 
-| 等级 | 默认容量 | 对应参考 |
-| --- | ---: | --- |
-| I | 10,000 | 稀释魔力池 |
-| II | 1,000,000 | 魔力池 |
-| III | 10,000,000 | 10 个魔力池 |
-| IV | 100,000,000 | 100 个魔力池 |
+输入仓接收魔力脉冲，也可在顶部放置火花，从附近装有火花的魔力池接收魔力，供机器作为普通资源消耗。机器通过普通资源输出将魔力产物放入输出仓。输出仓向六面相邻的魔力发射器供魔，单次至多补满发射器，按实际扣除的数量传输。交互仓同时支持这两套功能。配方输入、配方输出、脉冲、火花和发射器都使用同一个存储槽，共用余额、容量和配方预留。
 
-在 `config/prototype_eng/mana_hatches.cfg` 各 `tierN` 的 `capacity` 字段配置原始 Mana 数量，最大值为 `Integer.MAX_VALUE`。重启后加载新配置。降低容量时保留已存魔力，余额高于新容量期间只允许配方消耗。拆下仓室时，魔力随 AE 资源包回收。仓室的模型与贴图待重新制作。
+仓室没有容器界面。手持森林法杖看向仓室会显示 Botania 原生魔力条，右键会在聊天栏报告当前值和容量，原交互仍可执行。
+
+| 等级 | 默认容量 | 容量参考 | 待制作的外观 |
+| --- | ---: | --- | --- |
+| I | 10,000 | 稀释魔力池 | 活石 |
+| II | 1,000,000 | 魔力池 | 魔力钢 |
+| III | 10,000,000 | 10 个魔力池 | 源质钢 |
+| IV | 100,000,000 | 100 个魔力池 | 泰拉钢 |
+
+在 `config/prototype_eng/mana_hatches.cfg` 各 `tierN` 的 `capacity` 字段配置原始 Mana 数量，最大值为 `Integer.MAX_VALUE`。同级的三种仓室读取同一个字段。重启后加载新配置。降低容量时保留已存魔力，可继续由配方消耗或供应发射器，余额降到新容量以下后才重新接收魔力。拆下仓室时，魔力随 AE 资源包回收。
 
 开发运行引入 [Applied Botanics Supergiant 1.1.0](https://www.curseforge.com/minecraft/mc-mods/applied-botanics-supergiant/files/9372889)。安装 AppBot 时由它注册 `appbot:mana`，PE 直接使用它的原 Key。只安装 Botania 时，PE 向 AE 注册同一类型 ID 和同样的空 NBT、空 Key 包体，并提供魔力容器、AE 传输和资源渲染处理。两种情况下 `1` 个资源数量单位都等于 `1 Mana`。PE 的内部 Key 类型不进入公开 API。
 

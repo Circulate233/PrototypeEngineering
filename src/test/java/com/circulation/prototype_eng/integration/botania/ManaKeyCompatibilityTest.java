@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.integration.botania;
 
 import ae2.api.config.Actionable;
+import com.circulation.prototype_eng.api.storage.HatchMode;
 import appbot.ae2.AEManaKey;
 import appbot.ae2.AEManaKeyType;
 import io.netty.buffer.Unpooled;
@@ -40,7 +41,7 @@ class ManaKeyCompatibilityTest {
     @Test
     void nativeInputSimulatesThenFillsOneBalanceAndCannotWithdraw() {
         for (var key : List.of(ManaKey.INSTANCE, AEManaKey.KEY)) {
-            var tile = new ManaHatchTile(2, key);
+            var tile = new ManaHatchTile(2, HatchMode.INPUT, key);
             int capacity = tile.configuredCapacity();
             assertEquals(capacity, tile.insertMana(Integer.MAX_VALUE, Actionable.SIMULATE));
             assertEquals(0, tile.getCurrentMana());

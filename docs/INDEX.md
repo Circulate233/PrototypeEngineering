@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-10 新增四级植魔魔力输出仓与交互仓，同级共用容量配置。普通配方产物写入输出仓和交互仓，仓室供应相邻魔力发射器。交互仓的输入和输出共用单个存储槽及事务预留。构建、Spotless 和 2,084 项测试通过。入口为 [魔力仓](botania-mana.md)及[验证记录](implementation-status.md#2026-12-10-植魔魔力输出仓与交互仓)。下一步按活石、魔力钢、源质钢、泰拉钢的顺序制作模型并在游戏中复验。
+
 - 2026-12-10 接入 Botania 和 Applied Botanics，增加四级魔力输入仓、法杖 HUD 和聊天数值、Java 与 ZS 魔力及气体 Key 工厂。构建、Spotless 和 2,081 项测试通过。入口为 [魔力输入仓](botania-mana.md)及[验证记录](implementation-status.md#2026-12-10-植魔魔力输入仓与资源-key)。下一步重做仓室模型并游戏内复验法杖、原生传输及 AE 导入。
 
 - 2026-12-10 接入 Flux Networks 原生长整数传输、IC2 EU 电网和 Redstone Flux 收发。仅安装 Mekanism 时注册与 MEKEng 格式兼容的气体 Key 及 AE 处理器，MEKEng 已加载时让其注册。Java/ZS 失败事件支持清零、倒退及指定重试进度。完整 build/Spotless、2,078 项测试、真实 MEKEng 双向编解码、本机 IDEA 检查及构建已完成。入口为 [能源与气体兼容](mod-compatibility.md)、[配方事件](recipes.md#类型化配方事件与原生消息)及[验证记录](implementation-status.md#2026-12-10-能源模组mekanism-气体与配方失败进度)。下一步游戏内复验三种能源网络、气体用法和界面显示。

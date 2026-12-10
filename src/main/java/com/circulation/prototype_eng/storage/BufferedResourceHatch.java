@@ -53,10 +53,20 @@ public final class BufferedResourceHatch implements SlottedResourceHatch {
     }
 
     public BufferedResourceHatch(ResourceHatchConfiguration configuration, Runnable onChanged) {
+        this(configuration, Long.MAX_VALUE, onChanged);
+    }
+
+    /** Caps new insertions independently of physical capacity retained for saved contents. */
+    public BufferedResourceHatch(HatchMode mode, int slotsPerSide, Reference2LongMap<AEKeyType> capacities,
+                                 long insertionLimitPerSlot, Runnable onChanged) {
+        this(ResourceHatchConfiguration.symmetric(mode, slotsPerSide, capacities), insertionLimitPerSlot, onChanged);
+    }
+
+    private BufferedResourceHatch(ResourceHatchConfiguration configuration, long insertionLimitPerSlot, Runnable onChanged) {
         var in = configuration.input();
         var out = configuration.output();
-        input = in == null ? null : new SlottedResourceBuffer(in.slots(), in.capacities(), onChanged);
-        output = out == null ? null : new SlottedResourceBuffer(out.slots(), out.capacities(), onChanged);
+        input = in == null ? null : new SlottedResourceBuffer(in.slots(), in.capacities(), insertionLimitPerSlot, onChanged);
+        output = out == null ? null : new SlottedResourceBuffer(out.slots(), out.capacities(), insertionLimitPerSlot, onChanged);
         contexts = input != null && output != null ? List.of(input.context(), output.context())
             : input != null ? List.of(input.context()) : output != null ? List.of(output.context()) : List.of();
     }

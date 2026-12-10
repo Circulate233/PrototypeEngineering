@@ -54,7 +54,7 @@ public interface ResourceHatch {
     }
 
     /**
-     * Stable identity of the output balance, distinct from input for a mixed hatch.
+     * Stable identity of the output balance, shared with input when they use the same storage.
      */
     @Nullable
     default Object outputStorageIdentity() {

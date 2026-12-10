@@ -8,6 +8,8 @@ import ae2.tile.AEBaseTile;
 import appbot.ae2.SafeMana;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.storage.HatchMode;
+import com.circulation.prototype_eng.api.storage.SlottedResourceHatch;
+import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.structure.tool.BuilderDropRecovery;
 import io.netty.buffer.ByteBuf;
@@ -17,12 +19,15 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.common.Optional;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import vazkii.botania.api.mana.IManaPool;
+import vazkii.botania.api.mana.IManaCollector;
+import vazkii.botania.api.mana.IManaSpreader;
 import vazkii.botania.api.mana.spark.ISparkAttachable;
 import vazkii.botania.api.mana.spark.ISparkEntity;
 import vazkii.botania.api.mana.spark.SparkHelper;
@@ -37,26 +42,45 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private final AtomicBoolean dirty = new AtomicBoolean();
     private final AEKey key;
     private int tier;
+    private HatchMode direction;
     private int clientMana;
     private int clientCapacity;
     private BufferedResourceHatch hatch;
+    private SlottedResourceHatch access;
 
     @SuppressWarnings("unused") // Forge creates saved tiles through the registered no-argument constructor.
-    public ManaHatchTile() { this(1); }
+    public ManaHatchTile() { this(1, HatchMode.INPUT); }
 
-    ManaHatchTile(int tier) {
-        this(tier, BotaniaIntegration.manaKey());
+    ManaHatchTile(int tier, HatchMode direction) {
+        this(tier, direction, BotaniaIntegration.manaKey());
     }
 
-    ManaHatchTile(int tier, AEKey key) {
+    ManaHatchTile(int tier, HatchMode direction, AEKey key) {
         this.key = key;
         this.tier = tier;
-        hatch = newHatch(BotaniaIntegration.capacity(tier));
+        installHatch(direction, newHatch(direction, BotaniaIntegration.capacity(tier), 0));
     }
 
-    private BufferedResourceHatch newHatch(int capacity) {
-        return new BufferedResourceHatch(HatchMode.INPUT, 1, Reference2LongMaps.singleton(key.getType(), capacity),
-            () -> dirty.set(true));
+    private BufferedResourceHatch newHatch(HatchMode mode, int capacity, int saved) {
+        var side = mode == HatchMode.OUTPUT ? HatchMode.OUTPUT : HatchMode.INPUT;
+        return new BufferedResourceHatch(side, 1, Reference2LongMaps.singleton(key.getType(), Math.max(capacity, saved)),
+            capacity, () -> dirty.set(true));
+    }
+
+    private void installHatch(HatchMode mode, BufferedResourceHatch storage) {
+        direction = mode;
+        hatch = storage;
+        access = mode == HatchMode.MIXED ? new SharedManaStorage(Objects.requireNonNull(storage.input())) : storage;
+    }
+
+    private SlottedResourceStorage buffer() {
+        return Objects.requireNonNull(direction.hasInput() ? access.input() : access.output());
+    }
+
+    private record SharedManaStorage(SlottedResourceStorage buffer) implements SlottedResourceHatch {
+        @Override public SlottedResourceStorage input() { return buffer; }
+        @Override public SlottedResourceStorage output() { return buffer; }
+        @Override public boolean isValid() { return buffer.isValid(); }
     }
 
     public int configuredCapacity() {
@@ -66,39 +90,43 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     @Override
     public int getCurrentMana() {
         if (world != null && world.isRemote) return clientMana;
-        return Math.toIntExact(Objects.requireNonNull(hatch.input()).amount(key));
+        return Math.toIntExact(buffer().amount(key));
     }
 
-    int insertMana(long requested, Actionable mode) {
+    private int transferMana(long requested, Actionable mode, boolean insert) {
         if (requested <= 0 || isInvalid() || world != null && world.isRemote && mode == Actionable.MODULATE) return 0;
-        var input = Objects.requireNonNull(hatch.input());
-        var context = input.context();
+        var storage = buffer();
+        var context = storage.context();
         if (!context.tryOrdinaryLock()) return 0;
         try {
-            long limit = Math.max(0, configuredCapacity() - input.amount(key));
-            return Math.toIntExact(input.insert(key, Math.min(requested, limit), mode));
+            return Math.toIntExact(insert ? storage.insert(key, requested, mode) : storage.extract(key, requested, mode));
         } finally {
             context.unlock();
         }
     }
 
+    int insertMana(long requested, Actionable mode) {
+        return direction.hasInput() ? transferMana(requested, mode, true) : 0;
+    }
+
     @Override public boolean isFull() { return getAvailableSpaceForMana() == 0; }
-    @Override public boolean canRecieveManaFromBursts() { return !isInvalid(); }
+    @Override public boolean canRecieveManaFromBursts() { return direction.hasInput() && !isInvalid(); }
     @Override public void recieveMana(int amount) { insertMana(amount, Actionable.MODULATE); }
     @Override public int appbot$insert(int amount, @NotNull Actionable mode) { return insertMana(amount, mode); }
     @Override public int appbot$extract(int amount, @NotNull Actionable mode) { return 0; }
-    @Override public boolean canAttachSpark(ItemStack stack) { return !isInvalid(); }
+    @Override public boolean canAttachSpark(ItemStack stack) { return canRecieveManaFromBursts(); }
     @Override public void attachSpark(ISparkEntity spark) { }
 
     @Override
     public @Nullable ISparkEntity getAttachedSpark() {
-        if (world == null || isInvalid()) return null;
+        if (world == null || !canRecieveManaFromBursts()) return null;
         var sparks = world.getEntitiesWithinAABB(EntitySpark.class, new AxisAlignedBB(pos.up()));
         return sparks.size() == 1 ? sparks.getFirst() : null;
     }
 
     @Override
     public int getAvailableSpaceForMana() {
+        if (!direction.hasInput()) return 0;
         if (world != null && world.isRemote) return Math.max(0, configuredCapacity() - clientMana);
         return insertMana(Integer.MAX_VALUE, Actionable.SIMULATE);
     }
@@ -109,7 +137,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     public void update() {
         super.update();
         if (world.isRemote) return;
-        if ((world.getTotalWorldTime() + pos.toLong()) % 20 == 0 && !isFull()) {
+        if (direction.hasOutput()) supplyAdjacentSpreaders();
+        if (direction.hasInput() && (world.getTotalWorldTime() + pos.toLong()) % 20 == 0 && !isFull()) {
             var spark = getAttachedSpark();
             if (spark != null) {
                 var sources = SparkHelper.getSparksAround(world, pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5);
@@ -120,6 +149,31 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
             }
         }
         if (flushStorageChanges()) markForClientUpdate();
+    }
+
+    // Botania's pool debit returns void. Push the amount that the recipe buffer released.
+    private void supplyAdjacentSpreaders() {
+        int remaining = transferMana(Integer.MAX_VALUE, Actionable.SIMULATE, false);
+        if (remaining == 0) return;
+        var neighbor = BlockPos.PooledMutableBlockPos.retain();
+        try {
+            for (var face : EnumFacing.VALUES) {
+                neighbor.setPos(pos).move(face);
+                if (!world.isBlockLoaded(neighbor)) continue;
+                var tile = world.getTileEntity(neighbor);
+                if (tile instanceof IManaSpreader && tile instanceof IManaCollector collector && !tile.isInvalid()) {
+                    int moved = transferMana(Math.min(remaining, collector.getMaxMana() - collector.getCurrentMana()), Actionable.MODULATE, false);
+                    if (moved == 0) continue;
+                    collector.recieveMana(moved);
+                    world.markChunkDirty(neighbor, tile);
+                    tile.markDirty();
+                    remaining -= moved;
+                    if (remaining == 0) return;
+                }
+            }
+        } finally {
+            neighbor.release();
+        }
     }
 
     private boolean flushStorageChanges() {
@@ -137,20 +191,25 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
 
     @Override
     public <T> @Nullable T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing side) {
-        return capability == HatchCapabilities.RESOURCE && !isInvalid() ? HatchCapabilities.RESOURCE.cast(hatch) : super.getCapability(capability, side);
+        return capability == HatchCapabilities.RESOURCE && !isInvalid() ? HatchCapabilities.RESOURCE.cast(access) : super.getCapability(capability, side);
     }
 
     @Override
     public void saveAdditional(@NotNull NBTTagCompound tag) {
         super.saveAdditional(tag);
-        tag.setInteger("Tier", tier);
+        saveLayout(tag);
         hatch.save(tag);
     }
 
     NBTTagCompound saveForItemDrop() {
         var tag = new NBTTagCompound();
-        tag.setInteger("Tier", tier);
+        saveLayout(tag);
         return tag;
+    }
+
+    private void saveLayout(NBTTagCompound tag) {
+        tag.setInteger("Tier", tier);
+        tag.setString("Direction", direction.name());
     }
 
     @Override
@@ -182,15 +241,15 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         super.loadTag(tag);
         int nextTier = tag.hasKey("Tier") ? tag.getInteger("Tier") : tier;
         if (nextTier < 1 || nextTier > 4) throw new IllegalArgumentException("Invalid mana hatch tier: " + nextTier);
-        var entries = tag.getTagList("Input", 10);
-        long saved = entries.getCompoundTagAt(0).getLong("Quantity");
-        // A lower configured capacity prevents new insertions above the limit while retaining existing mana.
-        var next = newHatch(Math.toIntExact(Math.max(saved, BotaniaIntegration.capacity(nextTier))));
+        var nextDirection = tag.hasKey("Direction") ? HatchMode.valueOf(tag.getString("Direction")) : direction;
+        var entries = tag.getTagList(nextDirection.hasInput() ? "Input" : "Output", 10);
+        int saved = Math.toIntExact(entries.getCompoundTagAt(0).getLong("Quantity"));
+        var next = newHatch(nextDirection, BotaniaIntegration.capacity(nextTier), saved);
         next.load(tag);
         if (isInvalid()) next.invalidate();
         hatch.invalidate();
         tier = nextTier;
-        hatch = next;
+        installHatch(nextDirection, next);
     }
 
     @Override

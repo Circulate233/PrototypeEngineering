@@ -29,7 +29,7 @@ public final class HatchBlocks {
 
     private static List<HatchBlock<?>> createBlocks() {
         boolean mana = Loader.isModLoaded("botania");
-        var blocks = ImmutableList.<HatchBlock<?>>builderWithExpectedSize(mana ? 68 : 64);
+        var blocks = ImmutableList.<HatchBlock<?>>builderWithExpectedSize(mana ? 76 : 64);
         for (var tier : HatchTier.VALUES) {
             for (var mode : HatchMode.VALUES) {
                 blocks.add(new ResourceHatchBlock(mode, tier));
@@ -37,7 +37,11 @@ public final class HatchBlocks {
             }
         }
         for (int tier = 1; tier <= 4; tier++) blocks.add(new ComputationHatchBlock(tier));
-        if (mana) for (int tier = 1; tier <= 4; tier++) blocks.add(new ManaHatchBlock(tier));
+        if (mana) {
+            for (int tier = 1; tier <= 4; tier++) {
+                for (var mode : HatchMode.VALUES) blocks.add(new ManaHatchBlock(tier, mode));
+            }
+        }
         return blocks.build();
     }
 
