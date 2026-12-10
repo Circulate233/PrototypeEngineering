@@ -5,6 +5,7 @@ import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AEItemKey;
 
 import ae2.api.stacks.AEKey;
+import com.circulation.prototype_eng.api.ResourceKeys;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import crafttweaker.annotations.ZenRegister;
@@ -13,6 +14,7 @@ import crafttweaker.api.item.IItemStack;
 import crafttweaker.api.liquid.ILiquidStack;
 import crafttweaker.mc1120.data.NBTConverter;
 import net.minecraft.nbt.NBTTagCompound;
+import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
@@ -36,6 +38,18 @@ public record ZenResourceKey(AEKey key) {
     @ZenMethod
     public static ZenResourceKey fluid(ILiquidStack fluid) {
         return new ZenResourceKey(ZenResource.fluid(fluid, 1).key());
+    }
+
+    @ZenMethod
+    public static @Nullable ZenResourceKey mana() {
+        var key = ResourceKeys.mana();
+        return key == null ? null : new ZenResourceKey(key);
+    }
+
+    @ZenMethod
+    public static @Nullable ZenResourceKey mekanismGas(String name) {
+        var key = ResourceKeys.mekanismGas(name);
+        return key == null ? null : new ZenResourceKey(key);
     }
 
     @ZenMethod

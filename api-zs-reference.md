@@ -136,6 +136,8 @@ mods.prototype_eng.sync.Packets 提供 registerClientbound、registerServerbound
 
 `Resource.item(stack, amount)` 和 `Resource.fluid(stack, amount)` 分别创建物品与流体资源；`amount` 直接指定本需求数量，不会乘以方括号物品自身的堆叠数。`fromTag(data, amount)` 从序列化的 AEKey 身份还原资源，`toTag()` 只写入资源种类，不包括数量。`withAmount(...)` 返回相同种类的新数量对象。`isItem`、`isFluid` 用于判断类型，只有物品资源才能读取 `item`。
 
+`ResourceKey.mana()` 和 `ResourceKey.mekanismGas("oxygen")` 取得当前注册的魔力或气体 Key。来源不可用时返回 `null`。确认来源存在时，也可使用 `Resource.mana(amount)` 和 `Resource.mekanismGas(name, amount)` 创建带数量的资源，用于普通资源需求。见 [植魔魔力仓与资源 Key](docs/botania-mana.md)。
+
 下表说明常见需求如何安排材料：
 
 | 需求方法                     | 处理内容                                        | 适用情况                         |

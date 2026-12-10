@@ -59,6 +59,7 @@ import com.circulation.prototype_eng.container.ContainerBuilderUpgrades;
 import com.circulation.prototype_eng.container.ContainerResearchOverview;
 import com.circulation.prototype_eng.integration.jei.PrototypeJeiPlugin;
 import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
+import com.circulation.prototype_eng.integration.botania.BotaniaClientIntegration;
 import com.circulation.prototype_eng.machine.ControllerDisplayData;
 import com.circulation.prototype_eng.machine.MachineControllerBlockEntity;
 import com.circulation.prototype_eng.machine.render.ControllerRenderChunks;
@@ -488,6 +489,7 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
+        if (Loader.isModLoaded("botania") && !Loader.isModLoaded("appbot")) BotaniaClientIntegration.registerRendering();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerRendering();
         ClientResearchContents.configure(event.getModConfigurationDirectory().toPath());
         if (Loader.isModLoaded("ctm")) HatchBloomMetadata.register();

@@ -16,6 +16,11 @@ dependencies {
     modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     modCompileOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
     modRuntimeOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
+    modCompileOnly('curse.maven:botania-225643:3330934') { transitive = false }
+    modCompileOnly('curse.maven:applied-botanics-supergiant-1773712:9372889') { transitive = false }
+    modRuntimeOnly('curse.maven:botania-225643:3330934') { transitive = false }
+    modRuntimeOnly('curse.maven:applied-botanics-supergiant-1773712:9372889') { transitive = false }
+    modRuntimeOnly('curse.maven:baubles-227083:2518667') { transitive = false }
     if (propertyBool('enable_junit_testing')) {
         testImplementation('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     }

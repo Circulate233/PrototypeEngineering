@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-10 植魔魔力输入仓与资源 Key
+
+开发构建引入 Applied Botanics Supergiant 1.1.0（CurseForge 项目 1773712，文件 9372889）和 Botania。AppBot 加载时使用其已注册的魔力 Key。仅加载 Botania 时，PE 注册包内 `appbot:mana` Key、AE 容器与传输处理器及客户端渲染。真实 AppBot Key 与内部 Key 的资源 ID、NBT 和包体双向读取已纳入测试。Java 和 ZS 可获取当前环境的魔力和 Mekanism 气体 Key，并用于普通配方资源。
+
+四级魔力输入仓共用现有资源输入存储，接收魔力脉冲和火花传输。容量固定默认值写入 `config/prototype_eng/mana_hatches.cfg`，服务器负责保存与同步。森林法杖使用原生魔力条查看余额，右键额外发送聊天消息。按当前要求删除本轮 Blockbench 工程、预览、模型及贴图，仓室方块和物品的外观待重做。接口与配置见 [植魔魔力输入仓](botania-mana.md)。
+
+Java 25 离线 `spotlessApply build spotlessCheck` 成功，332 个测试组共 2,081 项测试全部通过。新增测试覆盖真实 AppBot Key 双向编解码、两种 Key 下的仓室模拟和提交，以及四个 ZS 资源工厂的实际脚本编译。构建记录见 `build/botania-build-final.log`。本机 IDEA 对 21 个改动文件逐一全级检查，新增代码无诊断，项目构建成功。既有配方脚本测试保留 15 条限定符检查和 5 条警告。游戏内法杖交互、火花传输和 AE 导入待复验。
+
 ## 2026-12-10 能源模组、Mekanism 气体与配方失败进度
 
 能源仓接入 Flux Networks 的原生 `long` Point/Plug 接口及主动送电、IC2 Experimental 的 EU 电网及原生注册事件、CoFH Redstone Flux 的被动接口和主动收发。各接口共用原方向余额、预留和外部限额。IC2 对输出报价保留余额，实际抽取后释放未取部分。用法见 [能源模组兼容](mod-compatibility.md)。

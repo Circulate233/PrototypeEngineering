@@ -12,6 +12,8 @@
 
 相关模组是可选依赖。普通 FE 与 [Applied Flux 的 FE Key](applied-flux.md) 继续使用各自的接入方式。
 
+植魔专用魔力输入仓和两种资源 Key 的获取方式见 [植魔魔力仓与资源 Key](botania-mana.md)。
+
 ## Mekanism 气体
 
 只安装 Mekanism 时，PE 向 AE 注册气体类型 `mekeng:gas`、气体与通用库存的转换，以及 AE 使用的传输、容器和客户端展示处理。气体可通过 PE 通用资源仓参与常规资源输入和输出，配方使用已有的一次结算与每 tick 结算接口。该兼容只注册 AE 类型和处理器，不添加方块、部件、物品或另一个 PE API。

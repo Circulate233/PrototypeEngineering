@@ -6,6 +6,7 @@ import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.ResourceKeys;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.data.IData;
@@ -46,6 +47,20 @@ public final class ZenResource {
     public static ZenResource fluid(ILiquidStack fluid, long amount) {
         var key = AEFluidKey.of(CraftTweakerMC.getLiquidStack(fluid));
         if (key == null) throw new IllegalArgumentException("Empty fluid resource");
+        return new ZenResource(key, amount);
+    }
+
+    @ZenMethod
+    public static ZenResource mana(long amount) {
+        var key = ResourceKeys.mana();
+        if (key == null) throw new IllegalStateException("Botania is not loaded");
+        return new ZenResource(key, amount);
+    }
+
+    @ZenMethod
+    public static ZenResource mekanismGas(String name, long amount) {
+        var key = ResourceKeys.mekanismGas(name);
+        if (key == null) throw new IllegalArgumentException("Unavailable Mekanism gas: " + name);
         return new ZenResource(key, amount);
     }
 

@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketHand
 import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketContext;
 import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketBuffer;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
+import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKeyType;
@@ -161,7 +162,7 @@ class ZenRecipeBridgeTest {
         registry.getTypes().getTypeMap().put(ZenComponentData.class, dataType);
         dataType.complete(registry.getTypes());
         registry.getRoot().put(dataType.getName(), new SymbolType(dataType), registry.getErrorLogger());
-        for (var type : List.of(ZenResource.class, ZenResourceMatcher.class, ZenMatcher.class, ZenSelectiveCallback.class,
+        for (var type : List.of(ZenResource.class, ZenResourceKey.class, ZenResourceMatcher.class, ZenMatcher.class, ZenSelectiveCallback.class,
             ZenSelectiveModifier.class, ZenSelectiveContext.class, ZenOverlayCallback.class, ZenOverlayModifier.class,
             ZenOverlayContext.class, ZenRequirement.class, ZenRecipe.class, ZenRecipePool.class, ZenRecipeBindings.class,
             ZenRecipeUpdates.class, ZenRecipeUpdateTask.class, ZenRecipeUpdateResult.class,
@@ -222,6 +223,21 @@ class ZenRecipeBridgeTest {
         ZenModule.classes.clear();
         ZenModule.loadedClasses.clear();
         return new Compiled(new ZenModule(classes, ZenRecipeBridgeTest.class.getClassLoader()), output.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void optionalResourceFactoriesCompileAsOrdinaryRecipeResources() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.ResourceKey;
+            import mods.prototype_eng.recipe.Resource;
+
+            function manaFromKey() as Resource { return ResourceKey.mana().withAmount(500); }
+            function gasFromKey() as Resource { return ResourceKey.mekanismGas("oxygen").withAmount(250); }
+            function manaDirect() as Resource { return Resource.mana(500); }
+            function gasDirect() as Resource { return Resource.mekanismGas("oxygen", 250); }
+            """, "optional_resource_factories.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
     }
 
     @Test

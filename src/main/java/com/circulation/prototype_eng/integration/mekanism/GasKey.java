@@ -114,7 +114,7 @@ final class GasKey extends AEKey {
 
     private static final class Type extends AEKeyType {
         private Type() {
-            super(new ResourceLocation("mekeng", "gas"), GasKey.class, new TextComponentTranslation("gui.gas"));
+            super(MekanismIntegration.GAS_TYPE, GasKey.class, new TextComponentTranslation("gui.gas"));
         }
 
         @Override
