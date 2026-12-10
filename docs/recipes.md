@@ -433,6 +433,35 @@ final class OreRecipe {
 
 `RecipeRequirements.INVENTORY_INPUT` 接受 `InventoryInputRequirement(check, consumption)`。两个回调依次收到同一份可用库存快照和当前候选并行数。库存只包含该进程可访问的输入，已预留的数量已扣除。第一个回调返回 `ProcessResult`，成功时第二个回调向列表追加本次应消耗的总量。框架按资源键累加并实际预留，库存不足时回滚，禁止回调自行扣料。扫描、并行选择和真正开工均可重查，因此两个回调必须无副作用。ZS 使用 `Requirement.inventoryInput(id, unavailableReason, check, consumption)`，判定返回布尔值，消耗回调返回资源数组。只检查条件可使用 `RecipeRequirements.CONDITION` 或 `Requirement.condition`，无需读取库存。
 
+### 环境条件
+
+Java 的 `com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions` 和 ZenScript 的 `mods.prototype_eng.recipe.Requirement` 提供以下工厂。每个工厂返回一项普通配方需求，可直接放进配方的需求列表。作为顶层需求时，扫描准入和开工都会在服务端所属线程读取控制器环境，未满足时返回可重试的提示。配方开工后可正常跨过时间、天气和月相变化。所有工厂均可直接使用，无需搭建检测仓。
+
+| 条件 | 工厂 | 判定 |
+| --- | --- | --- |
+| 群系 | `biome(id, biomes)` | 按控制器方块坐标查询，同列表内的任一群系注册 ID 匹配即通过。Java 接受 `ResourceLocation...`，脚本传字符串数组。 |
+| 高度 | `height(id, minY, maxY)` | 控制器方块的 Y 坐标必须位于闭区间内。 |
+| 时间 | `time(id, startTick, endTick)` | 对世界时间取 24,000 刻昼夜周期。两端包含在内，起点大于终点时跨过第 0 刻。另有 `day(id)` 和 `night(id)`，按世界的原生昼夜状态判定。 |
+| 维度 | `dimension(id, dimensions)` | 按维度数字 ID 匹配任一值，支持负数。Java 接受 `int...`，脚本传整数数组。 |
+| 月相 | `moonPhase(id, phases)` | 按世界的原生编号 0 至 7 匹配任一值。主世界 0 为满月，4 为新月。Java 接受 `int...`，脚本传整数数组。 |
+| 天气 | `weather(id, weather)` | 使用世界当前天气状态。Java 传 `EnvironmentConditions.Weather` 的 `CLEAR`、`RAIN` 或 `THUNDER`，脚本传 `"clear"`、`"rain"` 或 `"thunder"`。降雨与雷暴各用一个值，屋顶和群系不会改变该世界状态。 |
+
+```zenscript
+import mods.prototype_eng.recipe.Requirement;
+
+val conditions as Requirement[] = [
+    Requirement.biome("pack:desert", ["minecraft:desert"]),
+    Requirement.height("pack:height", 64, 96),
+    Requirement.time("pack:dawn", 23000, 1000),
+    Requirement.dimension("pack:overworld", [0]),
+    Requirement.moonPhase("pack:moon", [0, 4]),
+    Requirement.weather("pack:clear", "clear")
+];
+```
+
+群系、维度和月相列表内是任选，配方中分别声明的多个条件则必须全部满足。
+
+
 燃料和工具预设分别为 Java 的 `ItemProcessingRequirement.fuel/tool` 和 ZS 的 `Requirement.fuel/toolDurability`。燃料使用 Forge 熔炉燃烧时间补足并行所需的总 tick 数，最后一件燃料按整件消耗。工具按每并行一件扣耐久，保留物品身份及 NBT，达到原版损坏条件时销毁。燃料容器、尚可使用的受损工具与输入占用在同一 START 事务内交付至输出仓。
 
 按机器声明注册 `MachineType.Builder.onEvent(EventClass.class, handler)`。成型变化通过 `MachineLifecycleEvent.FormedChanged` 获取前后状态，每次已接受的结构更新可监听 `MachineStructureUpdateEvent`。加载、卸载、破坏及 pre/normal/post tick 分别使用现有类型。配方结算后发布 `RecipeExecutionEvent`，包含进程、阶段、结果及 `STARTED/TICKED/FINISHED/BLOCKED/FAILED/CANCELLED`。显式取消没有阶段。需要事务控制时继续使用 `RecipeBuilder.event(id, stage, handler)`。

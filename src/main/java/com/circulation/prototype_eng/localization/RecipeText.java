@@ -22,7 +22,18 @@ public enum RecipeText implements LocalizationEnum {
     NetworkResearchMissing,
     NetworkCapacityMissing,
     Cancelled,
-    ControllerBroken;
+    ControllerBroken,
+    EnvironmentUnavailable,
+    EnvironmentBiome,
+    EnvironmentHeight,
+    EnvironmentTime,
+    EnvironmentDay,
+    EnvironmentNight,
+    EnvironmentDimension,
+    EnvironmentMoonPhase,
+    EnvironmentClear,
+    EnvironmentRain,
+    EnvironmentThunder;
 
     /**
      * Shared declaration order; callers must not modify this array.

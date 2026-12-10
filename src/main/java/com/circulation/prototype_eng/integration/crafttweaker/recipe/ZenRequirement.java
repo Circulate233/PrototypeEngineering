@@ -11,6 +11,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.AttributeRequirement
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
@@ -21,6 +22,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequ
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
@@ -29,6 +31,7 @@ import stanhebben.zenscript.annotations.ZenMethod;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -108,6 +111,49 @@ public final class ZenRequirement {
         return new ZenRequirement(RecipeRequirements.CONDITION.requirement(ZenRecipeSupport.id(id),
             (process, parallelism) -> check.test(new ZenRecipeEventContext(process, RecipeStage.START), parallelism) ? ProcessResult.SUCCESS
                 : new ProcessResult.Blocked(unavailableReason)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement biome(String id, String[] accepted) {
+        var biomes = new ResourceLocation[accepted.length];
+        for (int index = 0; index < biomes.length; index++) biomes[index] = ZenRecipeSupport.id(accepted[index]);
+        return new ZenRequirement(EnvironmentConditions.biome(ZenRecipeSupport.id(id), biomes));
+    }
+
+    @ZenMethod
+    public static ZenRequirement height(String id, int minY, int maxY) {
+        return new ZenRequirement(EnvironmentConditions.height(ZenRecipeSupport.id(id), minY, maxY));
+    }
+
+    @ZenMethod
+    public static ZenRequirement time(String id, int startTick, int endTick) {
+        return new ZenRequirement(EnvironmentConditions.time(ZenRecipeSupport.id(id), startTick, endTick));
+    }
+
+    @ZenMethod
+    public static ZenRequirement day(String id) {
+        return new ZenRequirement(EnvironmentConditions.day(ZenRecipeSupport.id(id)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement night(String id) {
+        return new ZenRequirement(EnvironmentConditions.night(ZenRecipeSupport.id(id)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement dimension(String id, int[] accepted) {
+        return new ZenRequirement(EnvironmentConditions.dimension(ZenRecipeSupport.id(id), accepted));
+    }
+
+    @ZenMethod
+    public static ZenRequirement moonPhase(String id, int[] accepted) {
+        return new ZenRequirement(EnvironmentConditions.moonPhase(ZenRecipeSupport.id(id), accepted));
+    }
+
+    @ZenMethod
+    public static ZenRequirement weather(String id, String weather) {
+        var kind = EnvironmentConditions.Weather.valueOf(weather.toUpperCase(Locale.ROOT));
+        return new ZenRequirement(EnvironmentConditions.weather(ZenRecipeSupport.id(id), kind));
     }
 
     @ZenMethod

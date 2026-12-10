@@ -241,6 +241,26 @@ class ZenRecipeBridgeTest {
     }
 
     @Test
+    void environmentPresetsCanBeDeclaredAndExecutedByZenScript() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Requirement;
+
+            val conditions as Requirement[] = [
+                Requirement.biome("fixture:biome", ["minecraft:desert", "minecraft:mesa"]),
+                Requirement.height("fixture:height", 40, 100),
+                Requirement.time("fixture:time", 23000, 1000),
+                Requirement.day("fixture:day"),
+                Requirement.night("fixture:night"),
+                Requirement.dimension("fixture:dimension", [0, -1]),
+                Requirement.moonPhase("fixture:moon", [0, 4]),
+                Requirement.weather("fixture:weather", "thunder")
+            ];
+            """, "environment_presets.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+    }
+
+    @Test
     void separateScopesAndDirectPoolsContributeExactCodecsToOneRecipeSource() throws Exception {
         try (var registration = new IsolatedRecipeRegistration()) {
             var compiled = compile("""
