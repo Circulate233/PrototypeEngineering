@@ -32,7 +32,8 @@ class BundledResearchContentTest {
         try (var jar = new ModResourceJar(temporary.resolve("addon.jar"), Map.of(
             "assets/addon/research/base.json", """
                 {"title":"Bundled title","summary":"Bundled summary","description":["one"],
-                 "visibility":"after_completion","icon":{"kind":"custom","value":17}}
+                 "visibility":"after_completion","icon":{"kind":"custom","value":17},
+                 "rewards":{"addon:reward":{"title":"Bundled reward","description":"Original reward"}}}
                 """,
             "assets/addon/research/zh_cn.json", """
                 {"title":"模组研究","summary":"模组说明","icon":{"value":999}}
@@ -61,11 +62,21 @@ class BundledResearchContentTest {
             assertEquals(-7, page.positions().get(ID.toString()).y());
             assertFalse(Files.exists(config));
 
-            loader.saveContentJson(ID, null, "{\"title\":\"Pack title\"}");
+            loader.saveContentJson(ID, null, """
+                {"title":"Pack title","icon":{"value":23},
+                 "rewards":{"addon:reward":{"title":"Pack reward"}}}
+                """);
             var overridden = loader.load(ID, "data").content();
             assertNotNull(overridden);
             assertEquals("Bundled summary", overridden.summary());
             assertEquals("Pack title", loader.loadBase(ID, ResearchVisibility.ALWAYS).node().title());
+            var overriddenIcon = overridden.icon();
+            assertNotNull(overriddenIcon);
+            assertEquals("custom", overriddenIcon.get("kind").getAsString());
+            assertEquals(23, overriddenIcon.get("value").getAsInt());
+            var rewardId = new ResourceLocation("addon", "reward");
+            assertEquals("Pack reward", overridden.reward(rewardId).title());
+            assertEquals("Original reward", overridden.reward(rewardId).description());
             loader.saveContentJson(ID, "zh_cn", "{\"title\":\"覆盖名称\"}");
             var effective = loader.loadLocalized(ID, "zh_cn", loader.loadBase(ID, ResearchVisibility.ALWAYS).json());
             assertEquals("覆盖名称", effective.title());
@@ -75,6 +86,12 @@ class BundledResearchContentTest {
             assertEquals("模组研究", loader.localizedTitle(ID, "zh_cn", "server"));
             Files.delete(loader.contentPath("data", ID));
             assertEquals("Bundled title", loader.loadBase(ID, ResearchVisibility.ALWAYS).node().title());
+            var restored = loader.load(ID, "data").content();
+            assertNotNull(restored);
+            var restoredIcon = restored.icon();
+            assertNotNull(restoredIcon);
+            assertEquals(17, restoredIcon.get("value").getAsInt());
+            assertEquals("Bundled reward", restored.reward(rewardId).title());
         }
     }
 

@@ -56,17 +56,24 @@ public final class StructureJsonLoader {
 
     /** Configured definitions replace bundled JSON definitions with the same structure ID. */
     public StructureJsonLoader withResources(List<JsonResource> resources) {
-        var sources = new Object2ObjectLinkedOpenHashMap<String, String>();
-        for (var resource : resources) {
+        if (resources.isEmpty()) return this;
+        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(resources.size() + definitions.size());
+        var ordered = new ObjectArrayList<>(resources);
+        ordered.sort(Comparator.comparing(JsonResource::location));
+        for (int i = 0; i < ordered.size(); i++) {
+            var resource = ordered.get(i);
             String source = resource.location().toString();
-            if (sources.putIfAbsent(source, resource.read()) != null)
-                throw new StructureJsonException(source, "$", "Duplicate structure resource");
+            try (var reader = resource.openReader()) {
+                add(combined, StructureJsonParameters.read(source, reader));
+            } catch (IOException failure) {
+                throw new StructureJsonException(source, "$", "Cannot read structure resource", failure);
+            }
         }
-        var bundled = readSources(sources);
-        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
-        for (var definition : bundled.definitions) combined.put(definition.id, definition);
-        for (var definition : definitions) combined.put(definition.id, definition);
-        return new StructureJsonLoader(List.copyOf(combined.values()));
+        for (int i = 0; i < definitions.size(); i++) {
+            var definition = definitions.get(i);
+            combined.put(definition.id, definition);
+        }
+        return new StructureJsonLoader(new ObjectArrayList<>(combined.values()));
     }
 
     /**
@@ -76,23 +83,23 @@ public final class StructureJsonLoader {
         if (Files.notExists(directory)) return empty();
         if (!Files.isDirectory(directory))
             throw new StructureJsonException(directory.toString(), "$", "Structure root is not an accessible directory");
-        var sources = new Object2ObjectLinkedOpenHashMap<String, String>();
+        var definitions = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
         try {
-            var files = new ObjectArrayList<Path>();
+            var files = new ObjectArrayList<String>();
             Files.walkFileTree(directory, new SimpleFileVisitor<>() {
                 @Override
                 public @NotNull FileVisitResult visitFile(@NotNull Path file, @NotNull BasicFileAttributes attributes) {
-                    if (Files.isRegularFile(file) && file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
-                        files.add(file);
+                    if ((attributes.isRegularFile() || attributes.isSymbolicLink() && Files.isRegularFile(file))
+                        && file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+                        files.add(directory.relativize(file).toString().replace('\\', '/'));
                     return FileVisitResult.CONTINUE;
                 }
             });
-            files.sort(Comparator.comparing(path -> directory.relativize(path).toString().replace('\\', '/')));
+            files.sort(Comparator.naturalOrder());
             for (int index8 = 0; index8 < files.size(); index8++) {
-                var file = files.get(index8);
-                String source = directory.relativize(file).toString().replace('\\', '/');
-                try {
-                    sources.put(source, Files.readString(file, StandardCharsets.UTF_8));
+                String source = files.get(index8);
+                try (var reader = Files.newBufferedReader(directory.resolve(source), StandardCharsets.UTF_8)) {
+                    add(definitions, StructureJsonParameters.read(source, reader));
                 } catch (IOException failure) {
                     throw new StructureJsonException(source, "$", "Cannot read structure file", failure);
                 }
@@ -100,7 +107,7 @@ public final class StructureJsonLoader {
         } catch (IOException failure) {
             throw new StructureJsonException(directory.toString(), "$", "Cannot enumerate structure directory", failure);
         }
-        return readSources(sources);
+        return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()));
     }
 
     /**
@@ -112,13 +119,16 @@ public final class StructureJsonLoader {
         orderedSources.sort(Comparator.naturalOrder());
         for (int index9 = 0; index9 < orderedSources.size(); index9++) {
             var source = orderedSources.get(index9);
-            var root = StructureJsonParameters.read(source, new StringReader(sources.get(source)));
-            var definition = data(root);
-            var prior = definitions.putIfAbsent(definition.id, definition);
-            if (prior != null)
-                throw root.at("id").error("Duplicate structure ID " + definition.id + "; first declared in " + prior.location.source());
+            add(definitions, StructureJsonParameters.read(source, new StringReader(sources.get(source))));
         }
         return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()));
+    }
+
+    private static void add(Object2ObjectLinkedOpenHashMap<ResourceLocation, Data> definitions, StructureJsonParameters root) {
+        var definition = data(root);
+        var prior = definitions.putIfAbsent(definition.id, definition);
+        if (prior != null)
+            throw root.at("id").error("Duplicate structure ID " + definition.id + "; first declared in " + prior.location.source());
     }
 
     private static Data data(StructureJsonParameters root) {
@@ -171,7 +181,7 @@ public final class StructureJsonLoader {
 
     private static Cell cell(StructureJsonParameters entry) {
         entry.fields("pos", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
-        entry.at("pos");
+        var position = entry.at("pos").position();
         var options = new ObjectArrayList<Option>();
         if (entry.has("blockId")) options.add(option(entry, false));
         else if (entry.has("meta") || entry.has("nbt") || entry.has("properties"))
@@ -211,7 +221,7 @@ public final class StructureJsonLoader {
             display = new Display(spec.has("key") ? spec.nonBlank("key") : null, blocks, regex,
                 spec.has("tileNbt") ? spec.nonBlank("tileNbt") : null, spec);
         }
-        return new Cell(entry.position("pos", BlockPos.ORIGIN), options, predicates, display);
+        return new Cell(position, options, predicates, display);
     }
 
     private static Option option(StructureJsonParameters entry, boolean checkFields) {

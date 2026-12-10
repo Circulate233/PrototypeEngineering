@@ -1,5 +1,17 @@
 # 实施进度
 
+## 2026-12-10 资源与结构解析分配清理
+
+本轮审查最近新增的模组资源与结构解析路径。JsonResource.readObject()直接从UTF-8 Reader解析，省去整份byte[]和String中转；openReader()供结构严格解析器使用，由调用方关闭。研究资源按研究ID和语言分层索引，查询不再创建Content组合键或重复执行注册格式校验，格式正则在类初始化时编译。注册验证取得的JSON保留在对应资源条目中，后续查询和服务器目录加载复用；分页ID列表按注册变动失效并缓存。Jar研究内容在当前注册表生命周期内固定，config覆盖仍每次读取。
+
+研究对象合并仅为被覆盖的对象节点建立新对象，其他节点按只读约定借用，避免修改缓存及递归复制未变化的内容。沿现有Jar行为测试增加嵌套图标和奖励覆盖、保留原字段及删除配置恢复的断言。分页发现改用DirectoryStream，合并模组与配置ID后只排序去重一次，移除stream管线和中间集合。结构目录与Jar资源直接解析进ID索引，省去整批文本表、临时loader及二次合并表；按相对文件名排序时不再在比较器里反复创建路径字符串，文件遍历复用已取得的属性。必填pos在一次读取中完成校验和坐标解析。
+
+结构参数数组和字符串表按已知长度分配；字段检查不再为每个对象创建Set，字段路径及资源ID复用已编译正则，LiteralCheckedReader直接检查原token字符，移除每个分隔符处的String和关键词List。基岩替换日志直接记录来源、路径、原ID及原异常，不再创建仅用于包装日志的StructureJsonException。未知字段、缺失必填值、错误JSON、重复ID、子结构引用、路径限制及配置写入恢复等实际边界检查继续执行。
+
+Java 25离线定向研究/结构测试通过，随后完整spotlessApply build spotlessCheck成功，328套件共2,061项测试，失败、错误、跳过均0。7个改动Java逐文件通过本机IDEA MCP errorsOnly:false检查，错误、警告、弱警告均0；build_project成功且problems为空。构建日志为build/resource-allocation-targeted.log和build/resource-allocation-full.log。未启动Minecraft，未进行JVM分配或耗时测量，本记录只确认已删除的分配来源与行为验证结果。用户原有dependencies.gradle及controllers.cfg暂存内容保持原blob不变。
+
+3份改动文档也经errorsOnly:false检查。mod-resources.md零诊断；INDEX.md保留1条历史表格弱警告；implementation-status.md保留32条历史链接警告与1条表格弱警告，本轮新增段落无诊断。
+
 ## 2026-12-10 结构解析失败替换基岩
 
 结构JSON的单个方块或状态解析失败时，记录来源文件、JSON字段路径、原方块ID和完整异常，然后用minecraft:bedrock、meta=0、空properties和空NBT替换。覆盖普通单元及alternatives、显式display.blocks和内置tile_nbt检查；预览替换清除原tileNbt，NBT检查替换后只检查基岩，不继续要求原机器NBT。模组资源、config及在线结构重载共用该解析路径。结构整体格式、未知谓词和子结构依赖错误仍拒绝加载。

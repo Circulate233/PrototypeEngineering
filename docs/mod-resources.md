@@ -46,7 +46,7 @@ ResearchRegistrationEvent 位于 com.circulation.prototype_eng.api.research，Re
 }
 ~~~
 
-服务端加载基础内容并发送给客户端，客户端用当前语言的模组内容覆盖文本。语言文件只影响名称、说明和奖励文字，不能改变服务端图标及研究规则。注册在研究注册事件结束后关闭，后续服务器会话和研究重载会重新读取资源内容。
+服务端加载基础内容并发送给客户端，客户端用当前语言的模组内容覆盖文本。语言文件只影响名称、说明和奖励文字，不能改变服务端图标及研究规则。注册在研究注册事件结束后关闭，注册验证解析的模组JSON会保留在注册表中，后续服务器会话和研究重载复用该结果；config覆盖仍重新读取。修改开发目录中的模组研究资源后必须重启游戏，才能重新建立注册表。
 
 config/prototype_eng/research_content 下同研究、同语言或同分页的文件可以覆盖模组内容。对象按字段递归合并，数组整体替换。编辑器读取合并后的内容，保存时写 config 中的覆盖文件；删除覆盖文件后重新加载即可恢复模组内容，不会修改或解压 Jar。
 
@@ -68,4 +68,4 @@ public static void registerRuntime(MachineRuntimeRegistrationEvent event) {
 
 config/prototype_eng/structures 下与模组 JSON 相同结构 ID 的定义会整体替换模组定义，必须提供完整结构。/pe structures reload 会重新读取模组资源和配置，并按现有完整校验、机器暂停、原子发布和客户端同步流程应用；删除配置覆盖后重载即可恢复 Jar 中的定义。
 
-直接读取资源时，com.circulation.prototype_eng.api.resource.JsonResource 提供 read() 和 readObject()。这两个方法只负责读取和解析，必须通过上述注册入口才能将内容接入正式研究或结构目录。
+直接读取资源时，com.circulation.prototype_eng.api.resource.JsonResource 提供 read()、readObject()和openReader()。这些方法每次读取资源；openReader()返回UTF-8 Reader，调用方必须关闭。必须通过上述注册入口才能将内容接入正式研究或结构目录。ResearchContentResources的contentJson()/pageJson()返回缓存的只读JSON，调用方禁止修改；配置覆盖合并会为变化的对象节点创建新对象，未变化节点继续只读借用。

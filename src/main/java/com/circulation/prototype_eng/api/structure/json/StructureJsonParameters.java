@@ -18,13 +18,15 @@ import java.io.Reader;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Immutable parameter view with typed reads and source paths; JSON copies never expose backing data.
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class StructureJsonParameters {
+    private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final Pattern RESOURCE_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
     private final String source;
     private final String path;
     private final JsonElement value;
@@ -93,7 +95,7 @@ public final class StructureJsonParameters {
     }
 
     private static String childPath(String parent, String field) {
-        return field.matches("[A-Za-z_][A-Za-z0-9_]*") ? parent + "." + field
+        return FIELD_NAME.matcher(field).matches() ? parent + "." + field
             : parent + "['" + field.replace("\\", "\\\\").replace("'", "\\'") + "']";
     }
 
@@ -109,7 +111,6 @@ public final class StructureJsonParameters {
             value.getAsJsonObject().entrySet().forEach(entry -> copy.add(entry.getKey(), copyValue(entry.getValue())));
             return copy;
         }
-        // Parsed primitives contain immutable String/Boolean/BigDecimal values; only arrays/objects mutate.
         return value;
     }
 
@@ -119,9 +120,15 @@ public final class StructureJsonParameters {
     }
 
     public void fields(String... allowed) {
-        var names = Set.of(allowed);
         for (var field : object().entrySet()) {
-            if (!names.contains(field.getKey())) throw at(field.getKey()).error("Unknown field");
+            boolean known = false;
+            for (String name : allowed) {
+                if (name.equals(field.getKey())) {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known) throw at(field.getKey()).error("Unknown field");
             if (field.getValue().isJsonNull()) throw at(field.getKey()).error("Null fields are not allowed");
         }
     }
@@ -148,8 +155,8 @@ public final class StructureJsonParameters {
     public List<StructureJsonParameters> array(String field) {
         var child = at(field);
         if (!child.value.isJsonArray()) throw child.error("Expected an array");
-        var result = new ObjectArrayList<StructureJsonParameters>();
         var entries = child.value.getAsJsonArray();
+        var result = new ObjectArrayList<StructureJsonParameters>(entries.size());
         for (int i = 0; i < entries.size(); i++)
             result.add(new StructureJsonParameters(source, child.path + "[" + i + "]", entries.get(i)));
         return result;
@@ -199,7 +206,7 @@ public final class StructureJsonParameters {
 
     public ResourceLocation id() {
         String id = string();
-        if (!id.matches("[a-z0-9_.-]+:[a-z0-9/._-]+")) throw error("Expected a fully qualified resource ID");
+        if (!RESOURCE_ID.matcher(id).matches()) throw error("Expected a fully qualified resource ID");
         return new ResourceLocation(id);
     }
 
@@ -208,10 +215,12 @@ public final class StructureJsonParameters {
     }
 
     public BlockPos position(String field, BlockPos fallback) {
-        if (!has(field)) return fallback;
-        var position = at(field);
-        position.fields("x", "y", "z");
-        return new BlockPos(position.at("x").integer(), position.at("y").integer(), position.at("z").integer());
+        return has(field) ? at(field).position() : fallback;
+    }
+
+    public BlockPos position() {
+        fields("x", "y", "z");
+        return new BlockPos(at("x").integer(), at("y").integer(), at("z").integer());
     }
 
     /**
@@ -220,8 +229,9 @@ public final class StructureJsonParameters {
     public Map<String, String> stringMap(String field) {
         if (!has(field)) return Map.of();
         var map = at(field);
-        var result = new Object2ObjectLinkedOpenHashMap<String, String>();
-        for (var entry : map.object().entrySet()) {
+        var entries = map.object().entrySet();
+        var result = new Object2ObjectLinkedOpenHashMap<String, String>(entries.size());
+        for (var entry : entries) {
             if (entry.getKey().isEmpty()) throw map.at(entry.getKey()).error("Empty NBT field name");
             result.put(entry.getKey(), map.at(entry.getKey()).string());
         }
@@ -304,16 +314,24 @@ public final class StructureJsonParameters {
         }
 
         private void finishToken() throws IOException {
-            String literal = token.toString();
-            token.setLength(0);
-
-            var elements = List.of("true", "false", "null");
-            for (int index = 0; index < elements.size(); index++) {
-                String keyword = elements.get(index);
-                if (keyword.equalsIgnoreCase(literal) && !keyword.equals(literal))
-                    throw invalid("JSON literal must be lowercase");
+            if (token.isEmpty()) return;
+            String keyword = switch (token.charAt(0)) {
+                case 't', 'T' -> "true";
+                case 'f', 'F' -> "false";
+                case 'n', 'N' -> "null";
+                default -> "";
+            };
+            if (token.length() == keyword.length() && !keyword.contentEquals(token)) {
+                boolean matches = true;
+                for (int i = 0; i < keyword.length(); i++) {
+                    if (Character.toLowerCase(token.charAt(i)) != keyword.charAt(i)) {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) throw invalid("JSON literal must be lowercase");
             }
-
+            token.setLength(0);
         }
 
         @Override

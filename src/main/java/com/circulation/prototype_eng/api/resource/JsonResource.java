@@ -1,11 +1,12 @@
 package com.circulation.prototype_eng.api.resource;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.util.ResourceLocation;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
@@ -41,12 +42,25 @@ public record JsonResource(Class<?> owner, ResourceLocation location) {
     }
 
     public JsonObject readObject() {
-        try {
-            return GSON.fromJson(read(), JsonElement.class).getAsJsonObject();
-        } catch (RuntimeException failure) {
+        try (var reader = openReader()) {
+            var object = GSON.fromJson(reader, JsonObject.class);
+            if (object == null) throw new IllegalArgumentException("Expected a JSON object");
+            return object;
+        } catch (IOException | RuntimeException failure) {
             String message = "Cannot parse mod JSON object " + location;
             LOGGER.log(System.Logger.Level.ERROR, message, failure);
             throw new IllegalStateException(message, failure);
         }
+    }
+
+    /** The caller must close the UTF-8 reader. */
+    public Reader openReader() {
+        var stream = owner.getResourceAsStream("/assets/" + location.getNamespace() + "/" + location.getPath());
+        if (stream == null) {
+            String message = "Missing mod JSON resource " + location + " from " + owner.getName();
+            LOGGER.log(System.Logger.Level.ERROR, message);
+            throw new IllegalStateException(message);
+        }
+        return new InputStreamReader(stream, StandardCharsets.UTF_8);
     }
 }

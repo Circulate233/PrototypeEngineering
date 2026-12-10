@@ -10,7 +10,7 @@ final class StructureBlockFallback {
     private StructureBlockFallback() {}
 
     static void report(StructureJsonParameters location, ResourceLocation block, RuntimeException failure) {
-        var error = location.error("Cannot resolve block " + block + "; replacing it with minecraft:bedrock", failure);
-        LOGGER.log(System.Logger.Level.WARNING, error.getMessage(), error);
+        LOGGER.log(System.Logger.Level.WARNING, location.source() + " " + location.path()
+            + ": Cannot resolve block " + block + "; replacing it with minecraft:bedrock", failure);
     }
 }

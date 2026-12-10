@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-10 清理近期研究资源与结构JSON加载中的分配：Jar研究JSON按注册表缓存，查询移除组合键与重复校验，结构从Reader直接解析并合并，分页单次排序去重，删除token临时列表/字符串及基岩日志异常包装。完整build/Spotless、2,061项测试、7 Java本机IDEA全级零诊断与项目构建通过。入口为[资源读取规则](mod-resources.md)及[验证记录](implementation-status.md#2026-12-10-资源与结构解析分配清理)。下一步游戏内复验研究编辑覆盖、语言切换和结构重载；尚无运行期性能测量。
+
 - 2026-12-10 结构单个方块或状态解析失败时记录文件、字段、原ID及异常，替换为基岩默认状态继续加载；结构单元、显式预览与内置NBT检查统一处理，清除原状态和NBT限制。完整build/Spotless、2,061项测试及4 Java本机IDEA全级零诊断和项目构建通过。入口为[结构规则](structures.md)及[验证记录](implementation-status.md#2026-12-10-结构解析失败替换基岩)。下一步游戏内复验缺失模组方块的结构预览与成型检查。
 
 - 2026-12-10 新增模组资源 API：研究基础内容、语言与分页通过 ResearchRegistrationEvent.contents() 注册，JSON 结构通过 MachineRuntimeRegistrationEvent.structureResource() 注册，直接读取 Jar 内 assets 资源。支持配置覆盖、编辑与结构重载，真实隔离 addon Jar 测试及完整 build/Spotless、2,060项测试通过，12 Java 本机 IDEA 全级零诊断。入口为[资源 API](mod-resources.md)及[验证记录](implementation-status.md#2026-12-10-模组研究与结构资源-api)。下一步游戏内复验实际 addon 的研究页面、语言切换、编辑覆盖及结构重载。
