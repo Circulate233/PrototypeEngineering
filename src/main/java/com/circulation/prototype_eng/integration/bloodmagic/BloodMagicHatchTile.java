@@ -4,6 +4,7 @@ import WayofTime.bloodmagic.core.data.SoulNetwork;
 import WayofTime.bloodmagic.demonAura.WorldDemonWillHandler;
 import WayofTime.bloodmagic.demonAura.WillChunk;
 import WayofTime.bloodmagic.iface.IBindable;
+import WayofTime.bloodmagic.orb.BloodOrb;
 import WayofTime.bloodmagic.orb.IBloodOrb;
 import WayofTime.bloodmagic.soul.EnumDemonWillType;
 import WayofTime.bloodmagic.util.helper.NetworkHelper;
@@ -13,9 +14,11 @@ import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements.WillType;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.IStringSerializable;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -27,6 +30,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public final class BloodMagicHatchTile extends AEBaseTile implements StructureComponentProvider {
@@ -39,6 +43,7 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
     private @Nullable OrbInventory inventory;
     private @Nullable OrbLink link;
     private @Nullable SoulAccess connectedSoul;
+    private volatile OrbAppearance orbAppearance = OrbAppearance.EMPTY;
     private final List<Entry<?>> ports = List.of(new Entry<>(TYPE, "blood_magic", this));
 
     @SuppressWarnings("unused") // Forge constructs a tile before reading the saved kind.
@@ -55,9 +60,11 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         inventory = type == Kind.LIFE_ESSENCE ? new OrbInventory() : null;
         link = null;
         connectedSoul = null;
+        orbAppearance = OrbAppearance.EMPTY;
     }
 
     Kind kind() { return kind; }
+    OrbAppearance orbAppearance() { return orbAppearance; }
 
     @Override public boolean canBeRotated() { return false; }
 
@@ -127,12 +134,22 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         }
     }
 
+    private static @Nullable BloodOrb orbOf(ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() instanceof IBloodOrb item ? item.getOrb(stack) : null;
+    }
+
+    private void refreshOrb(ItemStack stack) {
+        var orb = orbOf(stack);
+        link = OrbLink.from(stack, orb);
+        connectedSoul = null;
+        orbAppearance = orb == null ? OrbAppearance.EMPTY : OrbAppearance.forTier(orb.getTier());
+    }
+
     private record OrbLink(UUID owner, int capacity) {
-        static @Nullable OrbLink from(ItemStack stack) {
-            if (stack.isEmpty() || !(stack.getItem() instanceof IBloodOrb item) || !(item instanceof IBindable bindable)) return null;
-            var orb = item.getOrb(stack);
+        static @Nullable OrbLink from(ItemStack stack, @Nullable BloodOrb orb) {
+            if (orb == null || !(stack.getItem() instanceof IBindable bindable)) return null;
             var binding = bindable.getBinding(stack);
-            return orb == null || binding == null || binding.getOwnerId() == null ? null : new OrbLink(binding.getOwnerId(), orb.getCapacity());
+            return binding == null || binding.getOwnerId() == null ? null : new OrbLink(binding.getOwnerId(), orb.getCapacity());
         }
     }
 
@@ -162,7 +179,22 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
     public void loadTag(@NotNull NBTTagCompound tag) {
         super.loadTag(tag);
         if (tag.hasKey("BloodMagicKind")) configure(Kind.valueOf(tag.getString("BloodMagicKind")));
-        if (inventory != null) inventory.setStackInSlot(0, new ItemStack(tag.getCompoundTag("Orb")));
+        if (inventory != null) inventory.restore(new ItemStack(tag.getCompoundTag("Orb")));
+    }
+
+    @Override
+    protected void writeToStream(ByteBuf buffer) {
+        super.writeToStream(buffer);
+        buffer.writeByte(orbAppearance.ordinal());
+    }
+
+    @Override
+    protected boolean readFromStream(ByteBuf buffer) {
+        boolean redraw = super.readFromStream(buffer);
+        var next = OrbAppearance.VALUES[buffer.readUnsignedByte()];
+        if (orbAppearance == next) return redraw;
+        orbAppearance = next;
+        return true;
     }
 
     @Override
@@ -178,7 +210,7 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         OrbInventory() { super(1); }
 
         @Override public int getSlotLimit(int slot) { return 1; }
-        @Override public boolean isItemValid(int slot, @NotNull ItemStack stack) { return available() && OrbLink.from(stack) != null; }
+        @Override public boolean isItemValid(int slot, @NotNull ItemStack stack) { return available() && OrbLink.from(stack, orbOf(stack)) != null; }
 
         private boolean available() { return inventory == this && !isInvalid(); }
 
@@ -194,13 +226,32 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
 
         private ItemStack removeOrb() { return super.extractItem(0, 1, false); }
 
+        private void restore(ItemStack stack) {
+            stacks.set(0, stack);
+            refreshOrb(stack);
+        }
+
         @Override
         protected void onContentsChanged(int slot) {
             if (inventory != this) return;
-            link = OrbLink.from(getStackInSlot(slot));
-            connectedSoul = null;
-            if (world instanceof WorldServer) markDirty();
+            var previous = orbAppearance;
+            refreshOrb(getStackInSlot(slot));
+            if (world instanceof WorldServer) {
+                markDirty();
+                if (previous != orbAppearance) markForUpdate();
+            }
         }
+    }
+
+    enum OrbAppearance implements IStringSerializable {
+        EMPTY, WEAK, APPRENTICE, MAGICIAN, MASTER, ARCHMAGE, TRANSCENDENT;
+
+        private static final OrbAppearance[] VALUES = values();
+        private final String name = name().toLowerCase(Locale.ROOT);
+
+        static OrbAppearance forTier(int tier) { return VALUES[Math.clamp(tier, 1, VALUES.length - 1)]; }
+
+        @Override public @NotNull String getName() { return name; }
     }
 
     public enum Kind { LIFE_ESSENCE, WILL_INPUT, WILL_OUTPUT }

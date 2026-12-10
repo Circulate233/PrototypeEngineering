@@ -1,6 +1,28 @@
 {
   "variants": {
-    "normal": { "model": "prototype_eng:block_casing_plain" },
-    "inventory": { "model": "prototype_eng:item/block_casing_plain" }
+    "orb=empty": {
+      "model": "prototype_eng:life_essence_hatch/empty"
+    },
+    "orb=weak": {
+      "model": "prototype_eng:life_essence_hatch/weak"
+    },
+    "orb=apprentice": {
+      "model": "prototype_eng:life_essence_hatch/apprentice"
+    },
+    "orb=magician": {
+      "model": "prototype_eng:life_essence_hatch/magician"
+    },
+    "orb=master": {
+      "model": "prototype_eng:life_essence_hatch/master"
+    },
+    "orb=archmage": {
+      "model": "prototype_eng:life_essence_hatch/archmage"
+    },
+    "orb=transcendent": {
+      "model": "prototype_eng:life_essence_hatch/transcendent"
+    },
+    "inventory": {
+      "model": "prototype_eng:life_essence_hatch/empty"
+    }
   }
 }

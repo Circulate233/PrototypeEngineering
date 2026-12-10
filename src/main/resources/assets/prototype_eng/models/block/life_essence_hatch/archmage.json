@@ -1,0 +1,7 @@
+{
+  "parent": "prototype_eng:block/life_essence_hatch/filled",
+  "textures": {
+    "orb": "prototype_eng:blocks/life_essence_hatch/archmage",
+    "orb_cap": "prototype_eng:blocks/life_essence_hatch/archmage_cap"
+  }
+}

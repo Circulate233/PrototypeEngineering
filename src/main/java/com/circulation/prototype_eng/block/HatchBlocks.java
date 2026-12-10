@@ -51,7 +51,8 @@ public final class HatchBlocks {
         }
         if (essentia) blocks.add(new EssentiaHatchBlock(true), new EssentiaHatchBlock(false));
         if (bloodMagic) {
-            for (var kind : BloodMagicHatchTile.Kind.values()) blocks.add(new BloodMagicHatchBlock(kind));
+            blocks.add(new BloodMagicHatchBlock.LifeEssence(), new BloodMagicHatchBlock(BloodMagicHatchTile.Kind.WILL_INPUT),
+                new BloodMagicHatchBlock(BloodMagicHatchTile.Kind.WILL_OUTPUT));
         }
         return blocks.build();
     }

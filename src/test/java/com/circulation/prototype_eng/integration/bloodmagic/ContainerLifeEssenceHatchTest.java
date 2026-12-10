@@ -5,6 +5,7 @@ import WayofTime.bloodmagic.iface.IBindable;
 import WayofTime.bloodmagic.orb.BloodOrb;
 import WayofTime.bloodmagic.orb.IBloodOrb;
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
@@ -67,12 +68,55 @@ class ContainerLifeEssenceHatchTest {
         assertNull(ContainerLifeEssenceHatch.open(player.inventory, new BloodMagicHatchTile(BloodMagicHatchTile.Kind.WILL_OUTPUT)));
     }
 
+    @Test
+    void actualModelStateFollowsOrbTransfersAndSyncsWithoutTheOrbItem() {
+        Bootstrap.register();
+        var world = new MenuWorld();
+        var block = new BloodMagicHatchBlock.LifeEssence();
+        var state = block.getDefaultState();
+        var server = Objects.requireNonNull(block.createTileEntity(world, state));
+        var client = Objects.requireNonNull(block.createTileEntity(world, state));
+        var slot = Objects.requireNonNull(server.orbSlot());
+        var stack = new ItemStack(new Orb(UUID.randomUUID(), 5));
+        world.tile = server;
+
+        assertTrue(slot.insertItem(0, stack, true).isEmpty());
+        assertSame(state, block.getActualState(state, world, BlockPos.ORIGIN));
+        assertTrue(slot.insertItem(0, stack, false).isEmpty());
+        assertEquals(BloodMagicHatchTile.OrbAppearance.ARCHMAGE,
+            block.getActualState(state, world, BlockPos.ORIGIN).getValue(BloodMagicHatchBlock.LifeEssence.ORB));
+
+        world.tile = client;
+        var packet = Unpooled.buffer();
+        try {
+            server.writeToStream(packet);
+            assertTrue(client.readFromStream(packet));
+            assertFalse(packet.isReadable());
+            assertTrue(Objects.requireNonNull(client.orbSlot()).getStackInSlot(0).isEmpty());
+            assertEquals(BloodMagicHatchTile.OrbAppearance.ARCHMAGE,
+                block.getActualState(state, world, BlockPos.ORIGIN).getValue(BloodMagicHatchBlock.LifeEssence.ORB));
+
+            slot.extractItem(0, 1, false);
+            packet.clear();
+            server.writeToStream(packet);
+            assertTrue(client.readFromStream(packet));
+            assertSame(state, block.getActualState(state, world, BlockPos.ORIGIN));
+        } finally {
+            packet.release();
+        }
+    }
+
     private static final class Orb extends Item implements IBloodOrb, IBindable {
         private final @Nullable Binding owner;
-        private final BloodOrb tier = new BloodOrb("menu_test", 1, 5000, 1);
+        private final BloodOrb tier;
 
         private Orb(@Nullable UUID owner) {
+            this(owner, 1);
+        }
+
+        private Orb(@Nullable UUID owner, int tier) {
             this.owner = owner == null ? null : new Binding(owner, "offline_orb_owner");
+            this.tier = new BloodOrb("menu_test", tier, 5000, 1);
         }
 
         @Override public @Nullable Binding getBinding(ItemStack stack) { return owner; }
