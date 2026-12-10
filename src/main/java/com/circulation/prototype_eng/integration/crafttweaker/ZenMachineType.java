@@ -31,7 +31,6 @@ import com.circulation.prototype_eng.api.machine.ResearchStationController;
 import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
 import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotRestartPolicy;
 import com.circulation.prototype_eng.api.network.NetworkCenter;
@@ -89,8 +88,6 @@ public final class ZenMachineType {
     private ZenMachineFactory factory;
     @Nullable
     private ComponentType<MachineInstance, RecipeScanner> scanner;
-    @Nullable
-    private RecipeRegistry processSource;
     @Nullable
     private ZenNetworkConfiguration network;
     private boolean data;
@@ -214,9 +211,8 @@ public final class ZenMachineType {
                     return codec != null && codec.supportsComponent(DataComponents.PROCESS);
                 }), true).follow(registry, resolver);
         }, limits, _ -> true);
-        builder.component(MachineWorkSlots.TYPE).component(descriptor);
+        builder.processing(registry, descriptor);
         scanner = descriptor;
-        processSource = registry;
         return this;
     }
 
@@ -333,6 +329,11 @@ public final class ZenMachineType {
         network = configuration;
         network.configure(builder);
         return this;
+    }
+
+    @ZenMethod
+    public void register() {
+        register("1");
     }
 
     @ZenMethod
@@ -564,6 +565,7 @@ public final class ZenMachineType {
     }
 
     MachineAssembly buildAssembly(String revision) {
+        builder.saveRevision(revision);
         var type = builder.build();
         var assembly = MachineAssembly.builder(type, revision).computerRecipes(computerRecipes);
         if (factory != null) assembly.instanceFactory(factory.value());
@@ -574,9 +576,7 @@ public final class ZenMachineType {
         if (network != null) network.configure(assembly);
         if (data) assembly.component(DataComponents.MACHINE, DataComponents.MACHINE_CODEC);
         if (controllerContext) assembly.recreated(ZenControllerContext.TYPE);
-        if (scanner != null) {
-            assembly.workSlots(MachineWorkSlotsNbt.following(revision, processSource)).recreated(scanner);
-        } else if (!type.workSlots().isEmpty() && !type.componentTypes().contains(MachineWorkSlots.TYPE)) {
+        if (scanner == null && !type.workSlots().isEmpty() && !type.componentTypes().contains(MachineWorkSlots.TYPE)) {
             throw new IllegalArgumentException("Work slots require explicit recipe processing");
         }
         return assembly.build();

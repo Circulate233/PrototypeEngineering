@@ -2,6 +2,8 @@ package com.circulation.prototype_eng.machine;
 
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
+import com.circulation.prototype_eng.api.machine.CrossRecipeController;
+import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineController;
@@ -36,6 +38,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -43,6 +46,48 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineAssemblyRecipeRevisionTest {
+    @Test
+    void standardControllersResumeActualWorkWithRecreatedScannersAndLateBoundCodecs() {
+        for (boolean crossRecipe : new boolean[]{false, true}) {
+            var source = new RecipeRegistry();
+            var builder = MachineType.builder(id("machine"), RecipeText.Cancelled, id("structure"))
+                .recipePool(id("pool")).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 2);
+            if (crossRecipe) builder.crossRecipeProcessing(source, new ScanLimits(8, 8));
+            else builder.processing(source, new ScanLimits(8, 8));
+            var type = builder.build();
+            var assembly = MachineAssembly.defaults(type);
+            var recipe = recipe(5);
+            source.register(new DefaultRecipePool(id("pool"), "pool.title", List.of(recipe)));
+            source.registerProcessCodecs(new RecipeProcessCodecs(List.of(RecipeProcessNbt.builder(recipe, "v1").build())));
+            source.freeze(List.of(type));
+            var original = assembly.create(new Host(), new MachineLifecycleRegistry());
+            assertTrue(crossRecipe ? original instanceof CrossRecipeController : original instanceof MultithreadController);
+            Objects.requireNonNull(original.lifecycle()).form(new MachineHatches(List.of(), List.of(), List.of()));
+            var scanner = Objects.requireNonNull(original.components().get(type.recipeScanner()));
+            scanner.scan(new ScanLimits(8, 8));
+            assertFalse(slots(original).activeProcesses().isEmpty());
+            slots(original).tickProcesses();
+            var processes = slots(original).activeProcesses();
+            assertTrue(processes.getFirst().state().progress() > 0);
+            var saved = assembly.encode(original);
+            var restored = assembly.restore(new Host(), saved, new MachineLifecycleRegistry());
+            assertEquals(original.getClass(), restored.getClass());
+            var restoredScanner = Objects.requireNonNull(restored.components().get(type.recipeScanner()));
+            assertNotSame(scanner, restoredScanner);
+            assertSame(slots(restored), restoredScanner.host());
+            assertEquals(processes.size(), slots(restored).activeProcesses().size());
+            for (int index = 0; index < processes.size(); index++) {
+                var resumed = slots(restored).activeProcesses().get(index);
+                assertSame(recipe, resumed.recipe());
+                assertEquals(processes.get(index).state(), resumed.state());
+            }
+            assertEquals(saved, assembly.encode(restored));
+            Objects.requireNonNull(restored.lifecycle()).form(new MachineHatches(List.of(), List.of(), List.of()));
+            for (int tick = 0; tick < 5; tick++) slots(restored).tickProcesses();
+            assertTrue(slots(restored).activeProcesses().isEmpty());
+        }
+    }
+
     private static ResourceLocation id(String name) {
         return new ResourceLocation("assembly_recipe_revision", name);
     }

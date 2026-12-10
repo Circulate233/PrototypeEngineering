@@ -100,54 +100,24 @@ public final class ExampleRecipeRegistration {
 
 槽位操作必须使用控制器的实际开放状态。AE 槽位通过公共侧 `AppEngSlot.isSlotEnabled()` 限制插入和取出；禁止在服务端调用仅限客户端的 `Slot.isEnabled()`。
 
-`MachineAssembly.builder(type, revision)` 规定怎样创建和恢复这个类型的实际机器。`instanceFactory(MultithreadController::new)` 创建多线程控制器，`instanceFactory(CrossRecipeController::new)` 创建跨配方并行控制器。`component(type, codec)` 为有状态组件绑定保存方式，`recreated(type)` 则在恢复时重新创建不需要保存的组件。codec 负责把组件编码为 NBT、恢复组件，以及在全部组件恢复后检查组件状态。
-
-配方机器需要工作槽、扫描器和工作槽保存配置。先在类型中添加 `MachineWorkSlots.TYPE`，再添加 `RecipeScanning.component(...)` 创建的扫描组件；随后在装配中调用 `workSlots(...)`，让存档能够恢复运行中的配方。`RecipeScanning.component` 的 `ScanLimits` 限制一次扫描处理的候选数和尝试次数，用于把较大的扫描分到多次执行。
-
-下面的两个方法分别在机器类型事件和运行装配事件中调用，向它们传入同一个 scanner 和 type。scanner 由 `RecipeScanning.component(...)` 创建，recipeCodec 由配方注册方法创建。包含字段、事件监听器和结构声明的完整版本见 [ExampleMachines.java](docs/api-examples/java/ExampleMachines.java)。
+标准机器按类型声明自动生成运行装配和存档恢复方案，无需注册 `MachineAssembly`。声明配方池后，调用 `processing(source, limits)` 使用多线程控制器，或调用 `crossRecipeProcessing(source, limits)` 使用跨配方并行控制器。两者自动安装工作槽和扫描器，将工作槽保存绑定到同一配方源的 codec，并在读档时重新创建扫描器。多个配方池共用该源的配方恢复表。
 
 ```java
-import ae2.core.localization.LocalizationEnum;
-import com.circulation.prototype_eng.api.component.ComponentType;
-import com.circulation.prototype_eng.api.machine.*;
-import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
-import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
-import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
-import it.unimi.dsi.fastutil.objects.ObjectList;
-import net.minecraft.util.ResourceLocation;
-
-public final class MachineRegistration {
-    public static MachineType declare(MachineTypeRegistrationEvent event, ResourceLocation id,
-                                      LocalizationEnum name, ResourceLocation shapeId,
-                                      ResourceLocation poolId,
-                                      ComponentType<MachineInstance, RecipeScanner> scanner) {
-        var type = MachineType.builder(id, name, shapeId)
-            .recipePool(poolId)
-            .component(MachineWorkSlots.TYPE)
-            .component(scanner)
-            .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 4)
-            .build();
-        event.registry().register(type);
-        return type;
-    }
-
-    public static void runtime(MachineRuntimeRegistrationEvent event, MachineType type,
-                               ComponentType<MachineInstance, RecipeScanner> scanner,
-                               RecipeProcessNbt recipeCodec) {
-        var assembly = MachineAssembly.builder(type, "machine-v1")
-            .instanceFactory(MultithreadController::new)
-            .workSlots(new MachineWorkSlotsNbt("slots-v1", ObjectList.of(recipeCodec)))
-            .recreated(scanner)
-            .build();
-        event.assembly(assembly);
-    }
-}
+var type = MachineType.builder(id, name, shapeId)
+    .recipePool(poolId)
+    .crossRecipeProcessing(RecipeRegistry.INSTANCE, new ScanLimits(32, 64))
+    .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 4)
+    .build();
+event.registry().register(type);
 ```
 
-类型注册时库据此创建控制器，装配注册后控制器才能创建机器实例和恢复其组件。装配必须使用注册时的同一个 `MachineType` 对象；重新构造相同 ID 的类型不能代替它。
+普通无配方机器同样自动生成装配。`ScanLimits` 的两个正整数分别限制一次扫描的候选数和尝试次数。配方注册方仍须通过 `RecipeRegistry.registerProcessCodecs(...)` 提供配方过程 codec，机器的默认装配延后读取该源的统一恢复表；禁止给扫描器和工作槽分别绑定不同的恢复表。
+
+机器存档格式默认使用稳定版本 `"1"`，与模组发布版本独立。只有主动改变不兼容的存档格式时才设置 `saveRevision(...)`；修改后会拒绝旧版本，不自动迁移。现有显式装配继续生效。迁移旧机器声明时，必须保留原版本标记、组件 ID 和工位布局；使用 `processing(source, originalScanner)` 保留原扫描器描述符。原工作槽版本与机器版本不同的情况继续使用显式 `workSlots(...)`。
+
+自定义控制器在类型声明中调用 `instanceFactory(MyController::new)`，新建和恢复都会创建该子类。自定义有状态组件使用 `component(type, codec)`，临时组件使用 `recreated(type)`，均可直接在机器类型中声明。只调用 `component(type)` 的自定义组件必须另行提供装配绑定，禁止默认按无状态组件重建。内置机器 Data 组件自动使用其标准 codec，调度、归属等仍使用内置保存处理。
+
+特殊需求可继续注册 `event.assembly(MachineAssembly.builder(type, revision)...build())`。显式方案优先于自动方案，其显式工厂、组件 codec、工作槽配置和校验器继续有效，未指定的标准处理配置从类型声明补全。`processing(source, scanner)` 可使用自定义扫描器描述符，同时自动绑定工作槽保存和扫描器重建。显式装配必须使用注册时同一个 `MachineType` 对象。完整机器、配方和 Java 结构示例见 [ExampleMachines.java](docs/api-examples/java/ExampleMachines.java)。
 
 ### 控制器是否需要网络
 
@@ -461,7 +431,7 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 
 匹配只能读取传入的快照与已经捕获的机器信息。必须让结果包含所有仍可能成功的候选，禁止在查找时扣料、执行 START 或访问世界。候选索引返回 `null` 表示不筛选，空集合表示没有候选，两者的含义不同。
 
-需要改变控制器的池选择时，可继承 `MultithreadController` 或 `CrossRecipeController` 并覆写 `getRecipePools(...)`；创建宿主和扫描器可分别覆写 `createRecipeHost(...)`、`createRecipeScanner(...)`。最后必须把子类构造函数交给 `MachineAssembly.instanceFactory(...)`，库才会实际创建该子类。
+需要改变控制器的池选择时，可继承 `MultithreadController` 或 `CrossRecipeController` 并覆写 `getRecipePools(...)`；创建宿主和扫描器可分别覆写 `createRecipeHost(...)`、`createRecipeScanner(...)`。必须在类型声明中设置 `instanceFactory(MyController::new)`，或在显式装配中设置 `MachineAssembly.Builder.instanceFactory(...)`，库才会实际创建该子类。
 
 ### 自定义结构条件与形状
 

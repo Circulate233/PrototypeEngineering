@@ -389,13 +389,14 @@ class StructureJsonLoaderTest {
     }
 
     @Test
-    void catalogAndMachineRuntimeStayUnpublishedAfterMissingAssemblyThenPublishTheCompleteRetry() {
+    void catalogAndMachineRuntimeStayUnpublishedAfterForeignAssemblyThenPublishTheCompleteRetry() {
         var catalog = load("{\"id\":\"test:shape\",\"type\":\"template\",\"pattern\":[]}").resolve(emptyCatalog(), builtins(), new FakeBlocks());
         var type = MachineType.builder(id("machine"), RecipeText.Cancelled, id("shape")).build();
         var registry = new MachineTypeRegistry();
         registry.register(type);
         registry.freeze();
-        assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(catalog, List.of()));
+        var foreign = MachineType.builder(id("machine"), RecipeText.Cancelled, id("shape")).build();
+        assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(catalog, List.of(MachineAssembly.defaults(foreign))));
         assertThrows(IllegalStateException.class, registry::structureCatalog);
         assertThrows(IllegalStateException.class, () -> registry.structure(type));
         assertThrows(IllegalStateException.class, () -> registry.assembly(type));

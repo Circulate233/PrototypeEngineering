@@ -1,5 +1,17 @@
 # 实施进度
 
+## 2026-12-10 标准机器自动装配与恢复
+
+MachineTypeRegistry 在运行定义整批校验时，为未注册专用装配的机器生成 MachineAssembly.defaults(type)。机器类型声明 processing(source, limits) 使用 MultithreadController，crossRecipeProcessing(source, limits) 使用 CrossRecipeController；自动声明工作槽和扫描器，工作槽通过 following 延后取得同一配方源的 codec，扫描器读档时重建。配置阶段不执行组件工厂。显式装配优先，类型声明的默认配置仅补充尚未指定的绑定。
+
+类型支持 instanceFactory、component(type, codec) 和 recreated(type)，自定义控制器的新建与恢复使用同一工厂。未声明保存方式的自定义组件继续报错，禁止按无状态处理；内置机器 Data 组件自动绑定标准 codec。默认 saveRevision 为稳定的 "1"，不随模组版本变化；现有显式 revision、工作槽格式和注册入口保留。已有机器迁移至自动方案必须保留修订、组件 ID 和工位布局，不能直接改版本标记。
+
+ZS processing 改用同一 Java 配置，删除重复工作槽保存绑定；新增 register()，默认使用 "1"，register(revision) 保留原行为。api.md、ZS 参考和完整 Java 示例同步更新，普通配方机器不再注册运行装配。
+
+验证：Java 25 离线完整 build、Spotless 通过，329 个套件、2,067 项测试，失败、错误和跳过均为零。新增行为测试覆盖两种控制器的实际准入、进度保存、扫描器重建和恢复后完成，自定义组件保存与临时组件重建、显式 codec 覆盖，以及自定义控制器工厂的新建和恢复。既有注册测试改为验证自动方案与显式方案共同发布、非法定义失败后重新提交。
+
+8 个改动 src Java 经本机 IDEA MCP errorsOnly:false 检查，错误、警告和弱警告均为零，最终 IDEA build_project 成功且 problems 为空。docs 中 Java 示例被 IDE 排除，使用实际开发类路径及 javac 25 编译通过。首次完整构建与 IDEA 构建同时写 class 目录导致测试编译缺文件，改为顺序执行并强制重新编译后通过。证据为 build/automatic-assembly-build.log 与 build/automatic-assembly-tests.log。补丁发布版本为 v0.1.3，版本继续从 Git 标签派生。下一步游戏内复验实际机器保存重进与配方继续执行。
+
 ## 2026-12-10 模组资源目录发现与资源包翻译
 
 新增公共侧ModResourceRegistrationEvent，模组通过register(modId)一次声明资源来源；仅检查声明ID对应的Forge ModContainer.getResource()，不遍历所有模组。共用同一资源来源的声明合并为一个路径。ModResources只扫描这些Jar或开发资源目录，structures与research分别按需要读取，一次访问在同一ZipFile内枚举、排序并直接用Reader解析文件，读取完成后关闭。按用户最后指示自行扫描目录，没有接入或新增Mixin扫描。

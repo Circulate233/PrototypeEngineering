@@ -65,8 +65,6 @@ class MachineRuntimeRegistryTest {
         assertUnpublished(registry, first, second);
         assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(Map.of(firstShape.id(), secondShape, secondShape.id(), secondShape), List.of(firstAssembly, secondAssembly)));
         assertUnpublished(registry, first, second);
-        assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(structures, List.of(firstAssembly)));
-        assertUnpublished(registry, first, second);
         assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(structures, List.of(firstAssembly, firstAssembly, secondAssembly)));
         assertUnpublished(registry, first, second);
         assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(structures, List.of(firstAssembly, assembly(type("second", "second_shape")))));
@@ -74,11 +72,11 @@ class MachineRuntimeRegistryTest {
         assertThrows(IllegalArgumentException.class, () -> registry.resolveRuntime(structures, List.of(firstAssembly, secondAssembly, assembly(type("unknown", "first_shape")))));
         assertUnpublished(registry, first, second);
 
-        registry.resolveRuntime(structures, List.of(secondAssembly, firstAssembly));
+        registry.resolveRuntime(structures, List.of(firstAssembly));
         assertSame(firstShape, registry.structure(first));
         assertSame(secondShape, registry.structure(second));
         assertSame(firstAssembly, registry.assembly(first));
-        assertSame(secondAssembly, registry.assembly(second));
+        assertSame(second, registry.assembly(second).type());
         assertThrows(IllegalArgumentException.class, () -> registry.assembly(type("first", "first_shape")));
         assertThrows(IllegalStateException.class, () -> registry.resolveRuntime(structures, List.of(firstAssembly, secondAssembly)));
         assertThrows(IllegalStateException.class, () -> registry.resolveStructures(structures));

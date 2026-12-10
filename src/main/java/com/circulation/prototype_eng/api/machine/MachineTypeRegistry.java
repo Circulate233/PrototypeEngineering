@@ -18,7 +18,7 @@ import java.util.Map;
  * Mutations must not be reentered from supplied collections or structure-definition callbacks.
  * Startup declarations close before controller generation; structures bind in a separate complete
  * publication after block resolution. Both stages retain the exact canonical MachineType objects.
- * Controller runtime publication additionally requires an assembly for every declaration; neither
+ * Controller runtime publication creates standard assemblies for declarations without an override; neither
  * publication grants PN permissions or planned readiness.
  */
 public final class MachineTypeRegistry {
@@ -134,7 +134,7 @@ public final class MachineTypeRegistry {
             var type = types.get(index);
             var assembly = checked.get(type.id());
             if (assembly == null) {
-                throw new IllegalArgumentException("Missing assembly for machine " + type.id());
+                assembly = MachineAssembly.defaults(type);
             }
             resolvedAssemblies.put(type.id(), assembly);
         }

@@ -5,6 +5,13 @@ import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
 import com.circulation.prototype_eng.api.machine.event.ControllerInventoryCallback;
 
 import java.util.Objects;
+import java.util.function.Function;
+import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
+import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
+import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
+import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
+import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanning;
+import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import ae2.core.localization.LocalizationEnum;
@@ -25,6 +32,7 @@ import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import java.util.function.Consumer;
@@ -45,6 +53,13 @@ public final class MachineType {
     private final List<Consumer<NetworkDeviceEvent>> networkEvents;
     private final List<ComputerInputRecipe> computerInputRecipes;
     private final ResourceLocation id;
+    private final String saveRevision;
+    private final Function<MachineType, ? extends MachineInstance> instanceFactory;
+    private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs;
+    @Nullable
+    private final RecipeRegistry recipeSource;
+    @Nullable
+    private final ComponentType<MachineInstance, RecipeScanner> recipeScanner;
     private final LocalizationEnum displayName;
     private final ResourceLocation structureId;
     private final List<ComponentType<MachineInstance, ?>> componentTypes;
@@ -68,6 +83,11 @@ public final class MachineType {
         networkEvents = builder.networkEvents;
         computerInputRecipes = builder.computerInputRecipes;
         id = builder.id;
+        saveRevision = builder.saveRevision;
+        instanceFactory = builder.instanceFactory;
+        componentCodecs = new Object2ObjectLinkedOpenHashMap<>(builder.componentCodecs);
+        recipeSource = builder.recipeSource;
+        recipeScanner = builder.recipeScanner;
         displayName = builder.displayName;
         structureId = builder.structureId;
         componentTypes = new ObjectArrayList<>(builder.components.values());
@@ -87,6 +107,29 @@ public final class MachineType {
 
     public static Builder builder(ResourceLocation id, LocalizationEnum displayName, ResourceLocation structureId) {
         return new Builder(id, displayName, structureId);
+    }
+
+    public String saveRevision() {
+        return saveRevision;
+    }
+
+    public MachineInstance createInstance() {
+        return instanceFactory.apply(this);
+    }
+
+    /** Codec declarations are read-only; a null codec explicitly declares a transient component. */
+    public Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs() {
+        return componentCodecs;
+    }
+
+    @Nullable
+    public RecipeRegistry recipeSource() {
+        return recipeSource;
+    }
+
+    @Nullable
+    public ComponentType<MachineInstance, RecipeScanner> recipeScanner() {
+        return recipeScanner;
     }
 
     public boolean hasMachineEvents() {
@@ -191,9 +234,7 @@ public final class MachineType {
         return controllerModel;
     }
 
-    /**
-     * No component factory runs here, and no work-slot or recipe-scanning component is implicit.
-     */
+    /** Declaration does not execute component factories. */
     public static final class Builder {
         private final List<Consumer<NetworkDeviceEvent>> networkEvents = new ObjectArrayList<>();
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
@@ -243,6 +284,14 @@ public final class MachineType {
         }
 
         private final ResourceLocation id;
+        private String saveRevision = "1";
+        private Function<MachineType, ? extends MachineInstance> instanceFactory = MachineInstance::new;
+        private boolean explicitInstanceFactory;
+        private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
+        @Nullable
+        private RecipeRegistry recipeSource;
+        @Nullable
+        private ComponentType<MachineInstance, RecipeScanner> recipeScanner;
         private final LocalizationEnum displayName;
         private final ResourceLocation structureId;
         private final Object2ObjectLinkedOpenHashMap<ResourceLocation, ComponentType<MachineInstance, ?>> components = new Object2ObjectLinkedOpenHashMap<>();
@@ -271,6 +320,61 @@ public final class MachineType {
             if (components.putIfAbsent(type.id(), type) != null) {
                 throw new IllegalArgumentException("Duplicate machine component ID: " + type.id());
             }
+            return this;
+        }
+
+        public <C> Builder component(ComponentType<MachineInstance, C> type, MachineComponentCodec<C> codec) {
+            Objects.requireNonNull(codec, "Component codec");
+            component(type);
+            componentCodecs.put(type, codec);
+            return this;
+        }
+
+        public Builder recreated(ComponentType<MachineInstance, ?> type) {
+            if (type == MachineWorkSlots.TYPE) throw new IllegalArgumentException("Work slots require a persistence codec");
+            component(type);
+            componentCodecs.put(type, null);
+            return this;
+        }
+
+        /** Stable save format revision, independent of the mod release version. */
+        @SuppressWarnings("UnusedReturnValue")
+        public Builder saveRevision(String revision) {
+            if (revision.isBlank()) throw new IllegalArgumentException("Machine save revision must not be blank");
+            saveRevision = revision;
+            return this;
+        }
+
+        public Builder instanceFactory(Function<MachineType, ? extends MachineInstance> factory) {
+            instanceFactory = Objects.requireNonNull(factory, "Machine instance factory");
+            explicitInstanceFactory = true;
+            return this;
+        }
+
+        /** Standard independent recipe threads, with automatic persistence and scanner recreation. */
+        public Builder processing(RecipeRegistry source, ScanLimits limits) {
+            return processing(source, RecipeScanning.component(
+                new ResourceLocation(id.getNamespace(), id.getPath() + "/recipe_scanner"), source, limits));
+        }
+
+        /** Custom scanner using the same source resolver as work-slot persistence. */
+        public Builder processing(RecipeRegistry source, ComponentType<MachineInstance, RecipeScanner> scanner) {
+            if (recipeSource != null) throw new IllegalStateException("Recipe processing is already declared");
+            Objects.requireNonNull(source, "Recipe source");
+            Objects.requireNonNull(scanner, "Recipe scanner");
+            component(MachineWorkSlots.TYPE);
+            component(scanner);
+            recipeSource = source;
+            recipeScanner = scanner;
+            if (!explicitInstanceFactory) instanceFactory = MultithreadController::new;
+            return this;
+        }
+
+        /** Standard cross-recipe batches, with automatic persistence and scanner recreation. */
+        @SuppressWarnings("UnusedReturnValue")
+        public Builder crossRecipeProcessing(RecipeRegistry source, ScanLimits limits) {
+            processing(source, limits);
+            if (!explicitInstanceFactory) instanceFactory = CrossRecipeController::new;
             return this;
         }
 

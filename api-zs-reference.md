@@ -66,7 +66,7 @@ MachineType.create("example:controller", "machine.example.controller", "example:
 
 `controller.inventoryStack(slot)` 返回 `mods.prototype_eng.recipe.Resource`，`inventoryKey(slot)` 返回 `ResourceKey`，空格均为null。脚本必须先用 `inventoryEmpty(slot)` 判断空格，再读取资源属性；禁止对这些原生类型使用未定义的 `== null` 或 `!= null` 运算符。`inventoryAmount(slot)` 返回当前long数量，`inventoryCapacity(key)` 返回该键最大容量。`insertInventory(slot, resource, simulate)` 与 `extractInventory(slot, key, amount, simulate)` 返回实际long操作量，simulate为true时不修改、不触发事件。`forEachInventory(visitor)` 遍历开放格，参数为 `(slot as int, stack as mods.prototype_eng.recipe.Resource)`，空格stack为null。
 
-`MachineType.create(id, translationKey, structureId)` 创建机器声明。链式方法会把设置写入此声明，`register(revision)` 同时安排机器类型和运行装配的注册，并结束声明。注册后不能再修改机器。
+`MachineType.create(id, translationKey, structureId)` 创建机器声明。链式方法会把设置写入此声明，`register()` 使用稳定存档版本 `"1"`，`register(revision)` 使用指定版本；两者同时安排机器类型和运行装配的注册，并结束声明。注册后不能再修改机器。
 
 | 方法                                            | 对声明的影响                                                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

@@ -4,14 +4,11 @@ import ae2.api.orientation.BlockOrientation;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import ae2.core.localization.LocalizationEnum;
-import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.*;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
-import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.recipe.*;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
 import com.circulation.prototype_eng.api.recipe.requirement.*;
 import com.circulation.prototype_eng.api.recipe.scanning.*;
 import com.circulation.prototype_eng.api.scheduler.ControllerExecutionPolicy;
@@ -32,11 +29,6 @@ import java.util.Objects;
 public final class ExampleMachines {
     private static final ResourceLocation POOL = id("smelting");
     private static final ResourceLocation SHAPE = id("smelter_shape");
-    private static final ComponentType<MachineInstance, RecipeScanner> SCANNER =
-        RecipeScanning.component(id("scanner"), RecipeRegistry.INSTANCE::catalog, new ScanLimits(32, 64));
-    private static MachineType type;
-    private static RecipeProcessNbt recipeCodec;
-
     private enum Text implements LocalizationEnum {
         MACHINE("example.machine.smelter"),
         POOL("example.recipe_pool.smelting"),
@@ -58,10 +50,9 @@ public final class ExampleMachines {
 
     @SubscribeEvent
     public static void machines(MachineTypeRegistrationEvent event) {
-        type = MachineType.builder(id("smelter"), Text.MACHINE, SHAPE)
+        var type = MachineType.builder(id("smelter"), Text.MACHINE, SHAPE)
                           .recipePool(POOL)
-                          .component(MachineWorkSlots.TYPE)
-                          .component(SCANNER)
+                          .processing(RecipeRegistry.INSTANCE, new ScanLimits(32, 64))
                           .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 4)
                           .executionPolicy(ControllerExecutionPolicy.FULL_ASYNC)
                           .build();
@@ -79,7 +70,8 @@ public final class ExampleMachines {
         var recipe = new MachineRecipe(id("iron_to_gold"), 80, ObjectList.of(io, energy));
         event.registry().register(new DefaultRecipePool(POOL, Text.POOL.getTranslationKey(), ObjectList.of(recipe)));
         event.registry().declareRevision(recipe, "recipe-v1");
-        recipeCodec = RecipeProcessNbt.builder(recipe, "recipe-v1").build();
+        event.registry().registerProcessCodecs(new RecipeProcessCodecs(
+            ObjectList.of(RecipeProcessNbt.builder(recipe, "recipe-v1").build())));
     }
 
     @SubscribeEvent
@@ -105,12 +97,6 @@ public final class ExampleMachines {
         event.definition(new StructureDefinition(cap, Text.CAP.getTranslationKey(), BlockPos2ObjectMap.emptyMap()));
         event.definition(new StructureDefinition(column, Text.COLUMN.getTranslationKey(), BlockPos2ObjectMap.emptyMap()));
         event.definition(new StructureDefinition(shape, Text.SHAPE.getTranslationKey(), BlockPos2ObjectMap.emptyMap()));
-        var assembly = MachineAssembly.builder(type, "machine-v1")
-                                      .instanceFactory(MultithreadController::new)
-                                      .workSlots(new MachineWorkSlotsNbt("slots-v1", ObjectList.of(recipeCodec)))
-                                      .recreated(SCANNER)
-                                      .build();
-        event.assembly(assembly);
     }
 
     private static StructurePredicate block(String id) {

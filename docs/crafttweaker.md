@@ -167,7 +167,7 @@ ZS 推断为 any[] 的字符串数组在当前 SDK 的转换路径中可能生�
 
 Bindings.registerPools 将本域的准确配方 codec 和显式历史版本登记到实际 RecipeRegistry，多个域合并到该源唯一的过程 codec。Pool.register 也必须登记其配方 codec，不能仅登记池和 revision。合并必须通过 RecipeRegistry.registerProcessCodecs 完成，发现相同 recipe/revision 的冲突绑定时保持原快照并报错，冻结后禁止继续登记。
 
-processing 的扫描器必须在装配时取得实际配方源的 codec，工位保存使用 MachineWorkSlotsNbt.following(revision, registry) 延后取得同一对象。禁止在 preinit 将某个局部 Bindings 的 codec 固定为全局扫描器的 codec；否则其他作用域或独立 Pool.register 的机器会在放置时拒绝装配。RecipeScanner.follow 和工位验证继续要求对象身份一致，禁止移除该检查。
+processing 使用公共 Java 类型声明的自动装配配置，扫描器必须在装配时取得实际配方源的 codec，工位保存自动使用 MachineWorkSlotsNbt.following(revision, registry) 延后取得同一对象。register() 使用默认稳定存档版本 "1"，register(revision) 可指定旧版或特殊格式。禁止在 preinit 将某个局部 Bindings 的 codec 固定为全局扫描器的 codec；否则其他作用域或独立 Pool.register 的机器会在放置时拒绝装配。RecipeScanner.follow 和工位验证继续要求对象身份一致，禁止移除该检查。
 
 MachineAssembly 自动绑定 MachineOwnership 的保存方式。ZS NetworkConfiguration 只声明该组件及网络需求，禁止再次为 ownership 添加保存绑定，否则网络机器注册会失败。controllerModel 接收包含完整朝向和成型 variant 的 blockstate ID；模型几何文件的 ID 不能直接代替 blockstate。
 

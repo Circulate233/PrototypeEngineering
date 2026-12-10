@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.component.TopologicalComponentMap;
+import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -74,6 +75,7 @@ public final class MachineAssembly {
     private final List<ComputerRecipe> computerRecipes;
 
     private MachineAssembly(Builder builder) {
+        builder.applyDefaults();
         instanceFactory = builder.instanceFactory;
         type = builder.type;
         revision = builder.revision;
@@ -102,6 +104,10 @@ public final class MachineAssembly {
 
     public static Builder builder(MachineType type, String revision) {
         return new Builder(type, revision);
+    }
+
+    public static MachineAssembly defaults(MachineType type) {
+        return builder(type, type.saveRevision()).build();
     }
 
     private static <C> void createBinding(MachineInstance machine, Binding<C> binding) {
@@ -449,25 +455,44 @@ public final class MachineAssembly {
         }
     }
 
-    /**
-     * Bind every supported component explicitly; a recreated binding promises it has no persistent state.
-     */
+    /** Explicit bindings override the machine declaration's defaults. */
     public static final class Builder {
         private final MachineType type;
         private final String revision;
         private final Map<ResourceLocation, Binding<?>> bindings = new Object2ObjectLinkedOpenHashMap<>();
         private final List<Consumer<MachineInstance>> validators = new ObjectArrayList<>();
-        private Function<MachineType, ? extends MachineInstance> instanceFactory = MachineInstance::new;
+        private Function<MachineType, ? extends MachineInstance> instanceFactory;
         private AttributeModifierNbt attributes = AttributeModifierNbt.INSTANCE;
         private List<ComputerRecipe> computerRecipes = List.of();
 
         private Builder(MachineType type, String revision) {
             this.type = type;
             this.revision = revision;
+            instanceFactory = MachineType::createInstance;
             if (type.componentTypes().contains(MachineEventHandlers.TYPE))
                 recreated(MachineEventHandlers.TYPE);
             if (revision.isBlank()) {
                 throw new IllegalArgumentException("Machine declaration revision must not be blank");
+            }
+        }
+
+        @SuppressWarnings("DataFlowIssue") // Processing declares the source and scanner together.
+        private void applyDefaults() {
+            type.componentCodecs().forEach(this::defaultComponent);
+            if (type.componentTypes().contains(DataComponents.MACHINE))
+                defaultComponent(DataComponents.MACHINE, DataComponents.MACHINE_CODEC);
+            if (type.recipeSource() != null) {
+                if (!bindings.containsKey(MachineWorkSlots.TYPE.id()))
+                    workSlots(MachineWorkSlotsNbt.following(revision, type.recipeSource()));
+                if (!bindings.containsKey(type.recipeScanner().id())) recreated(type.recipeScanner());
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        private <C> void defaultComponent(ComponentType<MachineInstance, C> descriptor, MachineComponentCodec<?> codec) {
+            if (!bindings.containsKey(descriptor.id())) {
+                requireExternal(descriptor);
+                add(bindings, new Binding<>(descriptor, (MachineComponentCodec<C>) codec));
             }
         }
 
