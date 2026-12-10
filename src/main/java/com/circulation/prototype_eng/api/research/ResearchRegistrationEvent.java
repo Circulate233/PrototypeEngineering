@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.research;
 
-import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import net.minecraftforge.fml.common.eventhandler.Event;
 
 
@@ -19,8 +18,4 @@ public final class ResearchRegistrationEvent extends Event {
         return registry;
     }
 
-    @SuppressWarnings("unused") // Addons register common-side bundled content during this event.
-    public ResearchContentResources contents() {
-        return ResearchContentResources.INSTANCE;
-    }
 }

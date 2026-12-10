@@ -33,15 +33,25 @@ public final class ResearchContentLoader {
     private static final Pattern NAMESPACE = Pattern.compile("[a-z0-9_.-]+");
     private final Path root;
     private final ResearchContentResources resources;
+    private final TranslationSource translations;
     private final ObjectOpenHashSet<ResourceLocation> missing = new ObjectOpenHashSet<>();
 
     public ResearchContentLoader(Path configRoot) {
-        this(configRoot, ResearchContentResources.INSTANCE);
+        this(configRoot, ResearchContentResources.current());
     }
 
     public ResearchContentLoader(Path configRoot, ResearchContentResources resources) {
+        this(configRoot, resources, resources::contentJson);
+    }
+
+    public ResearchContentLoader(Path configRoot, ResearchContentResources resources, TranslationSource translations) {
         root = configRoot.toAbsolutePath().normalize().resolve("prototype_eng/research_content");
         this.resources = Objects.requireNonNull(resources);
+        this.translations = translations;
+    }
+
+    public ResearchContentLoader reloaded() {
+        return new ResearchContentLoader(root.getParent().getParent(), resources.reloaded());
     }
 
     public ResearchContentLoadResult load(ResourceLocation id, String language) {
@@ -325,7 +335,7 @@ public final class ResearchContentLoader {
         try {
             var data = GSON.fromJson(text, JsonObject.class);
             var effective = GSON.fromJson(baseText, JsonObject.class);
-            var bundled = resources.contentJson(id, language);
+            var bundled = translations.read(id, language);
             var translation = bundled == null ? data : overlay(bundled, data);
             overlayText(effective, translation);
             parseContent(id, effective);
@@ -356,7 +366,7 @@ public final class ResearchContentLoader {
         return data.has(name) ? data.get(name).getAsString() : fallback;
     }
 
-    private static JsonObject overlay(JsonObject target, JsonObject source) {
+    public static JsonObject overlay(JsonObject target, JsonObject source) {
         if (target == source || source.entrySet().isEmpty()) return target;
         var result = new JsonObject();
         for (var entry : target.entrySet()) result.add(entry.getKey(), entry.getValue());
@@ -397,7 +407,12 @@ public final class ResearchContentLoader {
     }
 
     private @Nullable JsonObject readContent(ResourceLocation id, String language) {
-        return readEffective(contentPath(language, id), resources.contentJson(id, language));
+        return readEffective(contentPath(language, id), language.equals("data") ? resources.contentJson(id, language) : translations.read(id, language));
+    }
+
+    @FunctionalInterface
+    public interface TranslationSource {
+        @Nullable JsonObject read(ResourceLocation id, String language);
     }
 
     private static @Nullable JsonObject readEffective(Path configured, @Nullable JsonObject data) {

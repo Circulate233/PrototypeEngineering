@@ -108,7 +108,7 @@ PM 默认 NORTH/UP 绕 UP 到 EAST 的约定已验证。AE2S `rotateClockwiseAro
 
 `CommonProxy.preInit` 从 `config/prototype_eng/structures/` 递归、按相对路径稳定排序读取 JSON，只严格解析并冻结 DTO，不解析 Block、不访问方块注册表。不存在的目录或可访问的空目录是合法纯库；存在但不可访问/非目录的根、枚举或文件读取失败直接报告。`postInit` 注册内置谓词，发布 `StructurePredicateRegistrationEvent` 后 freeze，再收集 `MachineRuntimeRegistrationEvent` 的 Java 结构/装配，解析全部 JSON/Java 子结构依赖并检查全部机器引用与装配。通过后只替换 `MachineTypeRegistry` 私有不可变 `ResolvedRuntime` 一次；任一步失败不发布半套目录或机器绑定。目录保留所有定义，包括未被机器直接引用的定义，持有的目录对象是稳定代身份。
 
-模组可以在 MachineRuntimeRegistrationEvent 中调用 structureResource(ownerClass, resourceId)，直接注册 Jar 内 assets/<namespace>/<path> 的 JSON。模组文件在 postInit 合并后参与完整解析；配置 JSON 按结构 ID 整体覆盖模组 JSON。启动与 /pe structures reload 均重新读取模组文件，子结构解析、完整校验和原子发布保持同一路径。示例见[模组资源 API](mod-resources.md)。
+模组在公共侧ModResourceRegistrationEvent中调用register(modId)声明资源来源，PE只扫描已声明模组的Jar或开发资源目录，自动发现assets/<namespace>/prototype_eng/structures/**/*.json。文件在postInit参与完整解析，配置JSON按结构ID整体覆盖模组JSON。启动与/pe structures reload均重新扫描已声明来源，包含新增和删除的文件；子结构解析、完整校验和原子发布保持同一路径。示例见[模组资源 API](mod-resources.md)。
 
 结构单元、显式预览和内置 tile_nbt 检查的方块解析失败时，必须记录原始文件、JSON 字段路径、方块 ID 和异常原因，然后用 minecraft:bedrock 的默认状态替换。替换时清除原方块的 meta、properties 和 NBT 限制，预览替代不使用原 tileNbt。结构的其他部分继续解析；未知谓词、子结构引用、循环依赖和 JSON 格式错误仍按定义错误报告。此规则同时适用于模组资源、config 和结构重载。
 

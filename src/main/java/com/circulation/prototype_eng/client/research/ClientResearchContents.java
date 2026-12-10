@@ -4,12 +4,14 @@ import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.client.research.ResearchIcon;
 import com.circulation.prototype_eng.api.client.research.ResearchIcons;
 import com.circulation.prototype_eng.api.research.content.ResearchContent;
+import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import com.circulation.prototype_eng.research.content.ResearchContentLoader;
 import com.circulation.prototype_eng.research.content.ResearchOverviewLayout;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -24,6 +26,7 @@ public final class ClientResearchContents {
     private static final Object2ObjectOpenHashMap<ResourceLocation, NodeDisplay> NODES = new Object2ObjectOpenHashMap<>();
     private static final Object2ObjectOpenHashMap<ResourceLocation, DetailDisplay> DETAILS = new Object2ObjectOpenHashMap<>();
     private static ResearchContentLoader loader;
+    private static ClientResearchTranslations translations;
     private static @Nullable ResearchOverviewLayout knownLayout;
     private static @Nullable String language;
     private static long revision;
@@ -32,11 +35,13 @@ public final class ClientResearchContents {
     }
 
     public static void configure(Path configRoot) {
-        loader = new ResearchContentLoader(configRoot);
+        translations = new ClientResearchTranslations(Minecraft.getMinecraft().getResourceManager());
+        loader = new ResearchContentLoader(configRoot, ResearchContentResources.EMPTY, translations);
         clear();
     }
 
     public static void clear() {
+        if (translations != null) translations.clear();
         NODES.clear();
         DETAILS.clear();
         language = null;
@@ -51,7 +56,7 @@ public final class ClientResearchContents {
 
     private static void ready() {
         var minecraft = Minecraft.getMinecraft();
-        if (loader == null) loader = new ResearchContentLoader(minecraft.gameDir.toPath().resolve("config"));
+        if (loader == null) configure(minecraft.gameDir.toPath().resolve("config"));
         var currentLanguage = minecraft.getLanguageManager().getCurrentLanguage().getLanguageCode();
         var layout = ClientResearchCatalog.layout();
         if (!currentLanguage.equals(language) || layout != knownLayout) {
@@ -123,7 +128,7 @@ public final class ClientResearchContents {
 
     public static String pageName(String id, @Nullable String title) {
         LocalizationEnum label = () -> "gui.prototype_eng.research_page." + id;
-        return title == null ? label.getLocal() : title;
+        return title == null || I18n.hasKey(label.getTranslationKey()) ? label.getLocal() : title;
     }
 
     public static String readLocalized(ResourceLocation id, String language) {

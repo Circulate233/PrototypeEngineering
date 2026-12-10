@@ -1,71 +1,121 @@
-# 模组内研究内容与 JSON 结构
+# 模组资源声明与自动发现
 
-模组通过公共侧注册事件声明资源文件，资源直接从模组类加载器读取，无需复制到 config，也不依赖 Minecraft 客户端资源管理器。开发目录和打包后的 Jar 使用相同路径：ResourceLocation 的 namespace 对应 assets 下的目录，path 是该目录内的完整 JSON 路径。
+模组必须在公共侧声明自己携带 PE 资源。PE 只扫描已声明模组的资源来源，禁止遍历所有已加载模组的 Jar。一个模组只需注册一次 mod ID，结构、研究基础内容、语言与分页均按约定目录自动发现，无需逐文件注册。
 
-例如资源 ID 为 novaeng_core:research/projects.json，源文件放在 src/main/resources/assets/novaeng_core/research/projects.json。注册时传入模组内的公共侧类，禁止使用客户端类作为 owner，否则独立服务端无法加载该类。资源必须是 UTF-8 JSON 对象；缺失文件、解析失败和重复注册都会报告错误。
+```java
+import com.circulation.prototype_eng.api.resource.ModResourceRegistrationEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
-## 研究内容
-
-在 ResearchRegistrationEvent 中通过 contents() 注册基础内容、语言内容和分页。研究等级、阶段、需求及奖励行为继续通过 event.registry() 注册 ResearchDefinition；展示 JSON 不创建研究定义。
-
-~~~java
-@SubscribeEvent
-public static void registerResearch(ResearchRegistrationEvent event) {
-    var id = new ResourceLocation("novaeng_core", "energy/basic");
-    var resources = event.contents();
-    resources.content(id, "data", MyMod.class,
-        new ResourceLocation("novaeng_core", "research/data/energy/basic.json"));
-    resources.content(id, "zh_cn", MyMod.class,
-        new ResourceLocation("novaeng_core", "research/zh_cn/energy/basic.json"));
-    resources.page("novaeng_core", MyMod.class,
-        new ResourceLocation("novaeng_core", "research/projects.json"));
+@Mod.EventBusSubscriber(modid = "novaeng_core")
+public final class PeResources {
+    @SubscribeEvent
+    public static void register(ModResourceRegistrationEvent event) {
+        event.register("novaeng_core");
+    }
 }
-~~~
+```
 
-ResearchRegistrationEvent 位于 com.circulation.prototype_eng.api.research，ResearchContentResources 位于其 content 子包。content 的参数依次是研究 ID、data 或语言代码、资源所属类、资源 ID；page 的参数是分页 ID、资源所属类、资源 ID。分页 ID 沿用现有规则，允许小写字母、数字、下划线、点和连字符，不允许路径分隔符。分页可以列出其他命名空间的研究。
+该事件在 PE 的 postInit 中、研究定义与机器运行时注册事件之前发布。监听器必须在公共侧注册，禁止限定为客户端；独立服务端也需要加载结构和基础展示。声明必须使用已加载的 mod ID，同一 ID 重复声明会报错。同一 Jar 中多个已声明模组共用的资源来源只扫描一次。Forge 的 ModContainer.getResource() 提供打包 Jar 或开发资源目录，开发环境无需复制资源到 config。
 
-基础内容示例：
+## 约定目录
 
-~~~json
+源文件放在 src/main/resources 下，打包后保留 assets 路径。只读取小写 .json 后缀，文件使用 UTF-8，根节点必须为 JSON 对象。
+
+```text
+assets/novaeng_core/prototype_eng/
+├─ structures/
+│  ├─ energy_core.json
+│  └─ segments/energy_ring.json
+└─ research/
+   ├─ data/
+   │  └─ energy/basic.json
+   ├─ zh_cn/
+   │  └─ energy/basic.json
+   ├─ en_us/
+   │  └─ energy/basic.json
+   └─ pages/
+      └─ energy.json
+```
+
+- structures/**/*.json：每个文件定义一个结构，结构 ID 使用 JSON 的 id 字段。
+- research/data/<研究路径>.json：研究 ID 为 assets 命名空间与研究路径，例如 novaeng_core:energy/basic。
+- research/<语言>/<研究路径>.json：对应研究、对应语言的文本覆盖，例如 zh_cn/energy/basic.json。
+- research/pages/<分页ID>.json：文件名决定分页 ID，例如 energy.json 为 energy，禁止嵌套分页目录。
+
+模组源码中的 namespace 可以与声明的 mod ID 不同，PE 扫描该模组资源来源内的上述目录。重复研究 ID 和语言、重复分页 ID、重复结构 ID 均报告来源并拒绝整批候选。分页 ID 是全局 ID，建议使用模组前缀避免冲突，例如 novaeng_core_energy。
+
+## 研究基础内容与分页
+
+研究等级、阶段、材料、前置、耗时及奖励行为继续通过 ResearchRegistrationEvent.registry() 注册 ResearchDefinition。展示文件不创建研究定义。
+
+研究 novaeng_core:energy/basic 的基础内容放在 assets/novaeng_core/prototype_eng/research/data/energy/basic.json：
+
+```json
 {
-  "title": "基础能源",
-  "summary": "建立第一套能源系统",
-  "description": ["完成研究后继续后续阶段。"],
-  "visibility": "always"
+  "title": "Basic energy",
+  "summary": "Build the first energy system.",
+  "description": ["Complete this research to continue."],
+  "visibility": "always",
+  "icon": {"kind": "item", "id": "minecraft:redstone"},
+  "rewards": {
+    "novaeng_core:starter": {
+      "title": "Starter reward",
+      "description": "The reward description."
+    }
+  }
 }
-~~~
+```
 
-分页示例：
+字段填写直接显示的文本。visibility 支持 always、after_prerequisites、after_completion；省略时使用 Java/ZS 定义。奖励文字的键使用实际奖励组完整 ID。完整字段见[研究总览](research-overview.md)。
 
-~~~json
+分页 energy 放在 assets/novaeng_core/prototype_eng/research/pages/energy.json：
+
+```json
 {
-  "title": "能源科技",
-  "researches": ["novaeng_core:energy/basic"],
+  "title": "Energy technology",
+  "priority": 10,
   "layout": "manual",
+  "researches": ["novaeng_core:energy/basic"],
   "positions": {"novaeng_core:energy/basic": [40, 20]}
 }
-~~~
+```
 
-服务端加载基础内容并发送给客户端，客户端用当前语言的模组内容覆盖文本。语言文件只影响名称、说明和奖励文字，不能改变服务端图标及研究规则。注册在研究注册事件结束后关闭，注册验证解析的模组JSON会保留在注册表中，后续服务器会话和研究重载复用该结果；config覆盖仍重新读取。修改开发目录中的模组研究资源后必须重启游戏，才能重新建立注册表。
+researches 可以包含其他命名空间的已注册研究，layout 支持 auto 或 manual。分页名称的本地化键为 gui.prototype_eng.research_page.energy；客户端存在该键时使用本地化名称，否则使用 JSON title，二者均缺失时显示翻译键。
 
-config/prototype_eng/research_content 下同研究、同语言或同分页的文件可以覆盖模组内容。对象按字段递归合并，数组整体替换。编辑器读取合并后的内容，保存时写 config 中的覆盖文件；删除覆盖文件后重新加载即可恢复模组内容，不会修改或解压 Jar。
+## 资源包新增翻译
 
-## JSON 结构
+普通资源包无需 Java 代码或模组声明。为研究 novaeng_core:energy/basic 新增简体中文翻译时，把文件放在资源包的 assets/novaeng_core/prototype_eng/research/zh_cn/energy/basic.json：
 
-在 MachineRuntimeRegistrationEvent 中逐文件注册：
-
-~~~java
-@SubscribeEvent
-public static void registerRuntime(MachineRuntimeRegistrationEvent event) {
-    event.structureResource(MyMod.class,
-        new ResourceLocation("novaeng_core", "structures/energy_core.json"));
-    event.structureResource(MyMod.class,
-        new ResourceLocation("novaeng_core", "structures/energy_segment.json"));
+```json
+{
+  "title": "基础能源",
+  "summary": "建立第一套能源系统。",
+  "description": ["完成后继续后续能源研究。"],
+  "rewards": {
+    "novaeng_core:starter": {"title": "起步奖励"}
+  }
 }
-~~~
+```
 
-事件位于 com.circulation.prototype_eng.api.machine。每个资源仍是一个完整的结构 JSON，字段格式见[结构说明](structures.md)。结构 ID 取自 JSON 的 id 字段，资源文件名不决定结构 ID。模组 JSON、配置 JSON 和 Java 结构共用子结构解析，未知引用、环及 Java/JSON ID 冲突会使整批注册失败。不同模组资源定义相同结构 ID 时也会报告错误。某个方块无法解析时记录来源及异常，并替换为基岩，继续加载其他结构内容。
+资源包根目录需要正常的 pack.mcmeta，例如：
 
-config/prototype_eng/structures 下与模组 JSON 相同结构 ID 的定义会整体替换模组定义，必须提供完整结构。/pe structures reload 会重新读取模组资源和配置，并按现有完整校验、机器暂停、原子发布和客户端同步流程应用；删除配置覆盖后重载即可恢复 Jar 中的定义。
+```json
+{"pack":{"pack_format":3,"description":"PE 研究翻译"}}
+```
 
-直接读取资源时，com.circulation.prototype_eng.api.resource.JsonResource 提供 read()、readObject()和openReader()。这些方法每次读取资源；openReader()返回UTF-8 Reader，调用方必须关闭。必须通过上述注册入口才能将内容接入正式研究或结构目录。ResearchContentResources的contentJson()/pageJson()返回缓存的只读JSON，调用方禁止修改；配置覆盖合并会为变化的对象节点创建新对象，未变化节点继续只读借用。
+客户端用当前 Minecraft 语言和研究 ID 直接查询原生资源管理器，无需在模组里预先列出语言。模组自带翻译与普通资源包走同一读取路径，按原生资源包由低到高的优先级合并。对象字段递归合并，description 等数组整体替换；高优先级文件只写 title 时会保留低优先级的其他字段。本地 config 翻译编辑覆盖最后应用。没有当前语言时使用服务器基础文本，不自动读取 en_us 作为备用语言。
+
+翻译只能改变名称、简介、说明和奖励文字。服务端图标、可见模式、分页成员、布局、结构和研究规则不会由客户端资源包替换。分页名称通过资源包内普通 assets/<namespace>/lang/<语言>.lang 翻译，例如 gui.prototype_eng.research_page.energy=能源科技。
+
+修改、启用或禁用资源包后使用 F3+T 或正常资源重载，翻译缓存和当前界面内容会失效；切换语言也会更新显示。解析失败记录资源包名称、资源 ID 和异常。资源流成功或失败均关闭。
+
+## 结构与配置覆盖
+
+JSON 结构放在 assets/<namespace>/prototype_eng/structures/ 内，字段格式见[结构说明](structures.md)。机器的 structureId 引用文件内 id，文件名不决定结构 ID。子结构可以跨 Java 和模组 JSON 引用。方块或状态解析失败时记录来源与字段位置，替换为基岩默认状态继续加载；未知子结构、环和结构整体格式错误仍拒绝候选。
+
+config/prototype_eng/structures 下同结构 ID 的完整定义整体覆盖模组定义。/pe structures reload 会重新扫描已声明来源和 config，发现新增、修改及删除的文件，全部检查通过后原子发布。
+
+研究 config 路径保持不变：基础内容为 config/prototype_eng/research_content/data/<namespace>/<研究路径>.json，翻译为 <语言>/<namespace>/<研究路径>.json，分页为 data/<分页ID>.json。研究对象按字段合并，数组整体替换。编辑器只写 config 覆盖文件，不修改或解压 Jar。删除覆盖后重载恢复模组内容。
+
+/pe research reload 会重新扫描已声明模组的研究目录并读取 config，失败时保留已发布目录与 revision。启动时建立一次模组内容缓存，服务器新会话重新读取模组内容；平时展示查询不扫描 Jar。客户端翻译按需缓存，资源重载清除缓存。服务器研究重载不替代客户端资源重载。

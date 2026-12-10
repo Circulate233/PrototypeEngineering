@@ -132,7 +132,7 @@ HTML 中未另列出的内边距、行距、按钮宽度与定位同样以现有
 
 管理员可通过 `/pe research reload` 重新读取服务端修改过的基础展示和分页文件，该命令要求权限等级 2。配置有误时保留当前目录并记录具体错误。界面内保存服务端配置后直接同步，无需另行执行命令。
 
-模组可通过 ResearchRegistrationEvent.contents() 注册基础展示、语言内容与分页，直接读取 Jar 内资源。config 中的同项内容在模组资源之上按字段覆盖，编辑器写入 config 覆盖文件。研究规则继续通过 ResearchDefinition 注册，详见[模组资源 API](mod-resources.md)。
+模组在公共侧ModResourceRegistrationEvent中声明mod ID后，自动发现assets/<namespace>/prototype_eng/research/中的data、语言和pages目录。研究ID按命名空间和文件相对路径识别，分页ID按pages文件名识别。客户端翻译直接读取原生资源管理器，普通资源包可按约定路径新增任何语言，无需Java注册；由低到高优先级合并，资源重载清除缓存。config同项最后覆盖，编辑器只写config。研究规则继续通过ResearchDefinition注册，详见[模组资源 API](mod-resources.md)。
 
 服务端配置覆盖文件位于 `config/prototype_eng/research_content/data/<命名空间>/<研究路径>.json`，客户端本地化文件位于 `config/prototype_eng/research_content/<语言代码>/<命名空间>/<研究路径>.json`，例如 `zh_cn/pe_run_tests/research_station.json`。客户端用当前语言覆盖收到的文本字段；对象按字段覆盖，数组整体替换。缺少语言文件时直接使用服务端文本。服务端缺少基础文件时以研究 ID 为名称并记录警告。
 
@@ -140,7 +140,7 @@ HTML 中未另列出的内边距、行距、按钮宽度与定位同样以现有
 
 `visibility` 可以覆盖 Java 或 ZS 注册时声明的可见模式。`always` 为默认值，研究本身不要求解锁条件；`after_prerequisites` 要求达到各前置研究在所有等级段中要求的最高等级；`after_completion` 要求该研究至少完成一级。三个模式都受前置研究的可见性约束，任一前置不可见时，依赖它的研究也不可见，包括跨分页依赖。可见性只限制总览展示，不改变研究的资格、进度和队列规则。设为 `after_completion` 的研究需要通过普通总览之外的入口完成第一级。普通总览隐藏没有可见研究的分页；编辑模式显示全部已注册研究及已配置空页，便于调整归属和布局。
 
-服务端分页文件为 `data/<分页ID>.json`，与研究内容的命名空间目录并列。默认按研究命名空间分组，也可通过 `researches` 显式指定已注册的完整研究 ID，允许跨命名空间。研究加入显式分页后不再出现在默认命名空间页。空列表保留分页配置，普通玩家在有可见成员后才能看到它。`title` 可填写直接显示的名称，省略时从客户端读取 `gui.prototype_eng.research_page.<分页ID>` 本地化键。
+服务端分页文件为 `data/<分页ID>.json`，与研究内容的命名空间目录并列。默认按研究命名空间分组，也可通过 `researches` 显式指定已注册的完整研究 ID，允许跨命名空间。研究加入显式分页后不再出现在默认命名空间页。空列表保留分页配置，普通玩家在有可见成员后才能看到它。`title` 可填写直接显示的名称；客户端存在 `gui.prototype_eng.research_page.<分页ID>` 本地化键时优先使用该翻译，否则使用title。
 
 ```json
 {

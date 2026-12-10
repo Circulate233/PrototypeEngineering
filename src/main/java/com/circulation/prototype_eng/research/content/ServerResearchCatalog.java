@@ -25,7 +25,7 @@ import java.util.Set;
  * Read and edited on the server thread.
  */
 public final class ServerResearchCatalog {
-    private final ResearchContentLoader loader;
+    private ResearchContentLoader loader;
     private final ResearchRegistry registry;
     private final List<ResourceLocation> registered;
     private final Set<ResourceLocation> registeredIds;
@@ -36,7 +36,7 @@ public final class ServerResearchCatalog {
     private long revision;
 
     public ServerResearchCatalog(Path configRoot, ResearchRegistry registry) {
-        this(configRoot, registry, ResearchContentResources.INSTANCE);
+        this(configRoot, registry, ResearchContentResources.current().reloaded());
     }
 
     public ServerResearchCatalog(Path configRoot, ResearchRegistry registry, ResearchContentResources resources) {
@@ -48,7 +48,7 @@ public final class ServerResearchCatalog {
         registered = List.copyOf(ids);
         registeredIds = Set.copyOf(ids);
         dependencyOrder = dependencyOrder(definitions);
-        reload();
+        reload(loader);
     }
 
     public long revision() {
@@ -60,14 +60,19 @@ public final class ServerResearchCatalog {
     }
 
     public void reload() {
+        reload(loader.reloaded());
+    }
+
+    private void reload(ResearchContentLoader candidate) {
         var next = new Object2ObjectOpenHashMap<ResourceLocation, ResearchContentLoader.BaseData>(registered.size());
         for (int i = 0; i < registered.size(); i++) {
             var id = registered.get(i);
-            next.put(id, loader.loadBase(id, registry.require(id).visibility()));
+            next.put(id, candidate.loadBase(id, registry.require(id).visibility()));
         }
         var nextPages = new Object2ObjectLinkedOpenHashMap<String, ResearchPage>();
-        for (var pageId : loader.pageIds()) nextPages.put(pageId, loader.loadPage(pageId));
+        for (var pageId : candidate.pageIds()) nextPages.put(pageId, candidate.loadPage(pageId));
         var nextResolved = resolvePages(nextPages);
+        loader = candidate;
         contents = next;
         configuredPages = nextPages;
         pages = nextResolved;

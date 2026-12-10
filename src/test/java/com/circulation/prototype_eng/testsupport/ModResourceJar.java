@@ -14,9 +14,10 @@ import java.util.jar.JarOutputStream;
 /** An isolated addon class loader; resources can only come from the generated Jar. */
 public final class ModResourceJar implements AutoCloseable {
     private final URLClassLoader loader;
-    private final Class<?> owner;
+    private final Path path;
 
     public ModResourceJar(Path path, Map<String, String> resources) throws IOException, ClassNotFoundException {
+        this.path = path;
         String name = Owner.class.getName().replace('.', '/') + ".class";
         try (var output = new JarOutputStream(Files.newOutputStream(path));
              var classBytes = Objects.requireNonNull(Owner.class.getResourceAsStream("/" + name))) {
@@ -30,11 +31,11 @@ public final class ModResourceJar implements AutoCloseable {
             }
         }
         loader = new URLClassLoader(new URL[] {path.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
-        owner = Class.forName(Owner.class.getName(), false, loader);
+        Class.forName(Owner.class.getName(), false, loader);
     }
 
-    public Class<?> owner() {
-        return owner;
+    public Path path() {
+        return path;
     }
 
     @Override

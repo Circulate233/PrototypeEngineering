@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.structure.json;
 
 import ae2.api.orientation.BlockOrientation;
-import com.circulation.prototype_eng.api.resource.JsonResource;
+import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.testsupport.ModResourceJar;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
@@ -60,16 +60,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 class StructureJsonLoaderTest {
     @Test
     void modJarAndConfigResolveSharedChildrenAndReloadRestoresBundledDefinition(@TempDir Path root) throws Exception {
-        var parent = new ResourceLocation("addon", "structures/parent.json");
-        var child = new ResourceLocation("addon", "structures/child.json");
         try (var jar = new ModResourceJar(root.resolve("addon.jar"), Map.of(
-            "assets/addon/structures/parent.json", """
+            "assets/addon/prototype_eng/structures/parent.json", """
                 {"id":"test:parent","type":"template","pattern":[],"children":["test:child"]}
                 """,
-            "assets/addon/structures/child.json", """
+            "assets/addon/prototype_eng/structures/child.json", """
                 {"id":"test:child","translationKey":"bundled.child","type":"template","pattern":[]}
                 """))) {
-            var resources = List.of(new JsonResource(jar.owner(), parent), new JsonResource(jar.owner(), child));
+            var resources = new ModResources(List.of(jar.path()));
             var directory = root.resolve("config");
             var catalog = StructureJsonLoader.readDirectory(directory).withResources(resources)
                 .resolve(emptyCatalog(), builtins(), new FakeBlocks());
@@ -89,9 +87,9 @@ class StructureJsonLoaderTest {
             var restored = StructureJsonLoader.readDirectory(directory).withResources(resources)
                 .resolve(emptyCatalog(), builtins(), new FakeBlocks());
             assertEquals("bundled.child", definition(restored, "child").translationKey());
-            assertThrows(StructureJsonException.class, () -> StructureJsonLoader.empty().withResources(List.of(resources.getFirst(), resources.getFirst())));
+            assertThrows(IllegalStateException.class, () -> StructureJsonLoader.empty().withResources(new ModResources(List.of(jar.path(), jar.path()))));
             assertThrows(IllegalStateException.class, () -> StructureJsonLoader.empty().withResources(
-                List.of(new JsonResource(jar.owner(), new ResourceLocation("addon", "structures/missing.json")))));
+                new ModResources(List.of(root.resolve("missing.jar")))));
         }
     }
     private static final StructureQuery<Token> STATE = new StructureQuery<>(id("fake_state"),

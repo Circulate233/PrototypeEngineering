@@ -272,7 +272,7 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `ResearchDefinition.builder(id)` 注册服务端研究定义，`.visibility(ResearchVisibility mode)` 设置总览可见性。`ALWAYS`（默认）不主动隐藏研究，`AFTER_PREREQUISITES` 要求达到全部前置要求等级，`AFTER_COMPLETION` 要求本研究至少完成一级。只要任一前置当前隐藏，依赖它的研究也隐藏。服务器按所需的最高前置等级检查跨等级段的前置要求；该设置不影响研究资格、入队或进度。服务端研究的基础展示 JSON 可通过 `visibility` 字段覆盖定义：`always`、`after_prerequisites` 或 `after_completion`。
 
-模组可以在 ResearchRegistrationEvent.contents() 中显式注册 Jar 内的基础内容、语言内容和分页资源，结构可在 MachineRuntimeRegistrationEvent.structureResource(Class, ResourceLocation) 中注册。资源直接读取 assets/<namespace>/<path>，无需写入 config；完整路径与用法见[模组资源 API](docs/mod-resources.md)。
+模组在公共侧ModResourceRegistrationEvent中调用event.register(modId)，一次声明后只扫描该模组的资源来源。结构自动发现assets/<namespace>/prototype_eng/structures/**/*.json，研究自动发现prototype_eng/research/data/、<语言>/及pages/，无需逐文件注册。普通资源包无需声明，可直接在assets/<研究namespace>/prototype_eng/research/<语言>/<研究路径>.json新增翻译，支持资源包优先级合并和F3+T重载；分页名称的lang翻译优先于JSON title。完整路径、覆盖与重载规则见[模组资源 API](docs/mod-resources.md)。
 
 基础展示也可以来自服务端 `config/prototype_eng/research_content/data/<namespace>/<path>.json`。总览收到节点名称和图标后，客户端按当前语言覆盖文本；打开研究详情才请求完整内容。`ResearchIcons.register(kind, parser)` 在客户端初始化时注册图标解析器，接收完整图标 JSON。内置 `item` 按物品 ID 和可选 `meta` 解析为 `AEItemKey`，`fluid` 按 Forge 流体名称解析为 `AEFluidKey`，`icon` 按完整 AE 图标 ID 使用 `Icon.byId`。奖励组的标题和说明放在基础文件 `rewards` 对象中，使用完整奖励组 ID。
 

@@ -1,5 +1,19 @@
 # 实施进度
 
+## 2026-12-10 模组资源目录发现与资源包翻译
+
+新增公共侧ModResourceRegistrationEvent，模组通过register(modId)一次声明资源来源；仅检查声明ID对应的Forge ModContainer.getResource()，不遍历所有模组。共用同一资源来源的声明合并为一个路径。ModResources只扫描这些Jar或开发资源目录，structures与research分别按需要读取，一次访问在同一ZipFile内枚举、排序并直接用Reader解析文件，读取完成后关闭。按用户最后指示自行扫描目录，没有接入或新增Mixin扫描。
+
+约定目录为assets/<namespace>/prototype_eng/structures/**/*.json和prototype_eng/research/{data,<语言>,pages}/。结构ID继续取自JSON；研究ID取命名空间及文件相对路径，分页ID取pages中的文件名。删除逐文件的ResearchRegistrationEvent.contents()、MachineRuntimeRegistrationEvent.structureResource()与JsonResource接口。模组只声明来源，研究规则及机器类型、装配仍沿原Java/ZS注册。重复内容、分页或结构ID会报告来源，配置分别按字段或整结构覆盖。
+
+ResearchContentResources保存一次完整解析结果，正常查询不扫描文件。ServerResearchCatalog的新会话及reload重新读取已声明来源并构造候选loader，全部基础内容和分页解析成功后才替换loader、目录及revision；失败保留原发布。结构重载同样重新枚举已声明来源，支持新增、修改及删除文件。
+
+客户端ClientResearchTranslations按研究ID和语言从原生IResourceManager.getAllResources读取assets/<研究namespace>/prototype_eng/research/<语言>/<研究路径>.json，无需模组声明或逐语言Java注册。低到高资源包优先级合并对象，数组整体替换，config翻译编辑覆盖最后应用；图标、可见模式和研究规则仍由服务端提供。成功与缺失结果均缓存，资源重载清除缓存及节点/详情缓存，语言切换按当前语言读取。分页存在gui.prototype_eng.research_page.<pageId>翻译键时优先显示lang文本，JSON title提供未翻译时的名称。资源包读取错误记录包名和完整资源ID，所有已打开资源在成功或解析失败时均关闭。
+
+行为验证使用真实Jar、FolderResourcePack、FileResourcePack和原生FallbackResourceManager，没有启动Minecraft或FML初始化。覆盖自动发现基础内容、语言、分页和共享结构子引用，config覆盖及删除恢复，开发目录新增分页与修改内容后的重载，解析失败时旧目录与revision不变，以及资源包优先级、部分字段和奖励文字合并、数组替换、服务端图标保留、本地编辑覆盖、语言新增、缓存失效和错误后资源关闭。测试中一次缺失缓存断言顺序错误已修正，最终完整测试全部通过。
+
+Java 25离线spotlessApply build spotlessCheck成功，329套件共2,064项测试，失败、错误、跳过均0。16个改动Java逐文件通过本机IDEA MCP errorsOnly:false检查，错误、警告、弱警告均0；build_project成功且problems为空。最终构建日志为build/resource-discovery-final.log。7份改动文档全级检查无错误，资源说明零诊断；其余历史警告分别为api.md 1条弱警告、research-overview.md及structures.md各2条弱警告、INDEX.md 1条弱警告、development-spec.md 319条警告与17条弱警告、implementation-status.md 32条警告与1条弱警告。用户原有dependencies.gradle与controllers.cfg暂存blob保持不变。未启动游戏，实际mod加载、F3+T、语言切换、研究与结构命令重载仍需游戏内复验。
+
 ## 2026-12-10 资源与结构解析分配清理
 
 本轮审查最近新增的模组资源与结构解析路径。JsonResource.readObject()直接从UTF-8 Reader解析，省去整份byte[]和String中转；openReader()供结构严格解析器使用，由调用方关闭。研究资源按研究ID和语言分层索引，查询不再创建Content组合键或重复执行注册格式校验，格式正则在类初始化时编译。注册验证取得的JSON保留在对应资源条目中，后续查询和服务器目录加载复用；分页ID列表按注册变动失效并缓存。Jar研究内容在当前注册表生命周期内固定，config覆盖仍每次读取。

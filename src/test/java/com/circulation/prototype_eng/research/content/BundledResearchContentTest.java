@@ -7,7 +7,7 @@ import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.ResearchVisibility;
 import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
-import com.circulation.prototype_eng.api.resource.JsonResource;
+import com.circulation.prototype_eng.api.resource.ModResources;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import com.circulation.prototype_eng.testsupport.ModResourceJar;
 import net.minecraft.util.ResourceLocation;
@@ -30,20 +30,19 @@ class BundledResearchContentTest {
     @Test
     void jarProvidesServerContentLocalizationPagesAndEditableOverridesWithoutExtraction() throws Exception {
         try (var jar = new ModResourceJar(temporary.resolve("addon.jar"), Map.of(
-            "assets/addon/research/base.json", """
+            "assets/addon/prototype_eng/research/data/network/basic.json", """
                 {"title":"Bundled title","summary":"Bundled summary","description":["one"],
                  "visibility":"after_completion","icon":{"kind":"custom","value":17},
                  "rewards":{"addon:reward":{"title":"Bundled reward","description":"Original reward"}}}
                 """,
-            "assets/addon/research/zh_cn.json", """
+            "assets/addon/prototype_eng/research/zh_cn/network/basic.json", """
                 {"title":"模组研究","summary":"模组说明","icon":{"value":999}}
                 """,
-            "assets/addon/research/projects.json", """
+            "assets/addon/prototype_eng/research/pages/addon.json", """
                 {"title":"Bundled page","researches":["addon:network/basic"],"layout":"manual",
                  "positions":{"addon:network/basic":[12,-7]}}
                 """))) {
             var resources = resources(jar);
-            resources.freeze();
             var config = temporary.resolve("config");
             var loader = new ResearchContentLoader(config, resources);
             var base = loader.loadBase(ID, ResearchVisibility.ALWAYS);
@@ -98,11 +97,10 @@ class BundledResearchContentTest {
     @Test
     void failedReadDoesNotReplacePublishedCatalogAndRemovingOverrideRestoresJar() throws Exception {
         try (var jar = new ModResourceJar(temporary.resolve("addon.jar"), Map.of(
-            "assets/addon/research/base.json", "{\"title\":\"From Jar\"}",
-            "assets/addon/research/zh_cn.json", "{}",
-            "assets/addon/research/projects.json", "{\"researches\":[\"addon:network/basic\"]}"))) {
+            "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"From Jar\"}",
+            "assets/addon/prototype_eng/research/zh_cn/network/basic.json", "{}",
+            "assets/addon/prototype_eng/research/pages/addon.json", "{\"researches\":[\"addon:network/basic\"]}"))) {
             var resources = resources(jar);
-            resources.freeze();
             var registry = new ResearchRegistry();
             registry.register(ResearchDefinition.builder(ID).maxLevel(1).stage(ResearchLevelStage.builder(1, 1)
                 .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
@@ -126,45 +124,64 @@ class BundledResearchContentTest {
         }
     }
 
-    private static ResearchContentResources resources(ModResourceJar jar) {
-        var resources = new ResearchContentResources();
-        resources.content(ID, "data", jar.owner(), new ResourceLocation("addon", "research/base.json"));
-        resources.content(ID, "zh_cn", jar.owner(), new ResourceLocation("addon", "research/zh_cn.json"));
-        resources.page("addon", jar.owner(), new ResourceLocation("addon", "research/projects.json"));
-        return resources;
+    private ResearchContentResources resources(ModResourceJar jar) {
+        return ResearchContentResources.read(new ModResources(List.of(jar.path())));
     }
 
     @Test
-    void registrationRejectsMissingMalformedDuplicateAndLateResources() throws Exception {
-        try (var jar = new ModResourceJar(temporary.resolve("addon.jar"), Map.of(
-            "assets/addon/good.json", "{\"title\":\"有效\"}",
-            "assets/addon/bad.json", "[broken"))) {
-            var good = new ResourceLocation("addon", "good.json");
-            var resources = new ResearchContentResources();
-            resources.content(ID, "data", jar.owner(), good);
-            assertThrows(IllegalArgumentException.class, () -> resources.content(ID, "data", jar.owner(), good));
-            resources.page("addon", jar.owner(), good);
-            assertThrows(IllegalArgumentException.class, () -> resources.page("addon", jar.owner(), good));
-            resources.freeze();
-            assertThrows(IllegalStateException.class, () -> resources.page("late", jar.owner(), good));
+    void developmentDirectoryReloadDiscoversNewPagesAndRetainsPublishedDataOnParseFailure() throws Exception {
+        var root = temporary.resolve("dev-resources");
+        var data = root.resolve("assets/addon/prototype_eng/research/data/network/basic.json");
+        Files.createDirectories(data.getParent());
+        Files.writeString(data, "{\"title\":\"Initial\"}");
+        var registry = new ResearchRegistry();
+        registry.register(ResearchDefinition.builder(ID).maxLevel(1).stage(ResearchLevelStage.builder(1, 1)
+            .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
+        registry.freeze();
+        var resources = ResearchContentResources.read(new ModResources(List.of(root)));
+        var catalog = new ServerResearchCatalog(temporary.resolve("config"), registry, resources);
+        assertEquals("Initial", catalog.layout(Set.of(ID), false).nodes().get(ID).title());
+        var page = root.resolve("assets/addon/prototype_eng/research/pages/extra.json");
+        Files.createDirectories(page.getParent());
+        Files.writeString(page, "{\"title\":\"New page\",\"researches\":[\"addon:network/basic\"]}");
+        Files.writeString(data, "{\"title\":\"Reloaded\"}");
+        catalog.reload();
+        assertEquals("Reloaded", catalog.layout(Set.of(ID), false).nodes().get(ID).title());
+        assertEquals("extra", catalog.layout(Set.of(ID), false).pages().getFirst().id());
+        long revision = catalog.revision();
+        Files.writeString(data, "{broken");
+        var failure = assertThrows(IllegalStateException.class, catalog::reload);
+        assertTrue(failure.getMessage().contains("data/network/basic.json"));
+        assertEquals(revision, catalog.revision());
+        assertEquals("Reloaded", catalog.layout(Set.of(ID), false).nodes().get(ID).title());
+        var original = resources.contentJson(ID, "data");
+        assertNotNull(original);
+        assertEquals("Initial", original.get("title").getAsString());
+    }
 
-            var absent = new ResearchContentResources();
-            absent.content(ID, "data", jar.owner(), new ResourceLocation("addon", "missing.json"));
-            assertThrows(IllegalStateException.class, absent::freeze);
-            var malformed = new ResearchContentResources();
-            malformed.content(ID, "data", jar.owner(), new ResourceLocation("addon", "bad.json"));
-            assertThrows(IllegalStateException.class, malformed::freeze);
-            assertThrows(IllegalArgumentException.class, () -> new JsonResource(jar.owner(), new ResourceLocation("addon", "../outside.json")));
+    @Test
+    void discoveryReportsMalformedAndDuplicateContentWithItsSource() throws Exception {
+        var path = temporary.resolve("bad.jar");
+        try (var jar = new ModResourceJar(path, Map.of(
+            "assets/addon/prototype_eng/research/data/network/basic.json", "[broken"))) {
+            var failure = assertThrows(IllegalStateException.class, () -> resources(jar));
+            assertTrue(failure.getMessage().contains("bad.jar"));
+        }
+        try (var jar = new ModResourceJar(temporary.resolve("first.jar"), Map.of(
+            "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"First\"}"));
+             var other = new ModResourceJar(temporary.resolve("second.jar"), Map.of(
+            "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"Second\"}"))) {
+            var failure = assertThrows(IllegalStateException.class, () -> ResearchContentResources.read(
+                new ModResources(List.of(jar.path(), other.path()))));
+            assertTrue(failure.getMessage().contains("Duplicate research content"));
         }
     }
 
     @Test
     void pageWriteFailureRestoresOriginalConfigBytesWithoutCopyingBundledPages() throws Exception {
         try (var jar = new ModResourceJar(temporary.resolve("addon.jar"), Map.of(
-            "assets/addon/page.json", "{\"title\":\"Bundled\"}"))) {
-            var resources = new ResearchContentResources();
-            resources.page("bundled", jar.owner(), new ResourceLocation("addon", "page.json"));
-            resources.freeze();
+            "assets/addon/prototype_eng/research/pages/bundled.json", "{\"title\":\"Bundled\"}"))) {
+            var resources = resources(jar);
             var config = temporary.resolve("config");
             var loader = new ResearchContentLoader(config, resources);
             var directory = config.resolve("prototype_eng/research_content/data");

@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.structure.json;
 
 import ae2.api.orientation.BlockOrientation;
-import com.circulation.prototype_eng.api.resource.JsonResource;
+import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
@@ -55,20 +55,10 @@ public final class StructureJsonLoader {
     }
 
     /** Configured definitions replace bundled JSON definitions with the same structure ID. */
-    public StructureJsonLoader withResources(List<JsonResource> resources) {
-        if (resources.isEmpty()) return this;
-        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(resources.size() + definitions.size());
-        var ordered = new ObjectArrayList<>(resources);
-        ordered.sort(Comparator.comparing(JsonResource::location));
-        for (int i = 0; i < ordered.size(); i++) {
-            var resource = ordered.get(i);
-            String source = resource.location().toString();
-            try (var reader = resource.openReader()) {
-                add(combined, StructureJsonParameters.read(source, reader));
-            } catch (IOException failure) {
-                throw new StructureJsonException(source, "$", "Cannot read structure resource", failure);
-            }
-        }
+    public StructureJsonLoader withResources(ModResources resources) {
+        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
+        resources.visit("structures", (source, _, reader) -> add(combined, StructureJsonParameters.read(source, reader)));
+        if (combined.isEmpty()) return this;
         for (int i = 0; i < definitions.size(); i++) {
             var definition = definitions.get(i);
             combined.put(definition.id, definition);

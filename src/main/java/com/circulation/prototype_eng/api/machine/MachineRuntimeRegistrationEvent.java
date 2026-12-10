@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.api.machine;
 
 import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
-import com.circulation.prototype_eng.api.resource.JsonResource;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
@@ -27,7 +26,6 @@ public final class MachineRuntimeRegistrationEvent extends Event {
     private Map<ResourceLocation, MachineStructure> shapeView;
     private StructureCatalog structureView;
     private List<MachineAssembly> assemblyView;
-    private final Object2ObjectLinkedOpenHashMap<ResourceLocation, JsonResource> resourceDefinitions = new Object2ObjectLinkedOpenHashMap<>();
 
     public MachineRuntimeRegistrationEvent(MachineTypeRegistry registry) {
         this.registry = registry;
@@ -49,15 +47,6 @@ public final class MachineRuntimeRegistrationEvent extends Event {
         addDefinition(definition);
     }
 
-    @SuppressWarnings("unused") // Addons declare bundled structures through this event.
-    public synchronized void structureResource(Class<?> owner, ResourceLocation resource) {
-        if (resourceDefinitions.putIfAbsent(resource, new JsonResource(owner, resource)) != null)
-            throw new IllegalArgumentException("Duplicate structure resource: " + resource);
-    }
-
-    public synchronized List<JsonResource> structureResources() {
-        return List.copyOf(resourceDefinitions.values());
-    }
 
     private void addDefinition(StructureDefinition definition) {
         var id = definition.id();
