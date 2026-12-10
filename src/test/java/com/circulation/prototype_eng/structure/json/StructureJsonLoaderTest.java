@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -158,17 +159,22 @@ class StructureJsonLoaderTest {
     }
 
     @Test
-    void preInitReadsNestedFilesWithoutResolvingBlocksAndPostInitReportsTheOriginalSource(@TempDir Path root) throws Exception {
+    void unresolvedBlockBecomesBedrockInMatchingAndDisplay(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("nested"));
         Files.writeString(root.resolve("nested/unresolved.json"), """
             {"id":"test:shape","type":"template","pattern":[
               {"pos":{"x":1,"y":0,"z":0},"blockId":"missing:block"}]}
             """);
         var loader = StructureJsonLoader.readDirectory(root);
-        var failure = assertThrows(StructureJsonException.class, () -> loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()));
-        assertEquals("nested/unresolved.json", failure.source());
-        assertEquals("$.pattern[0].blockId", failure.path());
-        assertTrue(failure.getCause().getMessage().contains("Unknown block"));
+        var entry = definition(loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()), "shape");
+        var position = new BlockPos(1, 0, 0);
+        var bedrock = new ResourceLocation("minecraft", "bedrock");
+        assertEquals(bedrock, entry.displays().get(position).options().getFirst().blockId());
+        var source = new FakeSource();
+        source.put(STATE, position, new Token(new ResourceLocation("minecraft", "air"), 0));
+        assertFalse(matches(entry.shape(), source, BlockOrientation.NORTH_UP));
+        source.put(STATE, position, new Token(bedrock, 0));
+        assertTrue(matches(entry.shape(), source, BlockOrientation.NORTH_UP));
     }
 
     @Test
@@ -286,7 +292,7 @@ class StructureJsonLoaderTest {
     }
 
     @Test
-    void displayOverrideDoesNotChangeMatchingAndBadDisplayCannotPublish() {
+    void displayOverridePreservesMatchingAndUnresolvedDisplayUsesBedrockWithoutTileData() {
         String base = """
             {"id":"test:shape","type":"template","translationKey":"addon.structure.shape","pattern":[{
               "pos":{"x":1,"y":0,"z":0},"blockId":"test:first",%s}]}
@@ -300,8 +306,24 @@ class StructureJsonLoaderTest {
         assertTrue(matches(definition(plain, "shape").shape(), source, BlockOrientation.NORTH_UP));
         assertEquals(id("second"), definition(catalog, "shape").displays().get(new BlockPos(1, 0, 0)).options().getFirst().blockId());
         var bad = load(base.formatted(display.replace("test:second", "missing:block")));
-        assertEquals("$.pattern[0].display.blocks[0].blockId", assertThrows(StructureJsonException.class,
-            () -> bad.resolve(emptyCatalog(), builtins(), new FakeBlocks())).path());
+        var replaced = definition(bad.resolve(emptyCatalog(), builtins(), new FakeBlocks()), "shape");
+        assertEquals(new ResourceLocation("minecraft", "bedrock"), replaced.displays().get(new BlockPos(1, 0, 0)).options().getFirst().blockId());
+        assertTrue(matches(replaced.shape(), source, BlockOrientation.NORTH_UP));
+        assertNull(replaced.displays().get(new BlockPos(1, 0, 0)).tileNbt());
+    }
+
+    @Test
+    void missingValidatorBlockUsesBedrockWithoutOriginalTileConstraints() {
+        var shape = definition(load("""
+            {"id":"test:shape","type":"template","pattern":[],"validators":[
+              {"id":"prototype_eng:tile_nbt","params":{"checks":[
+                {"pos":{"x":2,"y":0,"z":0},"blockId":"missing:machine","nbt":{"energy":"123"}}]}}]}
+            """).resolve(emptyCatalog(), builtins(), new FakeBlocks()), "shape").shape();
+        var source = new FakeSource();
+        source.put(STATE, new BlockPos(2, 0, 0), new Token(id("first"), 0));
+        assertFalse(matches(shape, source, BlockOrientation.NORTH_UP));
+        source.put(STATE, new BlockPos(2, 0, 0), new Token(new ResourceLocation("minecraft", "bedrock"), 0));
+        assertTrue(matches(shape, source, BlockOrientation.NORTH_UP));
     }
 
     @Test
@@ -489,13 +511,19 @@ class StructureJsonLoaderTest {
     }
 
     @Test
-    void propertiesAreOneResolvedMatchingDeclarationAndUnsupportedResolversRejectThem() {
+    void propertiesAreOneResolvedMatchingDeclarationAndUnsupportedStatesBecomeBedrock() {
         var loader = load("""
             {"id":"test:shape","type":"template","pattern":[{"pos":{"x":1,"y":0,"z":0},
              "blockId":"test:first","properties":{"axis":"x"},"nbt":{"name":"plain"}}]}
             """);
-        var failure = assertThrows(StructureJsonException.class, () -> loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()));
-        assertEquals("$.pattern[0].blockId", failure.path());
+        var replaced = definition(loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()), "shape");
+        var replacement = replaced.displays().get(new BlockPos(1, 0, 0)).options().getFirst();
+        assertEquals(new ResourceLocation("minecraft", "bedrock"), replacement.blockId());
+        assertTrue(replacement.nbt().isEmpty());
+        assertTrue(replacement.properties().isEmpty());
+        var replacedSource = new FakeSource();
+        replacedSource.put(STATE, new BlockPos(1, 0, 0), new Token(replacement.blockId(), 0));
+        assertTrue(matches(replaced.shape(), replacedSource, BlockOrientation.NORTH_UP));
         var resolver = new FakeBlocks() {
             @Override
             public StructurePredicate state(ResourceLocation block, int meta, Map<String, String> nbt, Map<String, String> properties) {
@@ -527,7 +555,8 @@ class StructureJsonLoaderTest {
     }
 
     private static class FakeBlocks implements StructureBlockResolver {
-        private final ObjectLinkedOpenHashSet<ResourceLocation> known = new ObjectLinkedOpenHashSet<>(List.of(id("first"), id("second"), new ResourceLocation("minecraft", "air")));
+        private final ObjectLinkedOpenHashSet<ResourceLocation> known = new ObjectLinkedOpenHashSet<>(List.of(id("first"), id("second"),
+            new ResourceLocation("minecraft", "air"), new ResourceLocation("minecraft", "bedrock")));
 
         private void check(ResourceLocation id) {
             if (!known.contains(id)) throw new IllegalArgumentException("Unknown block " + id);

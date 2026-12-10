@@ -110,6 +110,8 @@ PM 默认 NORTH/UP 绕 UP 到 EAST 的约定已验证。AE2S `rotateClockwiseAro
 
 模组可以在 MachineRuntimeRegistrationEvent 中调用 structureResource(ownerClass, resourceId)，直接注册 Jar 内 assets/<namespace>/<path> 的 JSON。模组文件在 postInit 合并后参与完整解析；配置 JSON 按结构 ID 整体覆盖模组 JSON。启动与 /pe structures reload 均重新读取模组文件，子结构解析、完整校验和原子发布保持同一路径。示例见[模组资源 API](mod-resources.md)。
 
+结构单元、显式预览和内置 tile_nbt 检查的方块解析失败时，必须记录原始文件、JSON 字段路径、方块 ID 和异常原因，然后用 minecraft:bedrock 的默认状态替换。替换时清除原方块的 meta、properties 和 NBT 限制，预览替代不使用原 tileNbt。结构的其他部分继续解析；未知谓词、子结构引用、循环依赖和 JSON 格式错误仍按定义错误报告。此规则同时适用于模组资源、config 和结构重载。
+
 每个文件为一个结构对象，新格式不兼容旧 JSON。常用字段如下：
 
 | 位置 | 字段与规则 |

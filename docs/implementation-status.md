@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-10 结构解析失败替换基岩
+
+结构JSON的单个方块或状态解析失败时，记录来源文件、JSON字段路径、原方块ID和完整异常，然后用minecraft:bedrock、meta=0、空properties和空NBT替换。覆盖普通单元及alternatives、显式display.blocks和内置tile_nbt检查；预览替换清除原tileNbt，NBT检查替换后只检查基岩，不继续要求原机器NBT。模组资源、config及在线结构重载共用该解析路径。结构整体格式、未知谓词和子结构依赖错误仍拒绝加载。
+
+Java 25离线spotlessApply build spotlessCheck成功，328套件共2,061项测试，失败、错误、跳过均0。行为测试验证缺失方块继续完成结构解析、匹配拒绝空气并接受基岩、预览替换、原属性/NBT清除，以及缺失验证方块不再检查原机器数据。测试日志实际包含nested/unresolved.json和$.pattern[0].blockId等来源与基岩替换说明。本机IDEA MCP对4个Java逐文件errorsOnly:false检查，错误、警告、弱警告全零；build_project成功且problems为空。5份文档全级检查无错误；mod-resources.md零诊断，structures.md保留2条弱警告，INDEX.md保留1条；development-spec.md保留319条警告与17条弱警告，implementation-status.md保留32条警告与1条弱警告，均位于历史内容。未启动Minecraft，缺失方块的实际预览与成型仍待游戏内复验。
+
 ## 2026-12-10 模组研究与结构资源 API
 
 新增公共侧 JsonResource，按 owner 类和 ResourceLocation 读取 UTF-8 assets 资源，开发目录与 Jar 路径一致，不调用客户端资源管理器、不复制资源。ResearchRegistrationEvent.contents() 提供 content(研究ID, data或语言, owner, 资源ID) 与 page(分页ID, owner, 资源ID)，基础展示、语言和分页直接参与服务端目录与客户端文本加载。研究规则继续由 ResearchDefinition 注册；资源注册结束后关闭，文件缺失或格式错误明确记录并失败。

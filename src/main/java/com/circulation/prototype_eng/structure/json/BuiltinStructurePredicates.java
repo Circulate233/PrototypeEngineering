@@ -64,13 +64,13 @@ public final class BuiltinStructurePredicates {
             StructurePredicate predicate = StructurePredicates.nbt(nbt);
             if (check.has("blockId")) {
                 var blockId = check.id("blockId");
-                StructurePredicate block;
                 try {
-                    block = check.has("meta") ? blocks.state(blockId, check.meta(), Map.of()) : blocks.block(blockId);
+                    var block = check.has("meta") ? blocks.state(blockId, check.meta(), Map.of()) : blocks.block(blockId);
+                    predicate = StructurePredicates.all(List.of(block, predicate));
                 } catch (RuntimeException failure) {
-                    throw check.at("blockId").error("Cannot resolve validator block " + blockId, failure);
+                    StructureBlockFallback.report(check.at("blockId"), blockId, failure);
+                    predicate = blocks.state(StructureBlockFallback.BEDROCK, 0, Map.of());
                 }
-                predicate = StructurePredicates.all(List.of(block, predicate));
             } else if (check.has("meta")) throw check.at("meta").error("meta requires blockId");
             checks.add(StructurePredicates.at(check.position("pos", BlockPos.ORIGIN), predicate));
         }

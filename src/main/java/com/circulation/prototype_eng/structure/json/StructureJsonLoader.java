@@ -246,7 +246,8 @@ public final class StructureJsonLoader {
                 try {
                     alternatives.add(blocks.resolveState(option.id, option.meta, option.nbt, option.properties));
                 } catch (RuntimeException failure) {
-                    throw option.location.at("blockId").error("Cannot resolve block state " + option.id, failure);
+                    StructureBlockFallback.report(option.location.at("blockId"), option.id, failure);
+                    alternatives.add(blocks.resolveState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
                 }
             }
             if (!alternatives.isEmpty()) parts.add(StructurePredicates.any(alternatives));
@@ -272,12 +273,15 @@ public final class StructureJsonLoader {
 
     private static StructureDisplay display(Display data, String defaultKey, StructureBlockResolver blocks) {
         var choices = new ObjectLinkedOpenHashSet<StructureDisplay.BlockOption>(data.blocks.size());
+        boolean replaced = false;
         for (int index15 = 0; index15 < data.blocks.size(); index15++) {
             var option = data.blocks.get(index15);
             try {
                 choices.add(blocks.displayState(option.id, option.meta, option.nbt, option.properties));
             } catch (RuntimeException failure) {
-                throw option.location.at("blockId").error("Cannot resolve display state " + option.id, failure);
+                StructureBlockFallback.report(option.location.at("blockId"), option.id, failure);
+                choices.add(blocks.displayState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
+                replaced = true;
             }
         }
         for (int index14 = 0; index14 < data.regex.size(); index14++) {
@@ -296,7 +300,7 @@ public final class StructureJsonLoader {
                 throw data.location.at("tileNbt").error("Invalid preview tile SNBT", failure);
             }
         }
-        return new StructureDisplay(data.key == null ? defaultKey : data.key, new ObjectArrayList<>(choices), data.tileNbt);
+        return new StructureDisplay(data.key == null ? defaultKey : data.key, new ObjectArrayList<>(choices), replaced ? null : data.tileNbt);
     }
 
     /**

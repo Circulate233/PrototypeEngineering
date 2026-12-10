@@ -64,7 +64,7 @@ public static void registerRuntime(MachineRuntimeRegistrationEvent event) {
 }
 ~~~
 
-事件位于 com.circulation.prototype_eng.api.machine。每个资源仍是一个完整的结构 JSON，字段格式见[结构说明](structures.md)。结构 ID 取自 JSON 的 id 字段，资源文件名不决定结构 ID。模组 JSON、配置 JSON 和 Java 结构共用子结构解析，未知引用、环及 Java/JSON ID 冲突会使整批注册失败。不同模组资源定义相同结构 ID 时也会报告错误。
+事件位于 com.circulation.prototype_eng.api.machine。每个资源仍是一个完整的结构 JSON，字段格式见[结构说明](structures.md)。结构 ID 取自 JSON 的 id 字段，资源文件名不决定结构 ID。模组 JSON、配置 JSON 和 Java 结构共用子结构解析，未知引用、环及 Java/JSON ID 冲突会使整批注册失败。不同模组资源定义相同结构 ID 时也会报告错误。某个方块无法解析时记录来源及异常，并替换为基岩，继续加载其他结构内容。
 
 config/prototype_eng/structures 下与模组 JSON 相同结构 ID 的定义会整体替换模组定义，必须提供完整结构。/pe structures reload 会重新读取模组资源和配置，并按现有完整校验、机器暂停、原子发布和客户端同步流程应用；删除配置覆盖后重载即可恢复 Jar 中的定义。
 
