@@ -4,6 +4,8 @@ import com.circulation.prototype_eng.api.sync.PacketRegistry;
 import com.circulation.prototype_eng.api.sync.PacketRegistrationEvent;
 import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.integration.top.TopIntegration;
+import com.circulation.prototype_eng.integration.appflux.AppliedFluxIntegration;
+import net.minecraftforge.fml.common.Loader;
 import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.HatchConfig;
@@ -127,6 +129,7 @@ public class CommonProxy implements IGuiHandler {
     }
 
     public void postInit() {
+        if (Loader.isModLoaded("appflux")) AppliedFluxIntegration.register();
         var resourceEvent = new ModResourceRegistrationEvent();
         MinecraftForge.EVENT_BUS.post(resourceEvent);
         modResources = resourceEvent.resources();

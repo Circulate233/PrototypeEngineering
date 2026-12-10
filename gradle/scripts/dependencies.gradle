@@ -14,6 +14,8 @@ dependencies {
     }
     modImplementation 'mezz:jei:4.35.1'
     modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
+    modCompileOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
+    modRuntimeOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
     if (propertyBool('enable_junit_testing')) {
         testImplementation('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     }

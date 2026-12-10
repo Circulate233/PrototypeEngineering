@@ -1,5 +1,17 @@
 # 实施进度
 
+## 2026-12-10 Applied Flux FE Key 能源输入
+
+按用户恢复的兼容需求接入 Applied Flux Supergiant，使用 CurseForge 项目 1779410、文件 9402938 的正式 1.0.0 Jar。依赖为可选编译与开发运行，生产包不内嵌，保留 after:appflux 加载关系。CommonProxy 在 postInit 确认附属已加载后初始化 integration.appflux，沿用附属注册的 FluxKeyType 和 FluxKey.of(EnergyType.FE)，数量 1 对应 1 FE。
+
+HatchCapabilities.findEnergyInput 优先返回有效的原生能源输入，随后通过同侧 RESOURCE capability 的实际 input 缓存取得 FE 视图。结构 energy_input_hatch 查询和控制器仓室发现共用入口，支持外部 ResourceHatch。混合仓输出和普通输出不参与能源输入，直接使用原 ResourceStorage 的数量、锁、版本、模拟、提取及预留 token，不保存额外能量余额。
+
+EnergyInput.resourceStorage 标识共享资源缓存，MachineHatches 形成时将独立能源输入排列在共享资源输入之前，同类来源保留原顺序。纯独立来源不复制列表，混合顺序需要调整时才生成新列表。该顺序避免能源需求先占用 FE 材料而使本可由独立能源仓支持的配方失败，配方需求的原类型排序和提交/补偿流程不变。视图使用弱键和弱值按仓室身份缓存，结构保有视图时重复发现返回同一实例；输入替换或来源失效后旧视图不再取能。单 key 快照复用原存储实现，预留不复制整份库存。
+
+7 项专项行为测试通过，覆盖无独立能源仓的实际成型、扫描和配方完成，混合仓输入输出隔离、侧面限制和原生能力优先，FE 与普通材料共存、FE 材料与能源共用余额、重复来源去重、预留失败回滚与过期快照、超过 int 的模拟及实际部分提取、实际 FluxKey NBT 往返和来源替换。隔离类加载器排除全部附属类后，公共生命周期和原生 FE 操作仍可使用。测试使用正式 Jar 的开发映射结果；没有创建模拟 FE Key。
+
+最终 Java 25 离线完整 build、Spotless 通过，331 个套件、2,074 项测试，失败、错误和跳过均为零。8 个 Java 与 dependencies.gradle 均经本机 IDEA MCP errorsOnly:false 检查，错误、警告和弱警告均为零；最终 IDEA build_project 成功且 problems 为空。证据为 build/appflux-tests.log、build/appflux-build.log。未启动游戏，实际 AE 网络导入、界面同步、拆装与存档重进仍需游戏内复验。用法见 [Applied Flux](applied-flux.md)。
+
 ## 2026-12-10 标准机器自动装配与恢复
 
 MachineTypeRegistry 在运行定义整批校验时，为未注册专用装配的机器生成 MachineAssembly.defaults(type)。机器类型声明 processing(source, limits) 使用 MultithreadController，crossRecipeProcessing(source, limits) 使用 CrossRecipeController；自动声明工作槽和扫描器，工作槽通过 following 延后取得同一配方源的 codec，扫描器读档时重建。配置阶段不执行组件工厂。显式装配优先，类型声明的默认配置仅补充尚未指定的绑定。

@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-10 接入 Applied Flux Supergiant 正式构件，通用输入仓和混合仓输入侧的 FE Key 可通过公开能源职责成型并驱动普通 FE 配方；输出隔离、资源与能源共用余额和预留、独立能源优先、视图身份缓存及可选加载已实现。完整 build/Spotless、2,074 项测试、8 Java 与依赖配置本机 IDEA 全级零诊断及项目构建通过。入口为 [Applied Flux 用法](applied-flux.md)及[验证记录](implementation-status.md#2026-12-10-applied-flux-fe-key-能源输入)。下一步游戏内复验实际 AE 导入、GUI 同步、拆装和重进。
+
 - 2026-12-10 标准机器自动生成装配，processing/crossRecipeProcessing 自动选择控制器并绑定工作槽保存和扫描器重建；自定义工厂与组件 codec 可直接在类型中声明，显式装配优先。默认存档版本稳定为 "1"，ZS 增加 register()。完整 build/Spotless、2,067 项测试、8 Java 本机 IDEA 全级零诊断及项目构建通过，Java 文档示例实际编译通过。补丁版本 v0.1.3。入口为[机器声明](../api.md)及[验证记录](implementation-status.md#2026-12-10-标准机器自动装配与恢复)。下一步游戏内复验保存重进及配方继续执行。
 
 - 2026-12-10 模组在公共侧ModResourceRegistrationEvent中一次声明mod ID，只扫描已声明来源，结构和研究内容按assets/<namespace>/prototype_eng/目录自动发现。客户端翻译使用原生资源管理器，资源包可新增语言、按优先级合并并F3+T重载；分页lang翻译优先于JSON名称。完整build/Spotless、2,064项测试、16 Java本机IDEA全级零诊断与项目构建通过。入口为[声明及目录用法](mod-resources.md)及[验证记录](implementation-status.md#2026-12-10-模组资源目录发现与资源包翻译)。下一步游戏内复验声明模组实际加载、研究和结构重载、语言切换及F3+T。

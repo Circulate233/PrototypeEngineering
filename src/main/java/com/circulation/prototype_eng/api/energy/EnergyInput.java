@@ -3,11 +3,18 @@ package com.circulation.prototype_eng.api.energy;
 import ae2.api.config.Actionable;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.StorageContext;
+import com.circulation.prototype_eng.api.storage.ResourceStorage;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Machine-side FE source. Views of one balance share its lock, lifetime and reservations.
  */
 public interface EnergyInput {
+    /** Shared resource balance, or null for an independent FE source. */
+    default @Nullable ResourceStorage resourceStorage() {
+        return null;
+    }
+
     StorageContext context();
 
     EnergySnapshot energySnapshot();

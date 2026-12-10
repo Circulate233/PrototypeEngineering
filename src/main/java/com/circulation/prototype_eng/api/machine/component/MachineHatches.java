@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceInputGroups;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 
 import java.util.List;
@@ -28,15 +29,33 @@ public final class MachineHatches {
     private volatile ResourceInputGroups.Capture inputGroups;
 
     /**
-     * Borrows these ordered bindings. The producer must stop modifying the lists before publication;
-     * consumers may read them for this binding lifetime and must never mutate them.
+     * Borrows resource/output bindings and orders energy inputs with independent sources first.
+     * All lists must remain unchanged for the binding lifetime.
      */
     public MachineHatches(List<? extends ResourceHatch> resources,
                           List<? extends EnergyInput> energyInputs,
                           List<? extends EnergyOutput> energyOutputs) {
         this.resources = resources;
-        this.energyInputs = energyInputs;
+        this.energyInputs = independentEnergyFirst(energyInputs);
         this.energyOutputs = energyOutputs;
+    }
+
+    private static List<? extends EnergyInput> independentEnergyFirst(List<? extends EnergyInput> sources) {
+        boolean shared = false;
+        for (int index = 0; index < sources.size(); index++) {
+            if (sources.get(index).resourceStorage() != null) shared = true;
+            else if (shared) {
+                var ordered = new ObjectArrayList<EnergyInput>(sources.size());
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int sourceIndex = 0; sourceIndex < sources.size(); sourceIndex++) {
+                        var source = sources.get(sourceIndex);
+                        if ((source.resourceStorage() != null) == (pass == 1)) ordered.add(source);
+                    }
+                }
+                return ordered;
+            }
+        }
+        return sources;
     }
 
     public static MachineHatches get(MachineInstance machine) {

@@ -119,6 +119,8 @@ event.registry().register(type);
 
 特殊需求可继续注册 `event.assembly(MachineAssembly.builder(type, revision)...build())`。显式方案优先于自动方案，其显式工厂、组件 codec、工作槽配置和校验器继续有效，未指定的标准处理配置从类型声明补全。`processing(source, scanner)` 可使用自定义扫描器描述符，同时自动绑定工作槽保存和扫描器重建。显式装配必须使用注册时同一个 `MachineType` 对象。完整机器、配方和 Java 结构示例见 [ExampleMachines.java](docs/api-examples/java/ExampleMachines.java)。
 
+安装 Applied Flux Supergiant 时，`HatchCapabilities.findEnergyInput(tile, side)` 在没有有效原生能源输入职责时，自动使用同侧 `ResourceHatch.input()` 的 FE Key。结构的能源输入职责查询及控制器发现共用此入口，外部仓室只需提供公开 `RESOURCE` capability。输出缓存不参与能源输入，原生能源 capability 优先。共享资源能源视图通过 `EnergyInput.resourceStorage()` 返回原存储；独立 FE 来源默认返回 null，混合来源优先使用独立输入。资源与能源视图共用同一余额和预留，配方仍声明普通 `EnergyRequirement`。完整规则见 [Applied Flux](docs/applied-flux.md)。
+
 ### 控制器是否需要网络
 
 普通控制器的共同基类 `MachineInstance` 负责网络门限，多线程和跨配方控制器继承相同规则。配置文件 `config/prototype_eng/controllers.cfg` 在启动时读取：

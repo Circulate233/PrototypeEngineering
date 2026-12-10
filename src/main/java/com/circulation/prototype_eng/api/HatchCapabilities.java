@@ -8,12 +8,14 @@ import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityInject;
 import org.jetbrains.annotations.Nullable;
+import java.util.function.Function;
 
 /**
  * Public Forge discovery points. Third-party block entities can expose these
  * capabilities without inheriting a Prototype Engineering block entity.
  */
 public final class HatchCapabilities {
+    private static Function<ResourceHatch, @Nullable EnergyInput> resourceEnergyInputs = _ -> null;
     @CapabilityInject(ResourceHatch.class)
     public static Capability<ResourceHatch> RESOURCE;
 
@@ -24,6 +26,11 @@ public final class HatchCapabilities {
     public static Capability<EnergyOutput> ENERGY_OUTPUT;
 
     private HatchCapabilities() {
+    }
+
+    /** Register during initialization; resource adapters must retain stable identities while in use. */
+    public static void registerResourceEnergyInputs(Function<ResourceHatch, @Nullable EnergyInput> adapter) {
+        resourceEnergyInputs = adapter;
     }
 
     @Nullable
@@ -41,7 +48,9 @@ public final class HatchCapabilities {
             return null;
         }
         EnergyInput input = host.getCapability(ENERGY_INPUT, side);
-        return input != null && input.isValid() ? input : null;
+        if (input != null && input.isValid()) return input;
+        var resource = findResource(host, side);
+        return resource == null ? null : resourceEnergyInputs.apply(resource);
     }
 
     @Nullable

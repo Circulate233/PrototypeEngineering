@@ -50,7 +50,7 @@
 
 能源实体将模式、等级、外部输入/输出限额和自动标志保存到 `Mode`、`Tier`、`MaxInRate`、`MaxOutRate`、`AutoInput`、`AutoOutput`。限额只作用于 Forge 接口和仓室自动传输；-1 使用配置默认值，0 关闭对应外部方向。机器消耗和产能直接使用缓存的未预留电量或空间，不受这些限额约束。外部限额按单次操作应用，不作为累计 tick 预算。
 
-`storageIdentity()` 默认返回真实余额的 StorageContext，所有适配视图必须沿用同一 context，供机器避免重复预算。外部限额变化不取消内部待应用令牌，精确补偿不受限额裁剪。活动令牌或失效 context 不允许 restore，保存仍能读取失效余额；恢复/限额/失效会推进版本并置脏。能源 TileEntity 也通过共享 VarHandle 接收工作线程脏信号，在服务端 tick、卸载或失效回调冲刷。Applied-Flux 接入当前暂缓。
+`storageIdentity()` 默认返回真实余额的 StorageContext，所有适配视图必须沿用同一 context，供机器避免重复预算。外部限额变化不取消内部待应用令牌，精确补偿不受限额裁剪。活动令牌或失效 context 不允许 restore，保存仍能读取失效余额；恢复/限额/失效会推进版本并置脏。能源 TileEntity 也通过共享 VarHandle 接收工作线程脏信号，在服务端 tick、卸载或失效回调冲刷。安装 Applied Flux Supergiant 后，通用输入仓及混合仓输入侧的 FE Key 通过相同能源职责供能；两种访问方式共用资源缓存、锁和预留，输出侧不参与取能。详见 [Applied Flux](applied-flux.md)。
 
 ## 外部实现
 
