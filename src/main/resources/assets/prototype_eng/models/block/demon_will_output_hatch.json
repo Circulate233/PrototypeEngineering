@@ -1,6 +1,6 @@
 {
-  "parent": "block/cube_all",
+  "parent": "prototype_eng:block/demon_will_hatch",
   "textures": {
-    "all": "prototype_eng:blocks/blood_magic/demon_will_output"
+    "indicator": "prototype_eng:blocks/bloom/bus_out"
   }
 }
