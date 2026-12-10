@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.api.client.jei;
 
 import ae2.api.stacks.GenericStack;
 import ae2.core.localization.LocalizationEnum;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements.WillType;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import net.minecraftforge.fml.relauncher.Side;
@@ -16,8 +17,14 @@ import java.util.List;
  * Callers must finish building them before construction and must not mutate them afterwards.
  */
 @SideOnly(Side.CLIENT)
-public record JeiRecipeDisplay(List<Resource> resources, List<Text> information) {
+public record JeiRecipeDisplay(List<Resource> resources, List<Text> information, List<BloodMagic> bloodMagic) {
+    public JeiRecipeDisplay(List<Resource> resources, List<Text> information) {
+        this(resources, information, List.of());
+    }
+
     public enum Role {INPUT, OUTPUT}
+
+    public record BloodMagic(@Nullable WillType willType, Role role, double amount, boolean perTick, double limit, List<Text> context) {}
 
     /**
      * One candidate icon; alternatives retain their shared selection explanation in details.
@@ -117,6 +124,7 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information)
     public static class Builder {
         private final ObjectArrayList<Resource> resources;
         private final ObjectArrayList<Text> information;
+        private final ObjectArrayList<BloodMagic> bloodMagic;
         private final List<Text> scope;
         @Nullable
         private final Chance chance;
@@ -124,13 +132,14 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information)
         private final CandidateGroup candidates;
 
         public Builder() {
-            this(new ObjectArrayList<>(), new ObjectArrayList<>(), ObjectLists.emptyList(), null, null);
+            this(new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), ObjectLists.emptyList(), null, null);
         }
 
-        private Builder(ObjectArrayList<Resource> resources, ObjectArrayList<Text> information, List<Text> scope,
+        private Builder(ObjectArrayList<Resource> resources, ObjectArrayList<Text> information, ObjectArrayList<BloodMagic> bloodMagic, List<Text> scope,
                         @Nullable Chance chance, @Nullable CandidateGroup candidates) {
             this.resources = resources;
             this.information = information;
+            this.bloodMagic = bloodMagic;
             this.scope = scope;
             this.chance = chance;
             this.candidates = candidates;
@@ -139,15 +148,15 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information)
         public Builder scoped(Text... explanation) {
             var nested = new ObjectArrayList<>(scope);
             nested.addAll(ObjectArrayList.of(explanation));
-            return new Builder(resources, information, nested, chance, candidates);
+            return new Builder(resources, information, bloodMagic, nested, chance, candidates);
         }
 
         public Builder chance(double percent, boolean attributeDriven) {
-            return new Builder(resources, information, scope, new Chance(percent, attributeDriven), candidates);
+            return new Builder(resources, information, bloodMagic, scope, new Chance(percent, attributeDriven), candidates);
         }
 
         public Builder candidates(CandidateGroup group) {
-            return new Builder(resources, information, scope, chance, group);
+            return new Builder(resources, information, bloodMagic, scope, chance, group);
         }
 
         public void resource(GenericStack stack, Role role, Text... details) {
@@ -169,11 +178,17 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information)
             information(new Text(line.text(), line.arguments(), line.context(), new Energy(amount, role, perTick)));
         }
 
+        public void bloodMagic(BloodMagic resource) {
+            var context = new ObjectArrayList<>(scope);
+            context.addAll(resource.context());
+            bloodMagic.add(new BloodMagic(resource.willType(), resource.role(), resource.amount(), resource.perTick(), resource.limit(), context));
+        }
+
         /**
          * Transfers the accumulated lists; this builder and its scoped builders must no longer be mutated.
          */
         public JeiRecipeDisplay build() {
-            return new JeiRecipeDisplay(resources, information);
+            return new JeiRecipeDisplay(resources, information, bloodMagic);
         }
     }
 }

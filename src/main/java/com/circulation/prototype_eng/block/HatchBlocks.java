@@ -4,6 +4,8 @@ import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.api.storage.HatchTier;
 import com.circulation.prototype_eng.energy.EnergyHatchBlockEntity;
+import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchBlock;
+import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchTile;
 import com.circulation.prototype_eng.integration.botania.ManaHatchBlock;
 import com.circulation.prototype_eng.integration.botania.ManaHatchTile;
 import com.circulation.prototype_eng.integration.thaumcraft.EssentiaHatchBlock;
@@ -32,7 +34,8 @@ public final class HatchBlocks {
     private static List<HatchBlock<?>> createBlocks() {
         boolean mana = Loader.isModLoaded("botania");
         boolean essentia = Loader.isModLoaded("thaumcraft");
-        var blocks = ImmutableList.<HatchBlock<?>>builderWithExpectedSize(64 + (mana ? 12 : 0) + (essentia ? 2 : 0));
+        boolean bloodMagic = Loader.isModLoaded("bloodmagic");
+        var blocks = ImmutableList.<HatchBlock<?>>builderWithExpectedSize(64 + (mana ? 12 : 0) + (essentia ? 2 : 0) + (bloodMagic ? 3 : 0));
         for (var tier : HatchTier.VALUES) {
             for (var mode : HatchMode.VALUES) {
                 blocks.add(new ResourceHatchBlock(mode, tier));
@@ -46,6 +49,9 @@ public final class HatchBlocks {
             }
         }
         if (essentia) blocks.add(new EssentiaHatchBlock(true), new EssentiaHatchBlock(false));
+        if (bloodMagic) {
+            for (var kind : BloodMagicHatchTile.Kind.values()) blocks.add(new BloodMagicHatchBlock(kind));
+        }
         return blocks.build();
     }
 
@@ -66,6 +72,8 @@ public final class HatchBlocks {
             GameRegistry.registerTileEntity(ManaHatchTile.class, new ResourceLocation(Tags.MOD_ID, "mana_input_hatch"));
         if (Loader.isModLoaded("thaumcraft"))
             GameRegistry.registerTileEntity(EssentiaHatchTile.class, new ResourceLocation(Tags.MOD_ID, "essentia_hatch"));
+        if (Loader.isModLoaded("bloodmagic"))
+            GameRegistry.registerTileEntity(BloodMagicHatchTile.class, new ResourceLocation(Tags.MOD_ID, "blood_magic_hatch"));
     }
 
     @SubscribeEvent

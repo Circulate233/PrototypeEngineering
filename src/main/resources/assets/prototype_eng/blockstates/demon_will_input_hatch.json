@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "normal": { "model": "prototype_eng:demon_will_input_hatch" },
+    "inventory": { "model": "prototype_eng:demon_will_input_hatch" }
+  }
+}

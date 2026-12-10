@@ -9,6 +9,7 @@ import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiQueryIdentityIndex;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeIngredients;
@@ -527,6 +528,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
     public void registerIngredients(IModIngredientRegistration registration) {
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerIngredients();
         JeiEnergyIngredients.register(registration);
+        if (Loader.isModLoaded("bloodmagic")) JeiBloodMagicIngredients.register(registration);
     }
 
     @Override

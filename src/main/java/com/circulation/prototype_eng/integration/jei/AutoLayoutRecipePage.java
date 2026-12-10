@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.integration.jei;
 
 import ae2.api.client.AEKeyRendering;
 import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiPatternRecipe;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDecorator;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
@@ -132,7 +133,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
         for (int index7 = 0; index7 < elements7.size(); index7++) {
             var recipe = elements7.get(index7);
             var display = describe.apply(recipe);
-            var measured = RecipeInformationLayout.measure(display.information(), WIDTH, font);
+            var measured = RecipeInformationLayout.measure(display, WIDTH, font);
             information.put(display, measured);
             int inputs = RecipePanelLayout.maximumSlots(display, JeiRecipeDisplay.Role.INPUT, options, Integer.MAX_VALUE);
             int outputs = RecipePanelLayout.maximumSlots(display, JeiRecipeDisplay.Role.OUTPUT, options, Integer.MAX_VALUE);
@@ -308,6 +309,11 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                     if (paragraph.source().energy() != null)
                         JeiEnergyIngredients.slot(layout, energySlot++, paragraph.source().energy(), 4, geometry.informationY + paragraph.y(), 18, 18);
                 }
+                var magicSlots = explanation.bloodMagic();
+                for (int index = 0; index < magicSlots.size(); index++) {
+                    var slot = magicSlots.get(index);
+                    JeiBloodMagicIngredients.slot(layout, index, slot.ingredient(), slot.x(), geometry.informationY + slot.y());
+                }
             }
         }
 
@@ -334,6 +340,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             }
             resources(minecraft, panels.inputGroups(panel), geometry.inputs);
             resources(minecraft, panels.outputGroups(panel), geometry.outputs);
+            for (var slot : explanation.bloodMagic()) EMPTY_SLOT.draw(minecraft, slot.x(), geometry.informationY + slot.y(), 18, 18);
             var elements6 = explanation.paragraphs();
             for (int index6 = 0; index6 < elements6.size(); index6++) {
                 var paragraph = elements6.get(index6);

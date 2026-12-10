@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -71,6 +72,16 @@ public class DefaultRecipeDisplays {
             }
         } else if (requirement.type() == RecipeRequirements.ENERGY) {
             energy((EnergyRequirement) requirement.payload(), display, inputStage);
+        } else if (requirement.type() == BloodMagicRequirements.LIFE_ESSENCE) {
+            var lp = (BloodMagicRequirements.LifeEssence) requirement.payload();
+            addLifeEssence(display, INPUT, lp.input(), false, inputStage);
+            addLifeEssence(display, INPUT, lp.inputPerTick(), true, JeiText.Tick);
+            addLifeEssence(display, OUTPUT, lp.outputPerTick(), true, JeiText.Tick);
+            addLifeEssence(display, OUTPUT, lp.output(), false, JeiText.End);
+        } else if (requirement.type() == BloodMagicRequirements.DEMON_WILL) {
+            var will = (BloodMagicRequirements.DemonWill) requirement.payload();
+            display.bloodMagic(new JeiRecipeDisplay.BloodMagic(will.type(), will.output() ? OUTPUT : INPUT,
+                will.amount(), false, will.limit(), List.of(of(will.output() ? JeiText.End : inputStage))));
         } else if (requirement.type() == ComputerInputRecipe.END_INPUT) {
             describe(recipe, (RecipeRequirement<?>) requirement.payload(), display, extensions, JeiText.End);
         } else if (requirement.type() == RecipeRequirements.CHECKPOINT) {
@@ -88,6 +99,7 @@ public class DefaultRecipeDisplays {
                 var candidate = nested.build();
                 appendAlternative(display, candidate, INPUT, inputs, requirement.id().toString());
                 appendAlternative(display, candidate, OUTPUT, outputs, requirement.id().toString());
+                for (var icon : candidate.bloodMagic()) display.bloodMagic(icon);
                 var elements = candidate.information();
                 for (int index = 0; index < elements.size(); index++) {
                     var line = elements.get(index);
@@ -95,6 +107,11 @@ public class DefaultRecipeDisplays {
                 }
             }
         }
+    }
+
+    private static void addLifeEssence(JeiRecipeDisplay.Builder display, JeiRecipeDisplay.Role role,
+                                       int amount, boolean perTick, JeiText timing) {
+        if (amount > 0) display.bloodMagic(new JeiRecipeDisplay.BloodMagic(null, role, amount, perTick, 0, List.of(of(timing))));
     }
 
     /**

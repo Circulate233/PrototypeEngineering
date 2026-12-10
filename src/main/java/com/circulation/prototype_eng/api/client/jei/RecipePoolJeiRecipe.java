@@ -84,6 +84,7 @@ public class RecipePoolJeiRecipe implements IRecipeWrapper {
     public void getIngredients(IIngredients target) {
         ingredients.index(target);
         JeiEnergyIngredients.index(target, display);
+        JeiBloodMagicIngredients.index(target, display);
     }
 
     /**

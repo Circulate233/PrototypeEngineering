@@ -23,6 +23,7 @@ import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
+import com.circulation.prototype_eng.integration.jei.DefaultRecipeDisplays;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -137,6 +138,31 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZenRecipeBridgeTest {
+    @Test
+    void bloodMagicScriptBuildsTypedRequirementsAndIndependentJeiIngredients() throws Exception {
+        Harness.editedRecipe = null;
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Builder;
+            import mods.prototype_eng.recipe.Requirement;
+            import tests.prototype_eng.Harness;
+            val recipe = Builder.create("blood_magic_test:recipe", 40);
+            recipe.addRequirement(Requirement.lifeEssence("blood_magic_test:lp", 25, 2, 0, 70));
+            recipe.addRequirement(Requirement.demonWillInput("blood_magic_test:input", "corrosive", 1.25, 3.0));
+            recipe.addRequirement(Requirement.demonWillOutput("blood_magic_test:output", "destructive", 3.5, 20.0));
+            Harness.captureEditedRecipe(recipe.build("blood-magic-test"), true);
+            """, "blood_magic_requirements.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        var recipe = Objects.requireNonNull(Harness.editedRecipe).recipe();
+        var display = DefaultRecipeDisplays.describe(recipe, new RecipeJeiDisplays());
+        assertTrue(display.resources().isEmpty());
+        assertEquals(5, display.bloodMagic().size());
+        assertTrue(display.bloodMagic().stream().anyMatch(ingredient -> ingredient.willType() == null
+            && ingredient.perTick() && ingredient.amount() == 2));
+        assertTrue(display.bloodMagic().stream().anyMatch(ingredient -> ingredient.willType() != null
+            && ingredient.willType().serializedName().equals("destructive") && ingredient.amount() == 3.5 && ingredient.limit() == 20));
+    }
+
     private static final TestKeyType KEY_TYPE = new TestKeyType();
     private static final AEKey KEY = new TestKey();
     private static final ComponentType<RecipeProcess, int[]> AUXILIARY_DATA = new ComponentType<>(

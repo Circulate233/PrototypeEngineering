@@ -1,0 +1,6 @@
+{
+  "parent": "block/cube_all",
+  "textures": {
+    "all": "prototype_eng:blocks/blood_magic/demon_will_input"
+  }
+}

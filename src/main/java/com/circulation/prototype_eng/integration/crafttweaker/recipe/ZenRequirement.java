@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
@@ -197,6 +198,23 @@ public final class ZenRequirement {
         var value = RecipeRequirements.ENERGY.requirement(ZenRecipeSupport.id(id),
             new EnergyRequirement(input, inputPerTick, outputPerTick, output, voidExcessOutputs));
         return new ZenRequirement(value, null, value);
+    }
+
+    @ZenMethod
+    public static ZenRequirement lifeEssence(String id, int input, int inputPerTick, int outputPerTick, int output) {
+        return new ZenRequirement(BloodMagicRequirements.lifeEssence(ZenRecipeSupport.id(id), input, inputPerTick, outputPerTick, output));
+    }
+
+    @ZenMethod
+    public static ZenRequirement demonWillInput(String id, String type, double amount, double minimumRemaining) {
+        return new ZenRequirement(BloodMagicRequirements.demonWillInput(ZenRecipeSupport.id(id),
+            BloodMagicRequirements.WillType.parse(type), amount, minimumRemaining));
+    }
+
+    @ZenMethod
+    public static ZenRequirement demonWillOutput(String id, String type, double amount, double maximumAfter) {
+        return new ZenRequirement(BloodMagicRequirements.demonWillOutput(ZenRecipeSupport.id(id),
+            BloodMagicRequirements.WillType.parse(type), amount, maximumAfter));
     }
 
     @ZenMethod

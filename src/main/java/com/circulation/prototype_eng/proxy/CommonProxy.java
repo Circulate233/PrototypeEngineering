@@ -6,6 +6,9 @@ import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.integration.appflux.AppliedFluxIntegration;
 import com.circulation.prototype_eng.integration.botania.BotaniaIntegration;
+import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicNetworks;
+import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchTile;
+import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
 import com.circulation.prototype_eng.integration.mekanism.MekanismIntegration;
 import com.circulation.prototype_eng.integration.thaumcraft.ThaumcraftIntegration;
 import com.circulation.prototype_eng.energy.EnergyCompatibility;
@@ -237,6 +240,7 @@ public class CommonProxy implements IGuiHandler {
         ServerNetworkRuntime.stop();
         ServerMachineIdentities.stop();
         MEPatternMirrorLinks.stop();
+        if (Loader.isModLoaded("bloodmagic")) BloodMagicNetworks.clear();
     }
 
     /**
@@ -310,6 +314,7 @@ public class CommonProxy implements IGuiHandler {
                 case MachineControllerHost machine -> MachineGuiRegistry.create(player.inventory, machine);
                 case ResourceHatchGuiHost resource -> new ContainerResourceHatch(player.inventory, resource);
                 case EnergyHatchGuiHost energy -> new ContainerEnergyHatch(player.inventory, energy);
+                case BloodMagicHatchTile blood -> ContainerLifeEssenceHatch.open(player.inventory, blood);
                 case null, default -> null;
             };
         };

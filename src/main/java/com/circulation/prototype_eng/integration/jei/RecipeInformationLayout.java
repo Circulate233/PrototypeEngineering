@@ -4,6 +4,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
+import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import java.util.List;
@@ -13,7 +14,30 @@ import java.util.List;
  * Layout and wrapped-line lists are read-only for the layout's lifetime.
  */
 @SideOnly(Side.CLIENT)
-public record RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
+public record RecipeInformationLayout(List<Paragraph> paragraphs, List<BloodMagicSlot> bloodMagic, int height) {
+    public RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
+        this(paragraphs, List.of(), height);
+    }
+
+    public static RecipeInformationLayout measure(JeiRecipeDisplay display, int width, Font font) {
+        var text = measure(display.information(), width, font);
+        if (!JeiBloodMagicIngredients.registered() || display.bloodMagic().isEmpty()) return text;
+        var slots = new ObjectArrayList<BloodMagicSlot>(display.bloodMagic().size());
+        int y = text.height() == 0 ? 0 : text.height() + 4;
+        int columns = Math.max(1, (width / 2 - 4) / 18);
+        int inputs = 0;
+        int outputs = 0;
+        for (var ingredient : display.bloodMagic()) {
+            boolean input = ingredient.role() == JeiRecipeDisplay.Role.INPUT;
+            int index = input ? inputs++ : outputs++;
+            int column = index % columns;
+            int x = input ? 4 + 18 * column : width - 4 - 18 * (column + 1);
+            slots.add(new BloodMagicSlot(ingredient, x, y + 20 * (index / columns)));
+        }
+        int rows = (Math.max(inputs, outputs) - 1) / columns + 1;
+        return new RecipeInformationLayout(text.paragraphs(), slots, y + 20 * rows - 2);
+    }
+
     public static RecipeInformationLayout measure(List<JeiRecipeDisplay.Text> information, int width, Font font) {
         var paragraphs = new ObjectArrayList<Paragraph>(information.size());
         int y = 0;
@@ -47,4 +71,6 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
             return mouseY >= y && mouseY < y + height;
         }
     }
+
+    public record BloodMagicSlot(JeiRecipeDisplay.BloodMagic ingredient, int x, int y) {}
 }
