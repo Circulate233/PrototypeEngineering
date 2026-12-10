@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.client.registry.ClientRegistry;
+import net.minecraftforge.fml.common.Loader;
 import org.jetbrains.annotations.NotNull;
 import vazkii.botania.common.item.ModItems;
 
@@ -16,7 +18,8 @@ public final class BotaniaClientIntegration {
     private BotaniaClientIntegration() {}
 
     public static void registerRendering() {
-        AEKeyRendering.register(ManaKey.TYPE, ManaKey.class, new ManaRenderer());
+        ClientRegistry.bindTileEntitySpecialRenderer(ManaHatchTile.class, new ManaHatchRenderer());
+        if (!Loader.isModLoaded("appbot")) AEKeyRendering.register(ManaKey.TYPE, ManaKey.class, new ManaRenderer());
     }
 
     private static final class Icon {

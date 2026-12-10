@@ -39,6 +39,11 @@ public final class ManaHatchBlock extends HatchBlock<ManaHatchTile> implements I
     @Override protected ManaHatchTile createHatch(World world, IBlockState state) { return new ManaHatchTile(level, mode); }
     @Override protected NBTTagCompound itemDropData(ManaHatchTile tile) { return tile.saveForItemDrop(); }
 
+    @Override public boolean isOpaqueCube(@NotNull IBlockState state) { return false; }
+    @Override public boolean isFullCube(@NotNull IBlockState state) { return false; }
+
+    double manaSurfaceInset() { return (level <= 2 ? 3 : 2) / 16.0; }
+
     @Override
     public boolean onBlockActivated(@NotNull World world, @NotNull BlockPos pos, @NotNull IBlockState state, EntityPlayer player,
                                     @NotNull EnumHand hand, @NotNull EnumFacing face, float hitX, float hitY, float hitZ) {

@@ -492,7 +492,7 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
-        if (Loader.isModLoaded("botania") && !Loader.isModLoaded("appbot")) BotaniaClientIntegration.registerRendering();
+        if (Loader.isModLoaded("botania")) BotaniaClientIntegration.registerRendering();
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftClientIntegration.registerRendering();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerRendering();
         ClientResearchContents.configure(event.getModConfigurationDirectory().toPath());

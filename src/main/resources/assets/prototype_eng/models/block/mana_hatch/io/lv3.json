@@ -1,0 +1,6 @@
+{
+	"parent": "prototype_eng:block/mana_hatch/lv3",
+	"textures": {
+		"bar": "prototype_eng:blocks/bloom/mana_hatch/bar_io"
+	}
+}

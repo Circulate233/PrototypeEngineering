@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "normal": {
+      "model": "prototype_eng:mana_hatch/output/lv1"
+    }
+  }
+}
