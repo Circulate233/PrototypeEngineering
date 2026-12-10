@@ -5,6 +5,8 @@ import com.circulation.prototype_eng.api.sync.PacketRegistrationEvent;
 import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.integration.appflux.AppliedFluxIntegration;
+import com.circulation.prototype_eng.integration.mekanism.MekanismIntegration;
+import com.circulation.prototype_eng.energy.EnergyCompatibility;
 import net.minecraftforge.fml.common.Loader;
 import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.ControllerConfig;
@@ -113,6 +115,7 @@ public class CommonProxy implements IGuiHandler {
 
     public void preInit(FMLPreInitializationEvent event) {
         configRoot = event.getModConfigurationDirectory().toPath();
+        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismIntegration.registerStorage();
         HatchConfig.load(event.getModConfigurationDirectory());
         ControllerConfig.load(event.getModConfigurationDirectory());
         MEAssemblyConfig.load(event.getModConfigurationDirectory());
@@ -129,7 +132,9 @@ public class CommonProxy implements IGuiHandler {
     }
 
     public void postInit() {
+        EnergyCompatibility.register();
         if (Loader.isModLoaded("appflux")) AppliedFluxIntegration.register();
+        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismIntegration.registerTransfer();
         var resourceEvent = new ModResourceRegistrationEvent();
         MinecraftForge.EVENT_BUS.post(resourceEvent);
         modResources = resourceEvent.resources();

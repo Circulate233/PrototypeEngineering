@@ -16,6 +16,7 @@ import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.api.storage.StorageContext;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
+import com.circulation.prototype_eng.energy.EnergyCompatibility;
 import com.circulation.prototype_eng.energy.EnergyHatchBlockEntity;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -112,29 +113,57 @@ public final class HatchAutoTransfer {
         return key instanceof AEFluidKey && maximum > 0 ? Math.min(amount, maximum) : amount;
     }
 
-    static void energy(@Nullable EnergyBuffer input, @Nullable EnergyBuffer output, IEnergyStorage remote,
-                       List<StorageContext> peerContexts, boolean inputEnabled, boolean outputEnabled, BooleanSupplier current) {
+    static void energy(@Nullable EnergyBuffer input, @Nullable EnergyBuffer output, @Nullable IEnergyStorage forge,
+                       @Nullable TileEntity neighbor, @Nullable EnumFacing face, @Nullable LongUnaryOperator fluxPlug,
+                       List<StorageContext> peerContexts, boolean pull, boolean push, BooleanSupplier current) {
         var contexts = new ObjectArrayList<StorageContext>(4);
         if (input != null) addContext(contexts, input.context());
         if (output != null) addContext(contexts, output.context());
         if (!includePeer(contexts, peerContexts) || !tryLocks(contexts)) return;
         try {
             if (!current.getAsBoolean() || !validContexts(contexts)) return;
-            if (inputEnabled && input != null && remote.canExtract()) {
-                long offered = input.receiveEnergy(Math.min(Integer.MAX_VALUE, input.externalReceiveLimit()), Actionable.SIMULATE);
-                var reservation = offered > 0 ? input.reserveTransfer(offered, true) : null;
-                if (reservation != null)
-                    settle(input.context(), reservation, amount -> remote.extractEnergy((int) amount, false));
+            IEnergyStorage rf = null;
+            boolean triedRf = false;
+            if (pull && input != null) {
+                var source = forge != null && forge.canExtract() ? forge : null;
+                if (source == null && neighbor != null && face != null) {
+                    rf = EnergyCompatibility.redstoneFlux(neighbor, face);
+                    triedRf = true;
+                    if (rf != null && rf.canExtract()) source = rf;
+                }
+                if (source != null) {
+                    long offered = input.receiveEnergy(Math.min(Integer.MAX_VALUE, input.externalReceiveLimit()), Actionable.SIMULATE);
+                    var reservation = offered > 0 ? input.reserveTransfer(offered, true) : null;
+                    if (reservation != null) {
+                        var selected = source;
+                        settle(input.context(), reservation, amount -> selected.extractEnergy((int) amount, false));
+                    }
+                }
             }
-            if (outputEnabled && output != null && current.getAsBoolean() && output.isValid() && remote.canReceive()) {
-                long offered = output.extractEnergy(Math.min(Integer.MAX_VALUE, output.externalExtractLimit()), Actionable.SIMULATE);
-                var reservation = offered > 0 ? output.reserveTransfer(offered, false) : null;
-                if (reservation != null)
-                    settle(output.context(), reservation, amount -> remote.receiveEnergy((int) amount, false));
+            if (push && output != null && current.getAsBoolean() && output.isValid()) {
+                if (fluxPlug != null) pushEnergy(output, output.externalExtractLimit(), fluxPlug);
+                else {
+                    var sink = forge != null && forge.canReceive() ? forge : null;
+                    if (sink == null && neighbor != null && face != null) {
+                        if (!triedRf) rf = EnergyCompatibility.redstoneFlux(neighbor, face);
+                        if (rf != null && rf.canReceive()) sink = rf;
+                    }
+                    if (sink != null) {
+                        var selected = sink;
+                        pushEnergy(output, Math.min(Integer.MAX_VALUE, output.externalExtractLimit()),
+                            amount -> selected.receiveEnergy((int) amount, false));
+                    }
+                }
             }
         } finally {
             unlock(contexts);
         }
+    }
+
+    private static void pushEnergy(EnergyBuffer output, long limit, LongUnaryOperator receiver) {
+        long offered = output.extractEnergy(limit, Actionable.SIMULATE);
+        var reservation = offered > 0 ? output.reserveTransfer(offered, false) : null;
+        if (reservation != null) settle(output.context(), reservation, receiver);
     }
 
     private static void settle(StorageContext context, NativeTransferReservation reservation, LongUnaryOperator external) {
@@ -241,12 +270,14 @@ public final class HatchAutoTransfer {
             var neighbor = world.getTileEntity(position);
             if (neighbor == null || neighbor.isInvalid()) continue;
             var face = direction.getOpposite();
-            var remote = neighbor.getCapability(CapabilityEnergy.ENERGY, face);
-            if (remote == null) continue;
-            var contexts = peerContexts(neighbor, face, HatchCapabilities.findResource(neighbor, face));
             boolean inputEnabled = host.autoInput(), outputEnabled = host.autoOutput();
-            energy(input, output, remote, contexts, host.mode().hasInput() && inputEnabled,
-                host.mode().hasOutput() && outputEnabled,
+            boolean pull = input != null && inputEnabled, push = output != null && outputEnabled;
+            var fluxPlug = push ? EnergyCompatibility.fluxPlug(neighbor, face) : null;
+            boolean checkLegacy = pull || push && fluxPlug == null;
+            var forge = checkLegacy ? neighbor.getCapability(CapabilityEnergy.ENERGY, face) : null;
+            if (forge == null && fluxPlug == null && !EnergyCompatibility.hasRedstoneFlux(neighbor)) continue;
+            var contexts = peerContexts(neighbor, face, HatchCapabilities.findResource(neighbor, face));
+            energy(input, output, forge, neighbor, face, fluxPlug, contexts, pull, push,
                 () -> current(world, host.getPos(), host) && current(world, position, neighbor)
                     && host.inputStorage() == input && host.outputStorage() == output
                     && host.autoInput() == inputEnabled && host.autoOutput() == outputEnabled);

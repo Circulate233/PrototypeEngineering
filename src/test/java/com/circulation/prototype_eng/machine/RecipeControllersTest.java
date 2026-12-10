@@ -18,7 +18,11 @@ import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -51,6 +55,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -221,6 +226,58 @@ class RecipeControllersTest {
         assertEquals(3, hatch.output().amount(product));
         assertEquals(157, energy.savedEnergy(), "Retrying END cannot charge another TICK");
         assertTrue(restored.activeProcesses().isEmpty());
+    }
+
+    @Test
+    void crossRecipeRegressionOnlyChangesRejectedMemberAndDoesNotRepeatSettledFe() {
+        var owner = new CrossRecipeController();
+        allowance(owner, 2, 1);
+        var energy = new EnergyBuffer(100, () -> {});
+        energy.receiveEnergy(100, Actionable.MODULATE);
+        owner.components().put(MachineHatches.TYPE, new MachineHatches(List.of(), List.of(energy), List.of()));
+        var host = owner.createRecipeHost(List.of(new WorkSlotDefinition("first", Set.of()), new WorkSlotDefinition("second", Set.of())), Set.of());
+        var fail = new AtomicBoolean();
+        var message = new TextComponentString("Blocked member");
+        var first = new RecipeBuilder(id("rewinding_member"), 3)
+            .addRequirement(RecipeRequirements.ENERGY.requirement(id("first_energy"), new EnergyRequirement(6, 0, 0, 0, false)))
+            .onEvent(RecipeTickEvent.class, event -> fail.get() && event.phase() == RecipeEvent.Phase.PRE
+                ? ProcessResult.blocked(message) : ProcessResult.SUCCESS)
+            .onEvent(RecipeFailureEvent.class, event -> {
+                event.regressProgress(Double.MAX_VALUE);
+                return ProcessResult.SUCCESS;
+            }).build();
+        var peerSawRollback = new AtomicBoolean();
+        var second = new RecipeBuilder(id("unaffected_member"), 3)
+            .addRequirement(RecipeRequirements.ENERGY.requirement(id("second_energy"), new EnergyRequirement(9, 0, 0, 0, false)))
+            .onEvent(RecipeFailureEvent.class, event -> {
+                assertFalse(event.canChangeProgress());
+                assertThrows(IllegalStateException.class, event::resetProgress);
+                peerSawRollback.set(true);
+                return ProcessResult.SUCCESS;
+            }).build();
+        var rewinding = new RecipeProcess(owner, first, 4);
+        var peer = new RecipeProcess(owner, second, 9);
+        rewinding.attributes().setResolvedBase(StandardMachineAttributes.PROCESS_PARALLELISM, 1);
+        peer.attributes().setResolvedBase(StandardMachineAttributes.PROCESS_PARALLELISM, 1);
+        assertTrue(host.start(rewinding));
+        assertTrue(host.start(peer));
+        host.tickProcesses();
+        assertEquals(1, rewinding.state().progress());
+        assertEquals(1, peer.state().progress());
+        long afterFirstTick = energy.storedEnergy();
+
+        fail.set(true);
+        host.tickProcesses();
+        assertTrue(peerSawRollback.get());
+        assertEquals(0, rewinding.state().progress());
+        assertEquals(1, peer.state().progress());
+        assertEquals(afterFirstTick, energy.storedEnergy());
+
+        fail.set(false);
+        for (int tick = 0; tick < first.durationTicks(); tick++) host.tickProcesses();
+        assertEquals(100 - 6 - 9, energy.storedEnergy());
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, rewinding.state().lifecycle());
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, peer.state().lifecycle());
     }
 
     @Test

@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-10 接入 Flux Networks 原生长整数传输、IC2 EU 电网和 Redstone Flux 收发。仅安装 Mekanism 时注册与 MEKEng 格式兼容的气体 Key 及 AE 处理器，MEKEng 已加载时让其注册。Java/ZS 失败事件支持清零、倒退及指定重试进度。完整 build/Spotless、2,078 项测试、真实 MEKEng 双向编解码、本机 IDEA 检查及构建已完成。入口为 [能源与气体兼容](mod-compatibility.md)、[配方事件](recipes.md#类型化配方事件与原生消息)及[验证记录](implementation-status.md#2026-12-10-能源模组mekanism-气体与配方失败进度)。下一步游戏内复验三种能源网络、气体用法和界面显示。
+
 - 2026-12-10 接入 Applied Flux Supergiant 正式构件，通用输入仓和混合仓输入侧的 FE Key 可通过公开能源职责成型并驱动普通 FE 配方；输出隔离、资源与能源共用余额和预留、独立能源优先、视图身份缓存及可选加载已实现。完整 build/Spotless、2,074 项测试、8 Java 与依赖配置本机 IDEA 全级零诊断及项目构建通过。入口为 [Applied Flux 用法](applied-flux.md)及[验证记录](implementation-status.md#2026-12-10-applied-flux-fe-key-能源输入)。下一步游戏内复验实际 AE 导入、GUI 同步、拆装和重进。
 
 - 2026-12-10 标准机器自动生成装配，processing/crossRecipeProcessing 自动选择控制器并绑定工作槽保存和扫描器重建；自定义工厂与组件 codec 可直接在类型中声明，显式装配优先。默认存档版本稳定为 "1"，ZS 增加 register()。完整 build/Spotless、2,067 项测试、8 Java 本机 IDEA 全级零诊断及项目构建通过，Java 文档示例实际编译通过。补丁版本 v0.1.3。入口为[机器声明](../api.md)及[验证记录](implementation-status.md#2026-12-10-标准机器自动装配与恢复)。下一步游戏内复验保存重进及配方继续执行。

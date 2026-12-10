@@ -366,6 +366,8 @@ ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, 
 
 机器、配方及配方池可按事件类注册 check、start、tick、finish、failure 与 outputs 回调。控制回调返回 ProcessResult，成功继续执行，暂停或失败回滚当前阶段；失败可选择保留进程重试或终止。错误消息采用 ITextComponent，由客户端按本地语言解释。类名、阶段、事务与实际材料视图见[类型化事件](docs/recipes.md#类型化配方事件与原生消息)。
 
+在 `RecipeFailureEvent` 中检查 `canChangeProgress()` 后，可调用 `resetProgress()`、`regressProgress(amount)` 或 `setRetryProgress(target)`。回调保留进程重试时应用指定进度，已经结算的阶段保持原样。
+
 自定义包通过 api.sync.PacketRegistry 按载荷类与资源 ID 注册，PacketType 提供客户端和服务端发送、广播、范围及跟踪目标，收包回调在主线程执行。ZS 可使用相同网络通道注册缓冲区式包。完整注册与收发方法见[自定义网络包](docs/script-packets.md)。
 
 TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeInfoRegistrationEvent` 注册，支持按机器类型或方块实体类追加和替换显示，采集和正文直接采用 AE 的 `ServerDataProvider`、`BodyProvider`。机器采集经过安全边界，以独立 NBT 传递给正文方法；注册和方法引用示例见 [TOP 兼容与扩展](docs/top-integration.md)。AE2S 最低版本为 1.1.3，正文可直接使用其布局、物品、图标、实体及 long 进度绘制 API。原生 TOP 注册通过 AE 的 TopIntegration 服务执行，自定义文本在同一正文节点插入并沿用 AE TextComponents 编解码。ZS 提供 mods.prototype_eng.top.ProbeInformation 注册入口、Builder 和五类样式包装，采集返回独立 IData map，所有子构建器在正文回调结束后失效。

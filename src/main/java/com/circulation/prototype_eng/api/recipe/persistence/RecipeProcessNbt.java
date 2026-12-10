@@ -117,6 +117,7 @@ public final class RecipeProcessNbt {
         var tag = new NBTTagCompound();
         tag.setString("Lifecycle", state.lifecycle().name());
         tag.setDouble("Progress", state.progress());
+        if (state.highestProgress() > state.progress()) tag.setDouble("HighestProgress", state.highestProgress());
         tag.setLong("SuccessfulTicks", state.successfulTicks());
         tag.setBoolean("Started", state.started());
         tag.setTag("Result", ProcessResultNbt.INSTANCE.encode(state.result()));
@@ -125,9 +126,15 @@ public final class RecipeProcessNbt {
 
     private static RecipeProcess.State readState(NBTTagCompound tag) {
         var decoded = ProcessResultNbt.INSTANCE.decode(tag.getCompoundTag("Result"));
+        double progress = tag.getDouble("Progress");
+        double highestProgress = progress;
+        if (tag.hasKey("HighestProgress")) {
+            if (!tag.hasKey("HighestProgress", Constants.NBT.TAG_DOUBLE))
+                throw new IllegalArgumentException("Invalid highest recipe progress tag");
+            highestProgress = tag.getDouble("HighestProgress");
+        }
         return new RecipeProcess.State(RecipeProcess.Lifecycle.valueOf(tag.getString("Lifecycle")),
-            tag.getDouble("Progress"), tag.getLong("SuccessfulTicks"), decoded,
-            tag.getBoolean("Started"));
+            progress, tag.getLong("SuccessfulTicks"), decoded, tag.getBoolean("Started"), highestProgress);
     }
 
     private static void add(Map<ResourceLocation, Binding<?>> bindings, Binding<?> binding) {

@@ -472,6 +472,7 @@ final class TemperatureRules {
             return ProcessResult.success();
         });
         builder.onEvent(RecipeFailureEvent.class, event -> {
+            if (event.canChangeProgress()) event.regressProgress(1);
             return ProcessResult.failure(false, event.cause());
         });
     }
@@ -494,11 +495,18 @@ builder.onRecipePreTick(function(event as TickEvent) {
     return Result.success();
 });
 builder.onRecipeFailure(function(event as FailureEvent) {
+    if (event.canChangeProgress) {
+        event.regressProgress(1.0);
+    }
     return Result.failure(false, Text.literal("检查机器状态：").append(event.cause));
 });
 ~~~
 
 控制回调必须返回非空结果。Java 返回 ProcessResult，ZS 返回 Result；成功返回 success()，继续后续处理器。blocked(message) 保留进度并等待下次调度；failure(false, message) 显示失败并保留配方，后续可以重试；failure(true, message) 终止本次配方。普通控制事件收到第一个拒绝结果就停止同次分发，暂停和失败均回滚当前阶段，之前成功执行的阶段已经结算。outputs 回调仅修改结束产物列表，不返回控制结果。
+
+`RecipeFailureEvent` 可指定同一配方重试时的进度。Java 和 ZS 都提供 `resetProgress()`、`regressProgress(amount)` 和 `setRetryProgress(target)`。`canChangeProgress` 表示当前事件允许调整，`progress` 是失败前的进度，`retryProgress` 是回调当前指定的进度。数量以已应用速度倍率的工作 tick 计算。`regressProgress` 最多退到零，`setRetryProgress` 只接受零到失败前进度之间的有限值。
+
+进度调整在执行中的 TICK 或 END 阶段被拒绝、回滚完成且进程保留重试时生效。START 失败、材料执行和协作提交冲突不支持调整。成功 tick 计数以及已经提交的输入和输出保持原值，普通逐 tick 需求在下一次成功执行时继续结算。再次达到已结算的进度区间时，进度检查点和跨配方批次按进度分摊的 FE 不会重复结算。终止配方仍按原有失败流程执行。保存时会在需要时记录已经达到的最高进度，旧存档使用现有进度作为初始最高进度。
 
 失败回调读取 cause、destructRecipe 和 result，并返回保留或替换结果。返回 event.result 保留当前拒绝结果；返回 blocked 或 failure 替换原因和终止策略，后续失败处理器能读取已替换的结果。失败回调中的 success() 表示该处理器没有替换意见，保留当前拒绝；已经回滚的阶段不能通过此回调标记为完成。重试必须重新执行完整阶段，禁止跳过支付和产物结算。
 

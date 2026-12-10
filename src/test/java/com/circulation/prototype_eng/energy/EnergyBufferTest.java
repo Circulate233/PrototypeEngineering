@@ -5,8 +5,57 @@ import com.circulation.prototype_eng.api.storage.HatchMode;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class EnergyBufferTest {
+    @Test
+    void nativeLongTransferSharesBalanceWithOrdinaryFeAndReservation() {
+        long limit = 3L * Integer.MAX_VALUE;
+        var buffer = new EnergyBuffer(2 * limit, limit, limit, () -> {});
+        var forge = new ForgeEnergyPort(buffer, HatchMode.MIXED);
+        assertEquals(limit, NativeEnergyPort.transfer(buffer, Long.MAX_VALUE, true, true));
+        assertEquals(0, buffer.savedEnergy());
+        assertEquals(limit, NativeEnergyPort.transfer(buffer, Long.MAX_VALUE, true, false));
+        assertEquals(Integer.MAX_VALUE, forge.extractEnergy(Integer.MAX_VALUE, false));
+
+        var reservation = buffer.reserveExtractEnergy(buffer.energySnapshot(), Integer.MAX_VALUE).reservation();
+        assertNotNull(reservation);
+        assertEquals(Integer.MAX_VALUE, NativeEnergyPort.transfer(buffer, Long.MAX_VALUE, false, false));
+        assertEquals(Integer.MAX_VALUE, buffer.savedEnergy());
+        buffer.context().lock();
+        try {
+            reservation.rollback();
+        } finally {
+            buffer.context().unlock();
+        }
+        assertEquals(Integer.MAX_VALUE, NativeEnergyPort.transfer(buffer, Long.MAX_VALUE, false, false));
+        assertEquals(0, buffer.savedEnergy());
+    }
+
+    @Test
+    void externalOfferKeepsUnspentEnergyInSavedBalanceUntilDraw() {
+        var buffer = new EnergyBuffer(1_000, 1_000, 750, () -> {});
+        buffer.restore(1_000);
+        var context = buffer.context();
+        context.lock();
+        try {
+            var offer = buffer.reserveExportOffer(1_000);
+            assertNotNull(offer);
+            assertEquals(1_000, buffer.savedEnergy());
+            assertEquals(250, NativeEnergyPort.transfer(buffer, 750, false, false));
+            offer.debit(100);
+            offer.debit(150);
+            assertEquals(500, buffer.savedEnergy());
+            assertEquals(0, buffer.extractEnergy(1, Actionable.SIMULATE));
+            offer.release();
+            assertFalse(buffer.hasTransferReservation());
+            assertEquals(500, buffer.extractEnergy(750, Actionable.MODULATE));
+        } finally {
+            context.unlock();
+        }
+    }
+
     @Test
     void forgeTransfersAndMachineConsumptionShareOneLongBalance() {
         int[] notifications = {0};

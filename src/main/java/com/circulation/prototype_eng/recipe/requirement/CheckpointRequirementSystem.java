@@ -11,6 +11,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransacti
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * PM's complete child lifecycle within one outer-stage settlement boundary. The owner yields each
@@ -49,9 +50,10 @@ public final class CheckpointRequirementSystem implements RecipeRequirementSyste
         if (checkpoint.time() == 0) {
             return RequirementTransaction.SUCCESS;
         }
-        var tick = process.tickContext();
+        var tick = Objects.requireNonNull(process.tickContext(), "Checkpoint requires an active tick");
         boolean crossed = checkpoint.scaleWithProcess()
-            ? tick.progressBefore() < checkpoint.time() && tick.progressAfter() >= checkpoint.time()
+            ? Math.max(tick.progressBefore(), process.state().highestProgress()) < checkpoint.time()
+                && tick.progressAfter() >= checkpoint.time()
             : tick.indexBefore() < checkpoint.time() && tick.indexAfter() >= checkpoint.time();
         return crossed ? acquireLifecycle(process, checkpoint.requirement(), tick) : RequirementTransaction.SUCCESS;
     }

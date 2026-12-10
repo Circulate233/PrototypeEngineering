@@ -1,5 +1,15 @@
 # 实施进度
 
+## 2026-12-10 能源模组、Mekanism 气体与配方失败进度
+
+能源仓接入 Flux Networks 的原生 `long` Point/Plug 接口及主动送电、IC2 Experimental 的 EU 电网及原生注册事件、CoFH Redstone Flux 的被动接口和主动收发。各接口共用原方向余额、预留和外部限额。IC2 对输出报价保留余额，实际抽取后释放未取部分。用法见 [能源模组兼容](mod-compatibility.md)。
+
+仅安装 Mekanism 时，PE 注册包内气体 Key、通用库存、容器、AE 传输和客户端展示处理，类型 ID 为 `mekeng:gas`。检测到 MEKEng 时跳过整套注册。使用实际 Mekanism CE Unofficial 和 MEKEng 1.2.1 原构件对照两个气体身份，资源 ID、计量元数据、原生 NBT、AE 通用 NBT 和包体字节一致，双向解码通过。记录在 `build/mek-compat-check/compare.log`。
+
+Java 和 ZS 失败事件增加清零、倒退和设置重试进度。仅在运行阶段拒绝并完成回滚且保留进程时更新进度。成功 tick 数、已结算的进度检查点与跨配方归一化 FE 保留。实际回退和恢复、跨配方耗能与真实 ZS 调用已纳入测试。用法见 [类型化配方事件](recipes.md#类型化配方事件与原生消息)。
+
+Java 25 离线 `spotlessApply build spotlessCheck` 成功，331 个测试组、2,078 项测试，失败、错误、跳过均为零，见 `build/compat-build-final.log`。本机 IDEA 对 32 个文件逐一全级检查，31 个无诊断。既有 ZS 测试文件的 15 条限定符检查和 5 条警告均位于本轮改动之外。IDEA 项目构建成功。实际游戏内的能源网络、气管和 JEI 显示待复验。
+
 ## 2026-12-10 Applied Flux FE Key 能源输入
 
 按用户恢复的兼容需求接入 Applied Flux Supergiant，使用 CurseForge 项目 1779410、文件 9402938 的正式 1.0.0 Jar。依赖为可选编译与开发运行，生产包不内嵌，保留 after:appflux 加载关系。CommonProxy 在 postInit 确认附属已加载后初始化 integration.appflux，沿用附属注册的 FluxKeyType 和 FluxKey.of(EnergyType.FE)，数量 1 对应 1 FE。

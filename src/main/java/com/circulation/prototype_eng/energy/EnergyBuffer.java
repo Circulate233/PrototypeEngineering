@@ -198,6 +198,71 @@ public final class EnergyBuffer implements EnergyHatch {
         }
     }
 
+    @Nullable ExportOffer reserveExportOffer(long maximum) {
+        context.requireOrdinaryLock();
+        long amount = context.isValid() ? Math.min(maximum, Math.min(maxExtract, stored - reservedExtract)) : 0;
+        if (amount <= 0) return null;
+        if (activeReservations == Integer.MAX_VALUE || externalReservations == Integer.MAX_VALUE)
+            throw new IllegalStateException("Too many active energy offers");
+        context.reserveChanges(1);
+        reservedExtract += amount;
+        activeReservations++;
+        externalReservations++;
+        context.changed();
+        return new ExportOffer(this, amount);
+    }
+
+    static final class ExportOffer {
+        private final EnergyBuffer buffer;
+        private long remaining;
+
+        private ExportOffer(EnergyBuffer buffer, long amount) {
+            this.buffer = buffer;
+            remaining = amount;
+        }
+
+        StorageContext context() {
+            return buffer.context;
+        }
+
+        long remaining() {
+            return remaining;
+        }
+
+        void debit(long amount) {
+            var context = buffer.context;
+            context.requireLock();
+            if (!context.isValid() || amount <= 0 || amount > remaining)
+                throw new IllegalStateException("Energy debit exceeds the active offer");
+            boolean terminal = amount == remaining;
+            if (terminal) context.requireReservedChange(1);
+            else context.requireChange();
+            buffer.stored -= amount;
+            buffer.reservedExtract -= amount;
+            remaining -= amount;
+            if (terminal) {
+                releaseCounts();
+                context.reservedChanged(1, true);
+            } else context.changed();
+        }
+
+        void release() {
+            var context = buffer.context;
+            context.requireLock();
+            if (remaining == 0) return;
+            context.requireReservedChange(1);
+            buffer.reservedExtract -= remaining;
+            remaining = 0;
+            releaseCounts();
+            context.reservedChanged(1, true);
+        }
+
+        private void releaseCounts() {
+            buffer.activeReservations--;
+            buffer.externalReservations--;
+        }
+    }
+
     private ReservationResult reserve(EnergySnapshot snapshot, long amount, boolean receive) {
         if (amount <= 0) {
             throw new IllegalArgumentException("An energy reservation needs a positive amount");

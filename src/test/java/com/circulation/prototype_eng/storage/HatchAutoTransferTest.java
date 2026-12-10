@@ -292,12 +292,12 @@ class HatchAutoTransferTest {
         };
         var peerContexts = List.of(new StorageContext(() -> {
         }));
-        HatchAutoTransfer.energy(input, output, remote, peerContexts, true, true, () -> true);
+        HatchAutoTransfer.energy(input, output, remote, null, null, null, peerContexts, true, true, () -> true);
         assertEquals(4, input.storedEnergy());
         assertEquals(37, output.storedEnergy());
         assertEquals(99, remote.amount);
         assertEquals(2, remote.calls);
-        HatchAutoTransfer.energy(input, output, remote, peerContexts, true, true, () -> true);
+        HatchAutoTransfer.energy(input, output, remote, null, null, null, peerContexts, true, true, () -> true);
         assertEquals(2, remote.calls);
     }
 

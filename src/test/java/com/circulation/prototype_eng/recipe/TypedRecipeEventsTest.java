@@ -4,14 +4,17 @@ import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKeyType;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import java.util.Set;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
@@ -21,9 +24,14 @@ import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import com.circulation.prototype_eng.api.storage.HatchMode;
+import com.circulation.prototype_eng.api.storage.ResourceReservation;
+import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
@@ -32,6 +40,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentString;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -56,14 +65,13 @@ class TypedRecipeEventsTest {
 
     @Test
     void machineRejectionStopsLaterCallbacksAndFailureSuccessDoesNotCompleteRolledBackWork() {
-        var callbacks = new java.util.ArrayList<String>();
-        var type = com.circulation.prototype_eng.api.machine.MachineType.builder(
-                id("ordered_machine"), com.circulation.prototype_eng.localization.RecipeText.Cancelled, id("shape"))
-            .onEvent(RecipeTickEvent.class, event -> {
+        var callbacks = new ArrayList<String>();
+        var type = MachineType.builder(id("ordered_machine"), RecipeText.Cancelled, id("shape"))
+            .onEvent(RecipeTickEvent.class, _ -> {
                 callbacks.add("reject");
                 return ProcessResult.failure(true, new TextComponentString("Rejected"));
             })
-            .onEvent(RecipeTickEvent.class, event -> {
+            .onEvent(RecipeTickEvent.class, _ -> {
                 callbacks.add("later-machine");
                 return ProcessResult.SUCCESS;
             })
@@ -73,7 +81,7 @@ class TypedRecipeEventsTest {
                 return ProcessResult.SUCCESS;
             }).build();
         var recipe = new RecipeBuilder(id("ordered_recipe"), 1)
-            .onEvent(RecipeTickEvent.class, event -> {
+            .onEvent(RecipeTickEvent.class, _ -> {
                 callbacks.add("later-recipe");
                 return ProcessResult.SUCCESS;
             }).build();
@@ -95,10 +103,10 @@ class TypedRecipeEventsTest {
         var recipe = new RecipeBuilder(id("throw"), 1).onEvent(RecipeTickEvent.class, event -> {
             stock.context().lock();
             try {
-                var token = stock.reserveExtract(stock.snapshot(), RAW, 2).reservation();
-                event.addTransaction(new com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction() {
+                var token = Objects.requireNonNull(stock.reserveExtract(stock.snapshot(), RAW, 2).reservation());
+                event.addTransaction(new RequirementTransaction() {
                     @Override public ProcessResult result() { return ProcessResult.SUCCESS; }
-                    @Override public List<? extends com.circulation.prototype_eng.api.storage.ResourceReservation> reservations() { return List.of(token); }
+                    @Override public List<? extends ResourceReservation> reservations() { return List.of(token); }
                     @Override public void commit() {}
                     @Override public void rollback() {}
                 });
@@ -147,8 +155,8 @@ class TypedRecipeEventsTest {
     void poolClassRegistrationPreservesTerminalFailureAndDoesNotRunAgain() {
         var attempts = new AtomicInteger();
         var source = new RecipeBuilder(id("terminal"), 1).build();
-        var configured = new com.circulation.prototype_eng.api.recipe.DefaultRecipePool(id("pool"), "tests.pool", List.of(source))
-            .withEvent(RecipeTickEvent.class, event -> {
+        var configured = new DefaultRecipePool(id("pool"), "tests.pool", List.of(source))
+            .withEvent(RecipeTickEvent.class, _ -> {
                 attempts.incrementAndGet();
                 return ProcessResult.failure(true, new TextComponentString("Discard this execution"));
             });
@@ -178,13 +186,12 @@ class TypedRecipeEventsTest {
                 if (event.phase() == RecipeEvent.Phase.PRE) event.setParallelism(3);
                 return ProcessResult.SUCCESS;
             })
-            .onEvent(RecipeStartEvent.class, event -> {
+            .onEvent(RecipeStartEvent.class, _ -> {
                 starts.incrementAndGet();
                 return ProcessResult.SUCCESS;
             })
-            .onEvent(RecipeTickEvent.class, event -> {
-                return ready.get() ? ProcessResult.SUCCESS : ProcessResult.blocked(new TextComponentString("Waiting"));
-            }).build();
+            .onEvent(RecipeTickEvent.class, _ -> ready.get() ? ProcessResult.SUCCESS : ProcessResult.blocked(new TextComponentString("Waiting")))
+            .build();
         var process = new RecipeProcess(machine, recipe, 42);
         assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process));
         assertEquals(1, process.attributes().value(StandardMachineAttributes.PROCESS_PARALLELISM, 1));
@@ -226,6 +233,57 @@ class TypedRecipeEventsTest {
         assertEquals("Paused by failure handler", process.state().result().message().getUnformattedText());
         assertSame(ProcessResult.SUCCESS, process.tick());
         assertEquals(2, Objects.requireNonNull(output.output()).availableAmount(RESULT));
+    }
+
+    @Test
+    void resetAndRestoreKeepCommittedCheckpointAndStartIoWithoutReplayingThem() {
+        var input = hatch(HatchMode.INPUT);
+        var output = hatch(HatchMode.OUTPUT);
+        var stock = Objects.requireNonNull(input.input());
+        var products = Objects.requireNonNull(output.output());
+        stock.insert(RAW, 10, Actionable.MODULATE);
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(input, output), List.of(), List.of()));
+        var checkpointIo = RecipeRequirements.RESOURCES.requirement(id("checkpoint_io"),
+            new ResourceRequirement(List.of(), List.of(new GenericStack(RESULT, 3))));
+        var selection = RecipeRequirements.SELECTIVE.requirement(id("checkpoint_selection"), new SelectiveRequirement(List.of(checkpointIo)));
+        var fail = new AtomicBoolean();
+        var recipe = new RecipeBuilder(id("checkpoint_rewind"), 4)
+            .addRequirement(RecipeRequirements.RESOURCES.requirement(id("base_io"),
+                new ResourceRequirement(List.of(new GenericStack(RAW, 2)), List.of(), List.of(new GenericStack(RESULT, 1)), List.of(), false)))
+            .addRequirement(RecipeRequirements.CHECKPOINT.requirement(id("checkpoint"), new CheckpointRequirement(2, selection, true)))
+            .onEvent(RecipeTickEvent.class, event -> fail.get() && event.phase() == RecipeEvent.Phase.POST
+                ? ProcessResult.failure(false, new TextComponentString("Interrupted")) : ProcessResult.SUCCESS)
+            .onEvent(RecipeFailureEvent.class, event -> {
+                assertTrue(event.canChangeProgress());
+                assertThrows(IllegalArgumentException.class, () -> event.setRetryProgress(Double.NaN));
+                assertThrows(IllegalArgumentException.class, () -> event.setRetryProgress(event.progress() + 1));
+                event.resetProgress();
+                return ProcessResult.SUCCESS;
+            }).build();
+        var codec = RecipeProcessNbt.builder(recipe, "rewind")
+            .resources(new ResourceKeyNbt(location -> location.equals(TYPE.getId()) ? TYPE : null)).build();
+        var process = new RecipeProcess(machine, recipe, 33);
+        assertSame(ProcessResult.SUCCESS, process.tick());
+        assertSame(ProcessResult.SUCCESS, process.tick());
+        assertEquals(5, products.amount(RESULT));
+        assertEquals(process.state(), codec.decode(machine, codec.encode(process)).state());
+
+        fail.set(true);
+        assertTrue(process.tick().failed());
+        assertEquals(0, process.state().progress());
+        assertEquals(2, process.state().successfulTicks());
+        assertEquals(5, products.amount(RESULT));
+        var restored = codec.decode(machine, codec.encode(process));
+        assertEquals(process.identity(), restored.identity());
+        assertEquals(process.state(), restored.state());
+
+        fail.set(false);
+        for (int tick = 0; tick < recipe.durationTicks(); tick++) assertSame(ProcessResult.SUCCESS, restored.tick());
+        assertEquals(8, stock.amount(RAW));
+        assertEquals(9, products.amount(RESULT));
+        assertEquals(6, restored.state().successfulTicks());
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, restored.state().lifecycle());
     }
 
     @Test

@@ -274,7 +274,7 @@ public final class RecipeProcess {
 
     public static RecipeProcess restoredMaterialCycle(MachineInstance owner, MachineRecipe recipe, long seed,
                                                       ProbabilityTuning tuning, State state, MachineHatches hatches, UUID identity) {
-        if (recipe.durationTicks() != 1 || state.successfulTicks() > 1
+        if (recipe.durationTicks() != 1 || state.successfulTicks() > 1 || state.highestProgress() != state.progress()
             || state.successfulTicks() == 0 && state.progress() != 0
             || state.lifecycle() == Lifecycle.COMPLETED && state.successfulTicks() != 1) {
             throw new IllegalArgumentException("Invalid material cycle definition or confirmed state");
@@ -758,7 +758,7 @@ public final class RecipeProcess {
         }
         ticking = true;
         try {
-            state = new State(Lifecycle.CANCELLED, state.progress(), state.successfulTicks(), reason, state.started());
+            state = new State(Lifecycle.CANCELLED, state.progress(), state.successfulTicks(), reason, state.started(), state.highestProgress());
             clearPureFacts();
             RecipeAbortCleanup.run(this);
             publishExecution(RecipeExecutionEvent.Kind.CANCELLED, null, reason);
@@ -1856,8 +1856,8 @@ public final class RecipeProcess {
                 case START ->
                     new State(Lifecycle.RUNNING, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS);
                 case TICK -> before;
-                case END ->
-                    new State(Lifecycle.COMPLETED, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS);
+                case END -> new State(Lifecycle.COMPLETED, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS,
+                    true, before.highestProgress());
             };
             tick = null;
             if (phase == RecipeStage.TICK) {
@@ -2195,7 +2195,9 @@ public final class RecipeProcess {
         private void captureTick(double speed) {
             if (session.process.crossRecipeTiming != null && session.process.owner instanceof CrossRecipeController cross)
                 speed = cross.batchSpeed();
-            next = new State(Lifecycle.RUNNING, before.progress() + Math.max(0, speed), nextSuccessfulTicks, ProcessResult.SUCCESS);
+            double progress = before.progress() + Math.max(0, speed);
+            next = new State(Lifecycle.RUNNING, progress, nextSuccessfulTicks, ProcessResult.SUCCESS, true,
+                Math.max(before.highestProgress(), progress));
             tick = new Tick(before.progress(), next.progress(), before.successfulTicks(), next.successfulTicks());
         }
 
@@ -2515,6 +2517,7 @@ public final class RecipeProcess {
                 return;
             }
             ProcessResult result = acquisition.result();
+            boolean rejectedByStage = result != ProcessResult.SUCCESS;
             if (phase == RecipeStage.TICK) {
                 process.lastEnergyInput = committed ? energyInput : BigInteger.ZERO;
                 process.lastEnergyOutput = committed ? energyOutput : BigInteger.ZERO;
@@ -2545,10 +2548,15 @@ public final class RecipeProcess {
                 process.clearPureFacts();
             }
             if (result != ProcessResult.SUCCESS) {
-                result = RecipeEvents.failure(process, phase, result);
+                var failure = RecipeEvents.failure(process, phase, result, rejectedByStage);
+                double progress = before.progress();
+                if (failure != null) {
+                    result = failure.result();
+                    if (!(result instanceof ProcessResult.Failure)) progress = failure.retryProgress();
+                }
                 session.stopped = true;
                 process.state = new State(result instanceof ProcessResult.Failure ? Lifecycle.FAILED : before.lifecycle(),
-                    before.progress(), before.successfulTicks(), result, before.started());
+                    progress, before.successfulTicks(), result, before.started(), before.highestProgress());
                 if (result instanceof ProcessResult.Failure) {
                     process.clearPureFacts();
                     RecipeAbortCleanup.run(process);
@@ -2934,19 +2942,24 @@ public final class RecipeProcess {
     }
 
     /**
-     * Progress is absolute scaled work ticks; successfulTicks is the unscaled deterministic clock.
+     * Progress measures scaled work. The high-water mark preserves previous IO settlements after a regression.
      */
     public record State(Lifecycle lifecycle, double progress, long successfulTicks, ProcessResult result,
-                        boolean started) {
+                        boolean started, double highestProgress) {
+        public State(Lifecycle lifecycle, double progress, long successfulTicks, ProcessResult result, boolean started) {
+            this(lifecycle, progress, successfulTicks, result, started, progress);
+        }
+
         public State(Lifecycle lifecycle, double progress, long successfulTicks, ProcessResult result) {
             this(lifecycle, progress, successfulTicks, result, lifecycle == Lifecycle.RUNNING || lifecycle == Lifecycle.COMPLETED);
         }
 
         public State {
-            if (!Double.isFinite(progress) || progress < 0 || successfulTicks < 0) {
+            if (!Double.isFinite(progress) || progress < 0 || successfulTicks < 0
+                || !Double.isFinite(highestProgress) || highestProgress < progress) {
                 throw new IllegalArgumentException("Invalid process progress");
             }
-            if (!started && (progress != 0 || successfulTicks != 0) || lifecycle == Lifecycle.NEW && started
+            if (!started && (highestProgress != 0 || successfulTicks != 0) || lifecycle == Lifecycle.NEW && started
                 || (lifecycle == Lifecycle.RUNNING || lifecycle == Lifecycle.COMPLETED) && !started
                 || (lifecycle == Lifecycle.FAILED || lifecycle == Lifecycle.CANCELLED) != (result instanceof ProcessResult.Failure)
                 || lifecycle == Lifecycle.COMPLETED && result != ProcessResult.SUCCESS) {

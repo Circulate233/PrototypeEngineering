@@ -2,6 +2,8 @@ package com.circulation.prototype_eng.integration.jei;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
 import ae2.api.integrations.hei.IngredientConverters;
+import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
+import net.minecraftforge.fml.common.Loader;
 import ae2.container.me.patternencode.ContainerPEATerm;
 import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
@@ -523,6 +525,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
 
     @Override
     public void registerIngredients(IModIngredientRegistration registration) {
+        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerIngredients();
         JeiEnergyIngredients.register(registration);
     }
 

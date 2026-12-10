@@ -28,6 +28,7 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * PM's independent FE start/tick/end IO, with each source counted once per operation.
@@ -42,10 +43,11 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
             if (stage != RecipeStage.TICK) return RequirementTransaction.SUCCESS;
             var offsets = timing.energyOffsets().get(process.requirementPath());
             var payload = requirement.payload();
+            var tick = batchEnergyTick(process);
             input = timing.portion(CrossRecipeBatch.energyTotal(payload.input(), payload.inputPerTick(),
-                process.recipe().durationTicks(), timing.parallelism()), offsets.input(), process.tickContext());
+                process.recipe().durationTicks(), timing.parallelism()), offsets.input(), tick);
             output = timing.portion(CrossRecipeBatch.energyTotal(payload.output(), payload.outputPerTick(),
-                process.recipe().durationTicks(), timing.parallelism()), offsets.output(), process.tickContext());
+                process.recipe().durationTicks(), timing.parallelism()), offsets.output(), tick);
         }
         if (input == 0 && output == 0) {
             return RequirementTransaction.SUCCESS;
@@ -74,6 +76,13 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
             ReservedRequirement.rollbackAfterFailure(reservations, failure);
             throw failure;
         }
+    }
+
+    private static RecipeProcess.Tick batchEnergyTick(RecipeProcess process) {
+        var tick = Objects.requireNonNull(process.tickContext(), "Batch energy requires an active tick");
+        double settled = process.state().highestProgress();
+        if (settled <= tick.progressBefore()) return tick;
+        return new RecipeProcess.Tick(settled, Math.max(settled, tick.progressAfter()), tick.indexBefore(), tick.indexAfter());
     }
 
     private static RequirementTransaction metered(RecipeProcess process, ProcessResult result, List<ResourceReservation> tokens, long input, long output) {
@@ -216,7 +225,7 @@ public final class EnergyRequirementSystem implements RecipeRequirementSystem<En
         var device = process.owner().networkDevice();
         double networkEnergy = device == null ? 1 : device.energyMultiplier();
         var offsets = batched ? timing.energyOffsets().get(process.requirementPath()) : null;
-        var tick = batched ? process.tickContext() : null;
+        var tick = batched ? batchEnergyTick(process) : null;
         int originalDuration = process.recipe().durationTicks();
         return new RequirementPreparation() {
             @Nullable

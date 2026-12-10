@@ -21,6 +21,8 @@ dependencies {
     }
     modImplementation(files(tasks.named('prepareCraftTweakerDistribution')))
     modCompileOnly('curse.maven:industrialcraft-2-242638:3078604') { transitive = false }
+    modCompileOnly('curse.maven:flux-networks-248020:3178199') { transitive = false }
+    modCompileOnly('curse.maven:mekanism-ce-unofficial-840735:9339590') { transitive = false }
     modCompileOnly('curse.maven:nuclearcraft-overhauled-336895:6605808') { transitive = false }
     modCompileOnly('curse.maven:tinkers-construct-74072:2902483') { transitive = false }
     modCompileOnly('curse.maven:mantle-74924:2713386') { transitive = false }

@@ -4,6 +4,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import ae2.tile.AEBaseTile;
+import cofh.redstoneflux.api.IEnergyStorage;
 import com.circulation.prototype_eng.HatchConfig;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.energy.EnergyHatchConfiguration;
@@ -24,6 +25,7 @@ import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.energy.CapabilityEnergy;
+import net.minecraftforge.fml.common.Optional;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,7 +35,8 @@ import java.lang.invoke.VarHandle;
 /**
  * PM's tiered input/output/IO energy hatch, retaining separate machine and automation directions.
  */
-public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGuiHost, ReconfigurableHatch {
+@Optional.Interface(iface = "cofh.redstoneflux.api.IEnergyStorage", modid = "redstoneflux")
+public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGuiHost, ReconfigurableHatch, IEnergyStorage {
     private static final VarHandle STORAGE_DIRTY;
 
     static {
@@ -61,6 +64,7 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
     private long maxOutputRate = -1;
     private boolean autoInput;
     private boolean autoOutput;
+    private @Nullable EnergyCompatibility.Ic2Binding ic2;
 
     /**
      * Forge instantiates registered tile entities through this constructor when loading NBT.
@@ -112,6 +116,8 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
     @Override
     public void update() {
         super.update();
+        if (ic2 == null && world != null && !world.isRemote && !isInvalid())
+            ic2 = EnergyCompatibility.attachIc2(this);
         observeConfigurationTarget();
         queueConfiguration();
         if ((mode.hasInput() && autoInput || mode.hasOutput() && autoOutput) && !world.isRemote)
@@ -142,6 +148,26 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
     @Override
     public @Nullable EnergyBuffer outputStorage() {
         return outputBuffer;
+    }
+
+    @Override
+    public int receiveEnergy(int amount, boolean simulate) {
+        return port.receiveEnergy(amount, simulate);
+    }
+
+    @Override
+    public int extractEnergy(int amount, boolean simulate) {
+        return port.extractEnergy(amount, simulate);
+    }
+
+    @Override
+    public int getEnergyStored() {
+        return port.getEnergyStored();
+    }
+
+    @Override
+    public int getMaxEnergyStored() {
+        return port.getMaxEnergyStored();
     }
 
     private void invalidateStorage() {
@@ -389,7 +415,7 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
 
     @Override
     protected void setRemoved() {
-
+        detachIc2();
         invalidateStorage();
         flushStorageChanges();
         super.setRemoved();
@@ -397,7 +423,7 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
 
     @Override
     protected void onChunkUnloaded() {
-
+        detachIc2();
         invalidateStorage();
         flushStorageChanges();
         super.onChunkUnloaded();
@@ -417,6 +443,13 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
     private boolean hasTransferReservation() {
         return buffer.hasTransferReservation()
             || outputBuffer != null && outputBuffer != buffer && outputBuffer.hasTransferReservation();
+    }
+
+    private void detachIc2() {
+        var endpoint = ic2;
+        if (endpoint == null) return;
+        ic2 = null;
+        endpoint.close();
     }
 
     @Override

@@ -14,6 +14,7 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
+import org.jetbrains.annotations.Nullable;
 
 public final class RecipeEvents {
     private RecipeEvents() {}
@@ -100,8 +101,8 @@ public final class RecipeEvents {
         }
     }
 
-    public static ProcessResult failure(RecipeProcess process, RecipeStage stage, ProcessResult result) {
-        if (!present(process)) return result;
-        return dispatch(new RecipeFailureEvent(process, stage, result)).result();
+    public static @Nullable RecipeFailureEvent failure(RecipeProcess process, RecipeStage stage, ProcessResult result,
+                                                      boolean rejectedByStage) {
+        return present(process) ? dispatch(new RecipeFailureEvent(process, stage, result, rejectedByStage)) : null;
     }
 }

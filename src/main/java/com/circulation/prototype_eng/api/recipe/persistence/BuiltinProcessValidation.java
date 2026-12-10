@@ -291,7 +291,7 @@ public final class BuiltinProcessValidation {
                 if (time == 0) {
                     require(child, childPath, new Execution(false, true, Window.ZERO));
                 } else if (execution.repeatedTicks()) {
-                    boolean reached = scaled ? process.state().progress() >= time : process.state().successfulTicks() >= time;
+                    boolean reached = scaled ? process.state().highestProgress() >= time : process.state().successfulTicks() >= time;
                     if (reached) {
                         require(child, childPath, new Execution(false, true, new Window(time, scaled)));
                     } else {

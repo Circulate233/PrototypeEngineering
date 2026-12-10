@@ -311,6 +311,11 @@ class ZenRecipeBridgeTest {
                     return Result.success();
                 })
                 .onRecipeFailure(function(event as FailureEvent) {
+                    if (event.canChangeProgress) {
+                        event.setRetryProgress(event.progress);
+                        event.regressProgress(1.0);
+                        if (event.retryProgress == 0.0) event.resetProgress();
+                    }
                     return Result.failure(false, Text.literal("waiting ").append(event.cause));
                 }).build("v1");
             Harness.captureEditedRecipe(recipe, true);
