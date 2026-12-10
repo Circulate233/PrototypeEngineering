@@ -13,6 +13,7 @@ import java.util.List;
 public final class MachineModelBloom {
     private static ObjectArrayList<Batch> pending = new ObjectArrayList<>();
     private static ObjectArrayList<Batch> reusable;
+    private static final MachineModelPasses.Workspace PASS_WORKSPACE = new MachineModelPasses.Workspace();
     private static boolean secondPhase;
 
     private MachineModelBloom() {
@@ -73,7 +74,7 @@ public final class MachineModelBloom {
             GlStateManager.translate(-camera.x, -camera.y, -camera.z);
             for (int index = 0; index < pending.size(); index++) {
                 var batch = pending.get(index);
-                MachineModelPasses.drawBloom(batch.cache, batch.entries, camera);
+                MachineModelPasses.drawBloom(batch.cache, batch.entries, camera, PASS_WORKSPACE);
             }
         } catch (RuntimeException | Error exception) {
             failure = exception;

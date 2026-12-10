@@ -17,6 +17,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.items.CapabilityItemHandler;
@@ -65,33 +66,35 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         return ports;
     }
 
-    private boolean usable() {
-        return !isInvalid() && world instanceof WorldServer && world.isBlockLoaded(pos);
+    private @Nullable WorldServer usableWorld() {
+        return !isInvalid() && world instanceof WorldServer server && server.isBlockLoaded(pos) ? server : null;
     }
 
     @Nullable BloodMagicBalance balance(@Nullable WillType type) {
-        if (!usable()) return null;
+        var server = usableWorld();
+        if (server == null) return null;
         if (type == null) return link == null ? null : BloodMagicNetworks.soul(link.owner());
-        if (kind == Kind.LIFE_ESSENCE || !(world instanceof WorldServer server)) return null;
+        if (kind == Kind.LIFE_ESSENCE) return null;
         return BloodMagicNetworks.aura(server, pos.getX() >> 4, pos.getZ() >> 4, type);
     }
 
     @Nullable SoulAccess soul() {
         var current = link;
-        if (!usable() || current == null) return null;
+        if (current == null || usableWorld() == null) return null;
         if (connectedSoul == null) connectedSoul = new SoulAccess(this, current, NetworkHelper.getSoulNetwork(current.owner()));
         return connectedSoul;
     }
 
     @Nullable WillAccess will(WillType type) {
-        return !usable() || kind == Kind.LIFE_ESSENCE ? null
+        return kind == Kind.LIFE_ESSENCE || usableWorld() == null ? null
             : new WillAccess(this, EnumDemonWillType.valueOf(type.name()), WorldDemonWillHandler.getWillChunk(world, pos));
     }
 
     record SoulAccess(BloodMagicHatchTile tile, OrbLink link, SoulNetwork network) implements BloodMagicBalance.Access {
         int capacity() { return link.capacity(); }
+        BloodMagicBalance balance() { return BloodMagicNetworks.soul(link.owner()); }
 
-        @Override public boolean valid() { return tile.usable() && link.equals(tile.link); }
+        @Override public boolean valid() { return tile.usableWorld() != null && link.equals(tile.link); }
         @Override public double read() { return network.getCurrentEssence(); }
         @Override public void write(double amount) {
             if (amount > Integer.MAX_VALUE) throw new IllegalStateException("Soul Network cannot store " + amount + " LP");
@@ -100,24 +103,27 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
     }
 
     record WillAccess(BloodMagicHatchTile tile, EnumDemonWillType type, WillChunk chunk) implements BloodMagicBalance.Access {
-        @Override public boolean valid() { return tile.usable() && currentChunk(); }
+        @Override public boolean valid() {
+            return !tile.isInvalid() && tile.world instanceof WorldServer server && currentChunk(server);
+        }
 
         @Override
         public double read() {
             return chunk.getCurrentWill().getWill(type);
         }
 
-        private boolean currentChunk() {
-            return tile.world != null && tile.world.isBlockLoaded(tile.pos)
-                && WorldDemonWillHandler.getWillChunk(tile.world, tile.pos) == chunk;
+        private boolean currentChunk(World world) {
+            return world.isBlockLoaded(tile.pos) && WorldDemonWillHandler.getWillChunk(world, tile.pos) == chunk;
         }
 
         @Override
         public void write(double amount) {
-            if (!currentChunk()) throw new IllegalStateException("Demon Will chunk changed at " + tile.pos);
+            // A held reservation may need to roll back after the hatch was invalidated.
+            var world = tile.world;
+            if (world == null || !currentChunk(world)) throw new IllegalStateException("Demon Will chunk changed at " + tile.pos);
             var current = read();
-            if (amount > current) WorldDemonWillHandler.fillWill(tile.world, tile.pos, type, amount - current, true);
-            else if (amount < current) WorldDemonWillHandler.drainWill(tile.world, tile.pos, type, current - amount, true);
+            if (amount > current) WorldDemonWillHandler.fillWill(world, tile.pos, type, amount - current, true);
+            else if (amount < current) WorldDemonWillHandler.drainWill(world, tile.pos, type, current - amount, true);
         }
     }
 

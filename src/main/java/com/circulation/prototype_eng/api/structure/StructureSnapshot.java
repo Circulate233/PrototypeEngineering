@@ -18,7 +18,10 @@ import java.util.Objects;
  * This snapshot grants no world permission and does not prove freshness at a later publication.
  */
 public final class StructureSnapshot {
+    private static final Fact<Boolean> LOADED = new Fact<>(true, null);
+    private static final Fact<Boolean> UNLOADED = new Fact<>(false, null);
     private final Object2ObjectOpenHashMap<StructureBounds, Fact<Boolean>> areas;
+    private final Object2ObjectOpenHashMap<BlockPos, Fact<Boolean>> pointAreas;
     private final Object2ObjectOpenHashMap<StructureReadPlan.Read<?>, Fact<?>> reads;
     private final List<Failure> failures;
     @Nullable
@@ -26,15 +29,18 @@ public final class StructureSnapshot {
     private long unavailableVisits;
 
     private StructureSnapshot(Object2ObjectOpenHashMap<StructureBounds, Fact<Boolean>> areas,
+                              Object2ObjectOpenHashMap<BlockPos, Fact<Boolean>> pointAreas,
                               Object2ObjectOpenHashMap<StructureReadPlan.Read<?>, Fact<?>> reads, List<Failure> failures) {
         this.areas = areas;
+        this.pointAreas = pointAreas;
         this.reads = reads;
         this.failures = failures;
         trace = null;
     }
 
     private StructureSnapshot(StructureReadPlan plan, StructureReadSource source) {
-        areas = new Object2ObjectOpenHashMap<>();
+        areas = new Object2ObjectOpenHashMap<>(plan.areas().size() - plan.pointCount());
+        pointAreas = new Object2ObjectOpenHashMap<>(plan.pointCount());
         reads = new Object2ObjectOpenHashMap<>();
         trace = null;
         var problems = new ObjectArrayList<Failure>();
@@ -43,17 +49,16 @@ public final class StructureSnapshot {
             var area = elements5.get(index5);
             source.requireServerThread();
             try {
-                areas.put(area, new Fact<>(source.isAreaLoaded(area), null));
+                putArea(area, source.isAreaLoaded(area) ? LOADED : UNLOADED);
             } catch (RuntimeException failure) {
-                areas.put(area, new Fact<>(null, failure));
+                putArea(area, new Fact<>(null, failure));
                 problems.add(new Failure(area, null, failure));
             }
         }
         var elements4 = plan.reads();
         for (int index4 = 0; index4 < elements4.size(); index4++) {
             var read = elements4.get(index4);
-            var area = areas.get(StructureBounds.at(read.position()));
-            if (area.failure() != null || !Boolean.TRUE.equals(area.value())) {
+            if (pointAreas.get(read.position()) != LOADED) {
                 continue;
             }
             source.requireServerThread();
@@ -64,6 +69,7 @@ public final class StructureSnapshot {
 
     private StructureSnapshot(StructureSnapshot captured, StructureReadPlan.@NotNull Builder trace) {
         areas = captured.areas;
+        pointAreas = captured.pointAreas;
         reads = captured.reads;
         failures = captured.failures;
         this.trace = trace;
@@ -152,7 +158,22 @@ public final class StructureSnapshot {
     }
 
     public boolean isAreaLoaded(StructureBounds bounds) {
-        var fact = areas.get(bounds);
+        var fact = area(bounds);
+        return areaLoaded(bounds, fact);
+    }
+
+    /** Queries a declared single-block area by its position. */
+    public boolean isPointLoaded(BlockPos position) {
+        var fact = pointAreas.get(position);
+        if (fact == null) throw new IllegalArgumentException("Undeclared structure area: " + StructureBounds.at(position));
+        if (trace != null) trace.area(StructureBounds.at(position));
+        if (fact.failure() != null)
+            throw new IllegalStateException("Area capture failed: " + StructureBounds.at(position), fact.failure());
+        if (!fact.value()) unavailableVisits = Math.incrementExact(unavailableVisits);
+        return fact.value();
+    }
+
+    private boolean areaLoaded(StructureBounds bounds, @Nullable Fact<Boolean> fact) {
         if (fact == null) {
             throw new IllegalArgumentException("Undeclared structure area: " + bounds);
         }
@@ -164,6 +185,16 @@ public final class StructureSnapshot {
         }
         if (!fact.value()) unavailableVisits = Math.incrementExact(unavailableVisits);
         return fact.value();
+    }
+
+    private void putArea(StructureBounds bounds, Fact<Boolean> fact) {
+        if (bounds.min().equals(bounds.max())) pointAreas.put(bounds.min(), fact);
+        else areas.put(bounds, fact);
+    }
+
+    @Nullable
+    private Fact<Boolean> area(StructureBounds bounds) {
+        return bounds.min().equals(bounds.max()) ? pointAreas.get(bounds.min()) : areas.get(bounds);
     }
 
     /**
@@ -218,8 +249,8 @@ public final class StructureSnapshot {
         for (int index6 = 0; index6 < elements6.size(); index6++) {
             var bounds = elements6.get(index6);
             if (!work.take()) return BudgetResult.YIELDED;
-            var first = areas.get(bounds);
-            var second = other.areas.get(bounds);
+            var first = area(bounds);
+            var second = other.area(bounds);
             if (first == null || second == null || first.failure() != null || second.failure() != null
                 || !Objects.equals(first.value(), second.value())) {
                 return BudgetResult.REJECTED;
@@ -265,7 +296,8 @@ public final class StructureSnapshot {
         private final StructureReadPlan plan;
         private final StructureReadSource source;
         private final boolean workerReads;
-        private final Object2ObjectOpenHashMap<StructureBounds, Fact<Boolean>> areas = new Object2ObjectOpenHashMap<>();
+        private final Object2ObjectOpenHashMap<StructureBounds, Fact<Boolean>> areas;
+        private final Object2ObjectOpenHashMap<BlockPos, Fact<Boolean>> pointAreas;
         private final Object2ObjectOpenHashMap<StructureReadPlan.Read<?>, Fact<?>> reads = new Object2ObjectOpenHashMap<>();
         private final ObjectArrayList<Failure> failures = new ObjectArrayList<>();
         private final ObjectArrayList<PendingRead<?>> pending = new ObjectArrayList<>();
@@ -281,6 +313,8 @@ public final class StructureSnapshot {
         private Capture(StructureReadPlan plan, StructureReadSource source, boolean workerReads) {
             this.plan = plan;
             this.source = source;
+            areas = new Object2ObjectOpenHashMap<>(plan.areas().size() - plan.pointCount());
+            pointAreas = new Object2ObjectOpenHashMap<>(plan.pointCount());
             source.requireServerThread();
             this.workerReads = workerReads;
         }
@@ -313,9 +347,9 @@ public final class StructureSnapshot {
                         areaRead = workerReads ? source.beginWorkerAreaRead(bounds) : source.beginAreaRead(bounds);
                     }
                     if (!areaRead.advance(work)) return null;
-                    areas.put(bounds, new Fact<>(areaRead.result(), null));
+                    putArea(bounds, areaRead.result() ? LOADED : UNLOADED);
                 } catch (RuntimeException failure) {
-                    areas.put(bounds, new Fact<>(null, failure));
+                    putArea(bounds, new Fact<>(null, failure));
                     failures.add(new Failure(bounds, null, failure));
                 }
                 areaRead = null;
@@ -325,8 +359,8 @@ public final class StructureSnapshot {
             try {
                 while (readIndex < plan.reads().size() && pending.size() < 256) {
                     var read = plan.reads().get(readIndex);
-                    var loaded = areas.get(StructureBounds.at(read.position()));
-                    if (loaded.failure() != null || !Boolean.TRUE.equals(loaded.value())) {
+                    var position = read.position();
+                    if (pointAreas.get(position) != LOADED) {
                         if (!work.take()) break;
                         readIndex++;
                         continue;
@@ -334,15 +368,16 @@ public final class StructureSnapshot {
                     var accounting = work instanceof StructureCheckPolicy.Work actual ? actual : null;
                     if (accounting == null ? !work.take(3) : !accounting.reserveAtomic(3)) break;
                     readIndex++;
+                    var bounds = StructureBounds.at(position);
                     try {
                         if (accounting != null) accounting.completeReserved();
-                        if (!source.isAreaLoaded(StructureBounds.at(read.position()))) {
-                            areas.put(StructureBounds.at(read.position()), new Fact<>(false, null));
+                        if (!source.isAreaLoaded(bounds)) {
+                            pointAreas.put(position, UNLOADED);
                             continue;
                         }
                     } catch (RuntimeException failure) {
-                        areas.put(StructureBounds.at(read.position()), new Fact<>(null, failure));
-                        failures.add(new Failure(StructureBounds.at(read.position()), null, failure));
+                        pointAreas.put(position, new Fact<>(null, failure));
+                        failures.add(new Failure(bounds, null, failure));
                         continue;
                     }
                     prepare(read, accounting);
@@ -353,7 +388,7 @@ public final class StructureSnapshot {
                     return () -> readPending(work);
                 }
                 if (readIndex == plan.reads().size() && work.take()) {
-                    result = new StructureSnapshot(areas, reads, failures);
+                    result = new StructureSnapshot(areas, pointAreas, reads, failures);
                     complete = true;
                 }
                 return null;
@@ -414,12 +449,17 @@ public final class StructureSnapshot {
                     return;
                 }
                 var window = source.beginWorkerRead(read.query(), read.position());
-                if (window == null) areas.put(StructureBounds.at(read.position()), new Fact<>(false, null));
+                if (window == null) pointAreas.put(read.position(), UNLOADED);
                 else pending.add(new PendingRead<>(readIndex - 1, read, window));
             } catch (RuntimeException failure) {
                 reads.put(read, new Fact<>(null, failure));
                 failures.add(new Failure(StructureBounds.at(read.position()), read.query(), failure));
             }
+        }
+
+        private void putArea(StructureBounds bounds, Fact<Boolean> fact) {
+            if (bounds.min().equals(bounds.max())) pointAreas.put(bounds.min(), fact);
+            else areas.put(bounds, fact);
         }
     }
 

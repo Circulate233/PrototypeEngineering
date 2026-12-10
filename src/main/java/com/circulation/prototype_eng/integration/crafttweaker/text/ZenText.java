@@ -21,7 +21,6 @@ import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
 
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -74,7 +73,9 @@ public final class ZenText {
         return translate(key, new String[0]);
     }
     @ZenMethod public static ZenText translateComponents(String key, ZenText[] arguments) {
-        return new ZenText(new TextComponentTranslation(key, Arrays.stream(arguments).map(ZenText::value).toArray()));
+        var components = new Object[arguments.length];
+        for (int i = 0; i < arguments.length; i++) components[i] = arguments[i].value();
+        return new ZenText(new TextComponentTranslation(key, components));
     }
     @ZenMethod
     public static ZenText score(String name, String objective) {
@@ -122,7 +123,11 @@ public final class ZenText {
     }
     @ZenGetter("siblings")
     public ZenText[] siblings() {
-        return component.getSiblings().stream().map(ZenText::new).toArray(ZenText[]::new);
+        var siblings = component.getSiblings();
+        var result = new ZenText[siblings.size()];
+        int i = 0;
+        for (var sibling : siblings) result[i++] = new ZenText(sibling);
+        return result;
     }
     @ZenMethod
     public ZenText append(ZenText text) {

@@ -106,9 +106,9 @@ public final class ComponentMap<E> {
         var graph = new TopologicalComponentMap<ComponentType<E, ?>, C>();
         var bySystem = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ComponentType<E, ?>>>();
         var systemDefinitions = new Object2ObjectOpenHashMap<ResourceLocation, ComponentSystem<E, ?>>();
-        var elements17 = components.orderedComponents();
-        for (int index17 = 0; index17 < elements17.size(); index17++) {
-            var node = elements17.get(index17);
+        var elements = components.orderedComponents();
+        for (int index17 = 0; index17 < elements.size(); index17++) {
+            var node = elements.get(index17);
             graph.add(node.key(), node.component(), node.dependencies());
             var elements16 = node.key().systems();
             for (int index16 = 0; index16 < elements16.size(); index16++) {
@@ -125,9 +125,8 @@ public final class ComponentMap<E> {
                 owners.add(node.key());
             }
         }
-        var elements19 = components.orderedComponents();
-        for (int index19 = 0; index19 < elements19.size(); index19++) {
-            var node = elements19.get(index19);
+        for (int index19 = 0; index19 < elements.size(); index19++) {
+            var node = elements.get(index19);
             var elements18 = node.key().systems();
             for (int index18 = 0; index18 < elements18.size(); index18++) {
                 var system = elements18.get(index18);

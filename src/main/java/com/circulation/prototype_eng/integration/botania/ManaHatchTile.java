@@ -53,6 +53,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private @Nullable BlockPos boundReceiver;
     private BufferedResourceHatch hatch;
     private SlottedResourceHatch access;
+    private SlottedResourceStorage buffer;
 
     @SuppressWarnings("unused") // Forge creates saved tiles through the registered no-argument constructor.
     public ManaHatchTile() { this(1, HatchMode.INPUT); }
@@ -76,11 +77,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private void installHatch(HatchMode mode, BufferedResourceHatch storage) {
         direction = mode;
         hatch = storage;
-        access = mode == HatchMode.MIXED ? new SharedManaStorage(Objects.requireNonNull(storage.input())) : storage;
-    }
-
-    private SlottedResourceStorage buffer() {
-        return Objects.requireNonNull(direction.hasInput() ? access.input() : access.output());
+        buffer = Objects.requireNonNull(mode.hasInput() ? storage.input() : storage.output());
+        access = mode == HatchMode.MIXED ? new SharedManaStorage(buffer) : storage;
     }
 
     private record SharedManaStorage(SlottedResourceStorage buffer) implements SlottedResourceHatch {
@@ -96,12 +94,12 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     @Override
     public int getCurrentMana() {
         if (world != null && world.isRemote) return clientMana;
-        return Math.toIntExact(buffer().amount(key));
+        return Math.toIntExact(buffer.amount(key));
     }
 
     private int transferMana(long requested, Actionable mode, boolean insert) {
         if (requested <= 0 || isInvalid() || world != null && world.isRemote && mode == Actionable.MODULATE) return 0;
-        var storage = buffer();
+        var storage = buffer;
         var context = storage.context();
         if (!context.tryOrdinaryLock()) return 0;
         try {
@@ -126,7 +124,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     @Override
     public @Nullable ISparkEntity getAttachedSpark() {
         if (world == null || !canRecieveManaFromBursts()) return null;
-        var sparks = world.getEntitiesWithinAABB(EntitySpark.class, new AxisAlignedBB(pos.up()));
+        int x = pos.getX(), y = pos.getY() + 1, z = pos.getZ();
+        var sparks = world.getEntitiesWithinAABB(EntitySpark.class, new AxisAlignedBB(x, y, z, x + 1, y + 1, z + 1));
         return sparks.size() == 1 ? sparks.getFirst() : null;
     }
 
@@ -227,7 +226,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     }
 
     private int supplyReceiver(TileEntity tile, BlockPos target, IManaReceiver receiver, int amount) {
-        var storage = buffer();
+        var storage = buffer;
         var context = storage.context();
         if (!context.tryOrdinaryLock()) return 0;
         int moved;
@@ -313,7 +312,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         if (nextTier < 1 || nextTier > 4) throw new IllegalArgumentException("Invalid mana hatch tier: " + nextTier);
         var nextDirection = tag.hasKey("Direction") ? HatchMode.valueOf(tag.getString("Direction")) : direction;
         var entries = tag.getTagList(nextDirection.hasInput() ? "Input" : "Output", 10);
-        int saved = Math.toIntExact(entries.getCompoundTagAt(0).getLong("Quantity"));
+        int saved = entries.isEmpty() ? 0 : Math.toIntExact(entries.getCompoundTagAt(0).getLong("Quantity"));
         var next = newHatch(nextDirection, BotaniaIntegration.capacity(nextTier), saved);
         next.load(tag);
         if (isInvalid()) next.invalidate();

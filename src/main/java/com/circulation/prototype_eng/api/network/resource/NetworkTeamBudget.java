@@ -85,12 +85,12 @@ public final class NetworkTeamBudget implements AutoCloseable {
 
     public boolean canRequestLease(UUID machineId) {
         ownerCheck.run();
-        return active && (hasLease(machineId) || leasedMachines.size() < concurrencyCapacity);
+        return active && (leasedMachines.contains(machineId) || leasedMachines.size() < concurrencyCapacity);
     }
 
     public boolean canRequestNetworkLease(UUID machineId) {
         ownerCheck.run();
-        return active && (hasLease(machineId) || availableConcurrency(concurrencyCapacity) > 0);
+        return active && (leasedMachines.contains(machineId) || concurrencyCapacity > networkLeases.size());
     }
 
     public long availableConcurrency(long currentSupply) {
@@ -114,11 +114,11 @@ public final class NetworkTeamBudget implements AutoCloseable {
     public LeaseStatus requestNetworkLease(UUID machineId) {
         ownerCheck.run();
         if (!active) return LeaseStatus.EXPIRED;
-        if (hasLease(machineId)) {
+        if (leasedMachines.contains(machineId)) {
             networkLeases.add(machineId);
             return LeaseStatus.ALREADY_GRANTED;
         }
-        if (!canRequestNetworkLease(machineId)) return LeaseStatus.INSUFFICIENT_CAPACITY;
+        if (concurrencyCapacity <= networkLeases.size()) return LeaseStatus.INSUFFICIENT_CAPACITY;
         while (leasedMachines.size() >= concurrencyCapacity) {
             UUID victim = null;
             for (var candidate : leasedMachines)
@@ -159,12 +159,15 @@ public final class NetworkTeamBudget implements AutoCloseable {
 
     public boolean canReserve(Reference2DoubleMap<NetworkResourceType> required) {
         ownerCheck.run();
-        boolean fits = active;
+        return canReserveCurrent(required);
+    }
+
+    private boolean canReserveCurrent(Reference2DoubleMap<NetworkResourceType> required) {
+        if (!active) return false;
         for (var entry : required.reference2DoubleEntrySet()) {
-            double amount = entry.getDoubleValue();
-            fits &= available.getDouble(entry.getKey()) >= amount;
+            if (!(available.getDouble(entry.getKey()) >= entry.getDoubleValue())) return false;
         }
-        return fits;
+        return true;
     }
 
     /**
@@ -175,7 +178,7 @@ public final class NetworkTeamBudget implements AutoCloseable {
         ownerCheck.run();
         if (operations.contains(operation))
             throw new IllegalStateException("Duplicate network operation at tick " + tick + ": " + operation);
-        if (!canReserve(required) || !authorized.getAsBoolean()) return null;
+        if (!canReserveCurrent(required) || !authorized.getAsBoolean()) return null;
         var receipt = new Reservation(this, operation, required, authorized);
         operations.add(operation);
         for (var entry : required.reference2DoubleEntrySet()) {

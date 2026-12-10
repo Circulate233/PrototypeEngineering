@@ -241,17 +241,9 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
             if (!context.isValid()) return ReservationResult.INVALID_STORAGE;
             if (snapshot != null && (snapshot.context() != context || !context.current(snapshot.revision())))
                 return ReservationResult.STALE_SNAPSHOT;
-            if (amount > (insert ? insertionRoom(key) : totals.getLong(key) - extractHolds.getLong(key)))
-                return ReservationResult.INSUFFICIENT;
-            if (reservations == Integer.MAX_VALUE) throw new IllegalStateException("Too many output reservations");
-            context.requireChange(3);
-            var token = new Reservation(key, amount, insert);
-            var result = new ReservationResult(ReservationResult.Status.ACCEPTED, token);
-            add(insert ? insertHolds : extractHolds, key, amount);
-            context.reserveChanges(3);
-            reservations++;
-            context.changed();
-            return result;
+            var token = reserveCurrent(key, amount, insert);
+            return token == null ? ReservationResult.INSUFFICIENT
+                : new ReservationResult(ReservationResult.Status.ACCEPTED, token);
         } finally {
             context.unlock();
         }
@@ -264,8 +256,9 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
     public @Nullable NativeTransferReservation reserveTransfer(AEKey key, long amount, boolean insert) {
         context.requireOrdinaryLock();
         if (externalReservations == Integer.MAX_VALUE) throw new IllegalStateException("Too many external transfers");
-        var accepted = reserve(null, key, amount, insert);
-        var token = (Reservation) accepted.reservation();
+        if (amount <= 0) throw new IllegalArgumentException("A reservation needs a positive amount");
+        if (!context.isValid()) return null;
+        var token = reserveCurrent(key, amount, insert);
         if (token == null) return null;
         if (!insert) token.apply();
         externalReservations++;
@@ -280,6 +273,19 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
                 token.completeTransfer(actual);
             }
         };
+    }
+
+    /** The caller holds the storage context lock. A null result means insufficient balance or capacity. */
+    private @Nullable Reservation reserveCurrent(AEKey key, long amount, boolean insert) {
+        if (amount > (insert ? insertionRoom(key) : totals.getLong(key) - extractHolds.getLong(key))) return null;
+        if (reservations == Integer.MAX_VALUE) throw new IllegalStateException("Too many output reservations");
+        context.requireChange(3);
+        var token = new Reservation(key, amount, insert);
+        add(insert ? insertHolds : extractHolds, key, amount);
+        context.reserveChanges(3);
+        reservations++;
+        context.changed();
+        return token;
     }
 
     public boolean hasTransferReservation() {

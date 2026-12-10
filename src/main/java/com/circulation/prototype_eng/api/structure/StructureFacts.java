@@ -16,7 +16,7 @@ public record StructureFacts(StructureSnapshot snapshot, BlockPos position, Bloc
     }
 
     public boolean available() {
-        return snapshot.isAreaLoaded(StructureBounds.at(position));
+        return snapshot.isPointLoaded(position);
     }
 
     public BlockPos relativePosition() {

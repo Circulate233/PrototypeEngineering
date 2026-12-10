@@ -69,6 +69,7 @@ import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public final class ThermalMachineSources {
     private ThermalMachineSources() {
@@ -139,14 +140,14 @@ public final class ThermalMachineSources {
 
     public static List<MachineRecipe> readEnchanter(ResourceLocation poolId, @Nullable EnchanterRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
-        return convertAll(poolId, "enchanter", Arrays.stream(EnchanterManager.getRecipeList()).filter(source -> source.getType() == EnchanterManager.Type.STANDARD).toList(),
+        return convertAll(poolId, "enchanter", Arrays.asList(EnchanterManager.getRecipeList()), source -> source.getType() == EnchanterManager.Type.STANDARD,
             s -> key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getExperience(), s.getEnchantName()));
     }
 
     public static List<MachineRecipe> readEnchanterEmpowered(ResourceLocation poolId, @Nullable EnchanterEmpoweredRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
-        return convertAll(poolId, "enchanterempowered", Arrays.stream(EnchanterManager.getRecipeList()).filter(source -> source.getType() == EnchanterManager.Type.EMPOWERED).toList(),
+        return convertAll(poolId, "enchanterempowered", Arrays.asList(EnchanterManager.getRecipeList()), source -> source.getType() == EnchanterManager.Type.EMPOWERED,
             s -> key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getExperience(), s.getEnchantName()));
     }
@@ -238,8 +239,15 @@ public final class ThermalMachineSources {
     static <S> List<MachineRecipe> convertAll(ResourceLocation poolId, String kind, Collection<S> sources,
                                              Function<S, String> sourceKey, BiFunction<ResourceLocation, S, RecipeBuilder> convert,
                                              @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
+        return convertAll(poolId, kind, sources, null, sourceKey, convert, onCreate);
+    }
+
+    private static <S> List<MachineRecipe> convertAll(ResourceLocation poolId, String kind, Collection<S> sources,
+                                                      @Nullable Predicate<S> filter, Function<S, String> sourceKey,
+                                                      BiFunction<ResourceLocation, S, RecipeBuilder> convert, @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
         var ordered = new ObjectArrayList<Ordered<S>>(sources.size());
         for (var source : sources) {
+            if (filter != null && !filter.test(source)) continue;
             try {
                 ordered.add(new Ordered<>(sourceKey.apply(source), source));
             } catch (RuntimeException exception) {
@@ -299,12 +307,11 @@ public final class ThermalMachineSources {
             var output = outputs.get(i);
             int chance = chances.get(i);
             if (chance < 0) throw new IllegalArgumentException("Negative Thermal Centrifuge output chance");
-            if (output.isEmpty()) continue;
+            if (output.isEmpty() || chance == 0) continue;
             if (mob) {
+                var single = new GenericStack(RecipeImportSupport.item(output.copy()).what(), 1);
                 for (int unit = 0; unit < output.getCount(); unit++) {
-                    var single = RecipeImportSupport.item(output.copy());
-                    secondary(recipe, "output_" + i + "_" + unit, new GenericStack(single.what(), 1),
-                        Math.min(100, 100.0 * chance / (100.0 + 10.0 * unit)));
+                    secondary(recipe, "output_" + i + "_" + unit, single, Math.min(100, 100.0 * chance / (100.0 + 10.0 * unit)));
                 }
             } else {
                 secondary(recipe, "output_" + i, RecipeImportSupport.item(output), Math.min(100, chance));
@@ -314,7 +321,11 @@ public final class ThermalMachineSources {
     }
 
     private static int[] chances(CentrifugeManager.CentrifugeRecipe source) {
-        return source.getChance().stream().mapToInt(Integer::intValue).toArray();
+        var chances = source.getChance();
+        var result = new int[chances.size()];
+        int i = 0;
+        for (int chance : chances) result[i++] = chance;
+        return result;
     }
 
     static RecipeBuilder convertCharger(ResourceLocation id, ChargerManager.ChargerRecipe source) {

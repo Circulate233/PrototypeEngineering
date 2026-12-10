@@ -49,6 +49,10 @@ public final class StructureReadPlan {
         return reads;
     }
 
+    int pointCount() {
+        return points.size();
+    }
+
     public record Read<T>(BlockPos position, StructureQuery<T> query) {
         public Read {
             position = position.toImmutable();

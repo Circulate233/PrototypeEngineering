@@ -171,8 +171,11 @@ public final class EnergyBuffer implements EnergyHatch {
         if (amount > (receive ? maxReceive : maxExtract)) return null;
         if (externalReservations == Integer.MAX_VALUE)
             throw new IllegalStateException("Too many active external energy transfers");
-        var result = reserve(energySnapshot(), amount, receive);
-        var token = (Reservation) result.reservation();
+        if (amount <= 0) {
+            throw new IllegalArgumentException("An energy reservation needs a positive amount");
+        }
+        if (!context.isValid()) return null;
+        var token = reserveCurrent(amount, receive);
         if (token == null) return null;
         if (!receive) token.apply();
         externalReservations++;
@@ -275,24 +278,29 @@ public final class EnergyBuffer implements EnergyHatch {
             if (snapshot.context() != context || snapshot.revision() != context.revision()) {
                 return ReservationResult.STALE_SNAPSHOT;
             }
-            long available = receive ? capacity - stored - reservedReceive : stored - reservedExtract;
-            if (amount > available) {
-                return ReservationResult.INSUFFICIENT;
-            }
-            if (activeReservations == Integer.MAX_VALUE) {
-                throw new IllegalStateException("Too many active energy reservations");
-            }
-            long nextReceive = receive ? Math.addExact(reservedReceive, amount) : reservedReceive;
-            long nextExtract = receive ? reservedExtract : Math.addExact(reservedExtract, amount);
-            context.reserveChanges(3);
-            reservedReceive = nextReceive;
-            reservedExtract = nextExtract;
-            activeReservations++;
-            context.changed();
-            return new ReservationResult(ReservationResult.Status.ACCEPTED, new Reservation(amount, receive));
+            var token = reserveCurrent(amount, receive);
+            return token == null ? ReservationResult.INSUFFICIENT
+                : new ReservationResult(ReservationResult.Status.ACCEPTED, token);
         } finally {
             context.unlock();
         }
+    }
+
+    /** The caller holds the storage context lock. A null result means insufficient available balance. */
+    private @Nullable Reservation reserveCurrent(long amount, boolean receive) {
+        long available = receive ? capacity - stored - reservedReceive : stored - reservedExtract;
+        if (amount > available) return null;
+        if (activeReservations == Integer.MAX_VALUE) {
+            throw new IllegalStateException("Too many active energy reservations");
+        }
+        long nextReceive = receive ? Math.addExact(reservedReceive, amount) : reservedReceive;
+        long nextExtract = receive ? reservedExtract : Math.addExact(reservedExtract, amount);
+        context.reserveChanges(3);
+        reservedReceive = nextReceive;
+        reservedExtract = nextExtract;
+        activeReservations++;
+        context.changed();
+        return new Reservation(amount, receive);
     }
 
     /**

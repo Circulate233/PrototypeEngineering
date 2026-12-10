@@ -934,20 +934,22 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (active) for (int k = 0; k < 42; k++) alphaFill(x, y + 5 + k, 136, 1, LIGHT, 0.55F * (1 - k / 42F));
             fill(x, y, 136, 5, active ? DARK : inside(x, y, 136, 52) ? LINE : MUTED);
             centeredLabel(candidate.name, x + 6, y + 11, 124, 32, 24, active ? DARK : SOFT);
-            int completed = 0;
-            for (int j = 0; j < candidate.ids.size(); j++) {
-                var entry = container.view.entry(candidate.ids.get(j));
-                if (container.databaseMode() ? entry.selectable() : !entry.specialOnly() && entry.teamLevel() >= entry.maxLevel())
-                    completed++;
+            hits.add(new Hit(x, y, 136, 52, true, () -> switchPage(candidate)));
+            if (inside(x, y, 136, 52) && tooltipAllowed(x, y)) {
+                int completed = 0;
+                for (int j = 0; j < candidate.ids.size(); j++) {
+                    var entry = container.view.entry(candidate.ids.get(j));
+                    if (container.databaseMode() ? entry.selectable() : !entry.specialOnly() && entry.teamLevel() >= entry.maxLevel())
+                        completed++;
+                }
+                hoverText.clear();
+                hoverText.add(candidate.name);
+                hoverText.add(container.databaseMode() ? tr(SelectablePageCount, completed) : tr(CompletedCount, completed, candidate.ids.size()));
+                if (container.editorMode()) {
+                    hoverText.add(candidate.id);
+                    hoverText.add("gui.prototype_eng.research_page." + candidate.id);
+                }
             }
-            var tip = new ObjectArrayList<String>();
-            tip.add(candidate.name);
-            tip.add(container.databaseMode() ? tr(SelectablePageCount, completed) : tr(CompletedCount, completed, candidate.ids.size()));
-            if (container.editorMode()) {
-                tip.add(candidate.id);
-                tip.add("gui.prototype_eng.research_page." + candidate.id);
-            }
-            hit(x, y, 136, 52, true, () -> switchPage(candidate), tip);
             x += 146;
         }
         leftTop = Math.max(62, y + 62);
@@ -2730,10 +2732,14 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private void tooltip(double x, double y, double w, double h, List<String> text) {
-        if (inside(x, y, w, h) && (selected == null || x < screenW - 340 || mouseY >= bodyTop && mouseY <= bodyBottom || y >= footerTop || y < bodyTop)) {
+        if (inside(x, y, w, h) && tooltipAllowed(x, y)) {
             hoverText.clear();
             hoverText.addAll(text);
         }
+    }
+
+    private boolean tooltipAllowed(double x, double y) {
+        return selected == null || x < screenW - 340 || mouseY >= bodyTop && mouseY <= bodyBottom || y >= footerTop || y < bodyTop;
     }
 
     private void truncatedTooltip(String text, double x, double y, double w, int size) {

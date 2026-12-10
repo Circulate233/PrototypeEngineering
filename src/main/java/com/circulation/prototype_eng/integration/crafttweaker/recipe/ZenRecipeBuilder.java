@@ -11,11 +11,11 @@ import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import crafttweaker.annotations.ZenRegister;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.util.ResourceLocation;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
-
-import java.util.Arrays;
 
 @SuppressWarnings("unused")
 @ZenRegister
@@ -44,7 +44,10 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
 
     @ZenGetter("requirements")
     public ZenRequirement[] requirements() {
-        return value.requirements().stream().map(ZenRequirement::new).toArray(ZenRequirement[]::new);
+        var requirements = value.requirements();
+        var result = new ZenRequirement[requirements.size()];
+        for (int i = 0; i < result.length; i++) result[i] = new ZenRequirement(requirements.get(i));
+        return result;
     }
 
     @ZenMethod
@@ -176,7 +179,9 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
 
     @ZenMethod
     public ZenRecipeBuilder groups(String[] groups) {
-        value.recipeGroups(Arrays.stream(groups).map(ZenRecipeSupport::id).toList());
+        var ids = new ObjectArrayList<ResourceLocation>(groups.length);
+        for (var group : groups) ids.add(ZenRecipeSupport.id(group));
+        value.recipeGroups(ids);
         return this;
     }
 
@@ -256,41 +261,31 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
 
     @ZenMethod
     public ZenRecipeBuilder onRecipeCheck(ZenRecipeCheckHandler handler) {
-        value.onEvent(RecipeCheckEvent.class, event -> {
-            return handler.handle(new ZenRecipeCheckEvent(event)).value();
-        });
+        value.onEvent(RecipeCheckEvent.class, event -> handler.handle(new ZenRecipeCheckEvent(event)).value());
         return this;
     }
 
     @ZenMethod
     public ZenRecipeBuilder onRecipeStart(ZenRecipeStartHandler handler) {
-        value.onEvent(RecipeStartEvent.class, event -> {
-            return handler.handle(new ZenRecipeStartEvent(event)).value();
-        });
+        value.onEvent(RecipeStartEvent.class, event -> handler.handle(new ZenRecipeStartEvent(event)).value());
         return this;
     }
 
     @ZenMethod
     public ZenRecipeBuilder onRecipeTick(ZenRecipeTickHandler handler) {
-        value.onEvent(RecipeTickEvent.class, event -> {
-            return handler.handle(new ZenRecipeTickEvent(event)).value();
-        });
+        value.onEvent(RecipeTickEvent.class, event -> handler.handle(new ZenRecipeTickEvent(event)).value());
         return this;
     }
 
     @ZenMethod
     public ZenRecipeBuilder onRecipeFinish(ZenRecipeFinishHandler handler) {
-        value.onEvent(RecipeFinishEvent.class, event -> {
-            return handler.handle(new ZenRecipeFinishEvent(event)).value();
-        });
+        value.onEvent(RecipeFinishEvent.class, event -> handler.handle(new ZenRecipeFinishEvent(event)).value());
         return this;
     }
 
     @ZenMethod
     public ZenRecipeBuilder onRecipeFailure(ZenRecipeFailureHandler handler) {
-        value.onEvent(RecipeFailureEvent.class, event -> {
-            return handler.handle(new ZenRecipeFailureEvent(event)).value();
-        });
+        value.onEvent(RecipeFailureEvent.class, event -> handler.handle(new ZenRecipeFailureEvent(event)).value());
         return this;
     }
 

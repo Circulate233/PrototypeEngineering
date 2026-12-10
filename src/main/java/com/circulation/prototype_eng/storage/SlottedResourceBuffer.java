@@ -348,8 +348,9 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
             throw new IllegalStateException("Too many active external resource transfers");
         if (slot < -1) throw new IllegalArgumentException("Invalid external transfer slot");
         if (slot >= 0) checkSlot(slot);
-        var result = reserve(null, key, amount, insert, slot);
-        var token = (Reservation) result.reservation();
+        if (amount <= 0) throw new IllegalArgumentException("A reservation needs a positive amount");
+        if (!context.isValid()) return null;
+        var token = reserveCurrent(key, amount, insert, slot);
         if (token == null) return null;
         if (!insert) token.apply();
         externalReservations++;
@@ -399,11 +400,7 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
         return new ReserveCapture(snapshot, key, amount, true);
     }
 
-    private ReservationResult reserve(StorageSnapshot snapshot, AEKey key, long amount, boolean insert) {
-        return reserve(snapshot, key, amount, insert, -1);
-    }
-
-    private ReservationResult reserve(@Nullable StorageSnapshot snapshot, AEKey key, long amount, boolean insert, int onlySlot) {
+    private ReservationResult reserve(@Nullable StorageSnapshot snapshot, AEKey key, long amount, boolean insert) {
         if (amount <= 0) {
             throw new IllegalArgumentException("A reservation needs a positive amount");
         }
@@ -415,50 +412,57 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
             if (snapshot != null && (snapshot.context() != context || !context.current(snapshot.revision()))) {
                 return ReservationResult.STALE_SNAPSHOT;
             }
-            if (insert && amount > insertionHeadroom(key)) {
-                return ReservationResult.INSUFFICIENT;
-            }
-            Allocation allocation = onlySlot < 0 ? allocate(key, amount, insert)
-                : new Allocation(new int[]{onlySlot}, new long[]{amount}, slotTransferable(onlySlot, key, amount, insert));
-            if (allocation.total != amount) {
-                return ReservationResult.INSUFFICIENT;
-            }
-            if (activeReservations == Integer.MAX_VALUE) {
-                throw new IllegalStateException("Too many active storage reservations");
-            }
-            context.requireChange(3);
-            long nextInsertHold = insert ? Math.addExact(insertHolds.getLong(key), amount) : 0;
-            long nextExtractHold = insert ? 0 : Math.addExact(extractHolds.getLong(key), amount);
-            long[] holds = insert ? reservedInsert : reservedExtract;
-            for (int part = 0; part < allocation.slots.length; part++) {
-                int slot = allocation.slots[part];
-                if (allocation.amounts[part] > Long.MAX_VALUE - holds[slot]) {
-                    throw new IllegalStateException("Reserved slot amount exceeds long capacity");
-                }
-            }
-            var token = new Reservation(key, allocation, insert);
-            var acceptedResult = new ReservationResult(ReservationResult.Status.ACCEPTED, token);
-            var heldTotals = insert ? insertHolds : extractHolds;
-            if (!heldTotals.containsKey(key) && heldTotals.size() >= keys.length) {
-                throw new IllegalStateException("Native hold map exceeds its physical slot key bound");
-            }
-            // This positive addTo cannot rehash. Its key callbacks happen before the first write.
-            // Everything afterwards is preflighted and runs under this same continuous physical lock.
-            addAmount(heldTotals, key, amount, insert ? nextInsertHold : nextExtractHold);
-            context.reserveChanges(3);
-            for (int part = 0; part < allocation.slots.length; part++) {
-                int slot = allocation.slots[part];
-                keys[slot] = key;
-                freeSlots.clear(slot);
-                holds[slot] += allocation.amounts[part];
-                changedSlots.set(slot);
-            }
-            activeReservations++;
-            context.changed();
-            return acceptedResult;
+            var token = reserveCurrent(key, amount, insert, -1);
+            return token == null ? ReservationResult.INSUFFICIENT
+                : new ReservationResult(ReservationResult.Status.ACCEPTED, token);
         } finally {
             context.unlock();
         }
+    }
+
+    /** The caller holds the storage context lock. A null result means the requested amount is unavailable. */
+    private @Nullable Reservation reserveCurrent(AEKey key, long amount, boolean insert, int onlySlot) {
+        if (insert && amount > insertionHeadroom(key)) return null;
+        Allocation allocation;
+        if (onlySlot < 0) {
+            allocation = allocate(key, amount, insert);
+            if (allocation == null) return null;
+        } else {
+            if (slotTransferable(onlySlot, key, amount, insert) != amount) return null;
+            allocation = new Allocation(new int[]{onlySlot}, new long[]{amount}, amount);
+        }
+        if (activeReservations == Integer.MAX_VALUE) {
+            throw new IllegalStateException("Too many active storage reservations");
+        }
+        context.requireChange(3);
+        long nextInsertHold = insert ? Math.addExact(insertHolds.getLong(key), amount) : 0;
+        long nextExtractHold = insert ? 0 : Math.addExact(extractHolds.getLong(key), amount);
+        long[] holds = insert ? reservedInsert : reservedExtract;
+        for (int part = 0; part < allocation.slots.length; part++) {
+            int slot = allocation.slots[part];
+            if (allocation.amounts[part] > Long.MAX_VALUE - holds[slot]) {
+                throw new IllegalStateException("Reserved slot amount exceeds long capacity");
+            }
+        }
+        var token = new Reservation(key, allocation, insert);
+        var heldTotals = insert ? insertHolds : extractHolds;
+        if (!heldTotals.containsKey(key) && heldTotals.size() >= keys.length) {
+            throw new IllegalStateException("Native hold map exceeds its physical slot key bound");
+        }
+        // This positive addTo cannot rehash. Its key callbacks happen before the first write.
+        // Everything afterwards is preflighted and runs under this same continuous physical lock.
+        addAmount(heldTotals, key, amount, insert ? nextInsertHold : nextExtractHold);
+        context.reserveChanges(3);
+        for (int part = 0; part < allocation.slots.length; part++) {
+            int slot = allocation.slots[part];
+            keys[slot] = key;
+            freeSlots.clear(slot);
+            holds[slot] += allocation.amounts[part];
+            changedSlots.set(slot);
+        }
+        activeReservations++;
+        context.changed();
+        return token;
     }
 
     @Override
@@ -672,11 +676,10 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
         return accepted.test(key) ? Long.MAX_VALUE - totals.getLong(key) - insertHolds.getLong(key) : 0;
     }
 
-    private Allocation allocate(AEKey key, long requested, boolean insert) {
+    private @Nullable Allocation allocate(AEKey key, long requested, boolean insert) {
         var slots = new IntArrayList();
         var portions = new LongArrayList();
         long remaining = requested;
-        // PM's stable assignment: use the same resource's slots before claiming free slots.
         for (int slot = 0; slot < keys.length && remaining > 0; slot++) {
             if (key.equals(keys[slot])) {
                 remaining -= allocateSlot(slot, key, remaining, insert, slots, portions);
@@ -687,7 +690,7 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
                 remaining -= allocateSlot(slot, key, remaining, true, slots, portions);
             }
         }
-        return new Allocation(slots.toIntArray(), portions.toLongArray(), requested - remaining);
+        return remaining == 0 ? new Allocation(slots.toIntArray(), portions.toLongArray(), requested) : null;
     }
 
     private long allocateSlot(int slot, AEKey key, long requested, boolean insert,

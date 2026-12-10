@@ -7,6 +7,8 @@ import com.circulation.prototype_eng.api.research.content.ResearchContentResourc
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
@@ -18,7 +20,6 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -32,7 +33,7 @@ public final class ServerResearchCatalog {
     private final List<VisibilityRule> dependencyOrder;
     private Object2ObjectOpenHashMap<ResourceLocation, ResearchContentLoader.BaseData> contents;
     private Object2ObjectLinkedOpenHashMap<String, ResearchPage> configuredPages;
-    private List<ResearchOverviewLayout.Page> pages;
+    private List<ResolvedPage> pages;
     private long revision;
 
     public ServerResearchCatalog(Path configRoot, ResearchRegistry registry) {
@@ -98,20 +99,20 @@ public final class ServerResearchCatalog {
         var filtered = new ObjectArrayList<ResearchOverviewLayout.Page>();
         var nodes = new Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewLayout.Node>();
         for (int i = 0; i < pages.size(); i++) {
-            var configured = pages.get(i);
-            var page = configured.page();
+            var page = pages.get(i);
             var members = new ObjectArrayList<ResourceLocation>();
             var positions = new Object2ObjectOpenHashMap<String, ResearchPage.Position>();
-            for (var id : Objects.requireNonNull(page.researches())) {
+            for (var id : page.members()) {
                 if (!editor && !visible.contains(id)) continue;
                 members.add(id);
-                var point = page.positions().get(id.toString());
-                if (point != null) positions.put(id.toString(), point);
+                var key = id.toString();
+                var point = page.positions().get(key);
+                if (point != null) positions.put(key, point);
                 nodes.put(id, contents.get(id).node());
             }
-            if (!members.isEmpty() || editor && configuredPages.containsKey(configured.id())) {
+            if (!members.isEmpty() || editor && configuredPages.containsKey(page.id())) {
                 var value = new ResearchPage(page.order(), page.manual(), page.title(), List.copyOf(members), positions);
-                filtered.add(new ResearchOverviewLayout.Page(configured.id(), value));
+                filtered.add(new ResearchOverviewLayout.Page(page.id(), value));
             }
         }
         return new ResearchOverviewLayout(List.copyOf(filtered), Map.copyOf(nodes));
@@ -137,7 +138,7 @@ public final class ServerResearchCatalog {
         if (findPage(id) != null) throw new IllegalArgumentException("Research page already exists: " + id);
         int priority = 0;
         for (int i = 0; i < pages.size(); i++) {
-            var current = pages.get(i).page().order();
+            var current = pages.get(i).order();
             priority = Math.max(priority, current == Integer.MAX_VALUE ? current : current + 1);
         }
         var page = new ResearchPage(priority, false, title, List.of(), new Object2ObjectOpenHashMap<>());
@@ -152,12 +153,12 @@ public final class ServerResearchCatalog {
         var target = requirePage(pageId);
         var configured = configuredPages.get(pageId);
         var configuredMembers = configured == null ? null : configured.researches();
-        var sourceMembers = configuredMembers == null ? Objects.requireNonNull(target.researches()) : configuredMembers;
+        var sourceMembers = configuredMembers == null ? target.members() : configuredMembers;
         var members = new ObjectArrayList<>(sourceMembers);
         if (!members.contains(id)) members.add(id);
         var positions = manual ? new Object2ObjectOpenHashMap<>(target.positions()) : new Object2ObjectOpenHashMap<String, ResearchPage.Position>();
         if (manual && !target.manual()) {
-            var existing = Objects.requireNonNull(target.researches());
+            var existing = target.members();
             if (automaticPositions.size() != existing.size())
                 throw new IllegalArgumentException("Automatic layout must include every research on page " + pageId);
             for (var member : existing) {
@@ -193,7 +194,7 @@ public final class ServerResearchCatalog {
     public void savePages(Map<String, ResearchPage> layouts) {
         var expected = new ObjectOpenHashSet<String>();
         for (var page : pages)
-            if (!Objects.requireNonNull(page.page().researches()).isEmpty() || configuredPages.containsKey(page.id()))
+            if (!page.members().isEmpty() || configuredPages.containsKey(page.id()))
                 expected.add(page.id());
         if (!expected.equals(layouts.keySet()))
             throw new IllegalArgumentException("Export must include every research page");
@@ -212,7 +213,7 @@ public final class ServerResearchCatalog {
         var updatedPositions = new Object2ObjectOpenHashMap<>(previous.positions());
         if (!manual) updatedPositions.clear();
         else {
-            var allowed = new ObjectOpenHashSet<>(Objects.requireNonNull(previous.researches()));
+            var allowed = new ObjectOpenHashSet<>(previous.members());
             for (var entry : positions.entrySet()) {
                 if (!allowed.contains(new ResourceLocation(entry.getKey())))
                     throw new IllegalArgumentException("Research is not on page " + pageId + ": " + entry.getKey());
@@ -230,21 +231,21 @@ public final class ServerResearchCatalog {
         revision++;
     }
 
-    private @Nullable ResearchPage findPage(String pageId) {
+    private @Nullable ResolvedPage findPage(String pageId) {
         for (int i = 0; i < pages.size(); i++) {
             var entry = pages.get(i);
-            if (entry.id().equals(pageId)) return entry.page();
+            if (entry.id().equals(pageId)) return entry;
         }
         return null;
     }
 
-    private ResearchPage requirePage(String pageId) {
+    private ResolvedPage requirePage(String pageId) {
         var page = findPage(pageId);
         if (page == null) throw new IllegalArgumentException("Unknown research page " + pageId);
         return page;
     }
 
-    private List<ResearchOverviewLayout.Page> resolvePages(Map<String, ResearchPage> configured) {
+    private List<ResolvedPage> resolvePages(Map<String, ResearchPage> configured) {
         var ids = new ObjectLinkedOpenHashSet<>(configured.keySet());
         var automatic = new Object2ObjectOpenHashMap<String, ObjectArrayList<ResourceLocation>>();
         var assigned = assignedResearches(configured);
@@ -257,7 +258,7 @@ public final class ServerResearchCatalog {
                 automatic.computeIfAbsent(namespace, _ -> new ObjectArrayList<>()).add(id);
             }
         }
-        var result = new ObjectArrayList<ResearchOverviewLayout.Page>();
+        var result = new ObjectArrayList<ResolvedPage>(ids.size());
         for (var id : ids) {
             var config = configured.get(id);
             List<ResourceLocation> members;
@@ -269,12 +270,15 @@ public final class ServerResearchCatalog {
                 var namespaced = automatic.get(id);
                 members = namespaced == null ? List.of() : namespaced;
             }
-            var page = config == null ? new ResearchPage(0, false, null, members, new Object2ObjectOpenHashMap<>())
-                : new ResearchPage(config.order(), config.manual(), config.title(), members, config.positions());
-            result.add(new ResearchOverviewLayout.Page(id, page));
+            result.add(config == null ? new ResolvedPage(id, 0, false, null, members, Object2ObjectMaps.emptyMap())
+                : new ResolvedPage(id, config.order(), config.manual(), config.title(), members, config.positions()));
         }
-        result.sort(Comparator.comparingInt((ResearchOverviewLayout.Page row) -> row.page().order()).thenComparing(ResearchOverviewLayout.Page::id));
+        result.sort(Comparator.comparingInt(ResolvedPage::order).thenComparing(ResolvedPage::id));
         return List.copyOf(result);
+    }
+
+    private record ResolvedPage(String id, int order, boolean manual, @Nullable String title,
+                                List<ResourceLocation> members, Object2ObjectMap<String, ResearchPage.Position> positions) {
     }
 
     private Set<ResourceLocation> assignedResearches(Map<String, ResearchPage> configured) {

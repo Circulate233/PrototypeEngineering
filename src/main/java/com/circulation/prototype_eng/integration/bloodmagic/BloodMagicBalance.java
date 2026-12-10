@@ -22,8 +22,8 @@ final class BloodMagicBalance {
     @Nullable ResourceReservation reserve(Access access, double taken, double supplied, double floor, double ceiling) {
         context.lock();
         try {
+            if (!access.valid() || !allowsChange(access.read(), taken, supplied, floor, ceiling, null)) return null;
             var token = new Token(access, taken, supplied, floor, ceiling);
-            if (!token.canApply()) return null;
             context.reserveChanges(3);
             holds.add(token);
             context.changed();
@@ -31,6 +31,24 @@ final class BloodMagicBalance {
         } finally {
             context.unlock();
         }
+    }
+
+    private boolean allowsChange(double current, double taken, double supplied, double floor, double ceiling, @Nullable Token applying) {
+        if (!Double.isFinite(current) || current < 0) throw new IllegalStateException("Invalid Blood Magic resource balance: " + current);
+        double available = current;
+        double occupied = current;
+        for (int i = 0; i < holds.size(); i++) {
+            var token = holds.get(i);
+            if (token == applying || token.state == State.EXPOSED) continue;
+            double reserved = token.state == State.RESERVED ? token.delta : -token.delta;
+            if (reserved < 0) available += reserved;
+            else occupied += reserved;
+        }
+        double delta = supplied - taken;
+        double next = current + delta;
+        return (taken == 0 || available >= taken + floor)
+            && (supplied == 0 || occupied + delta <= ceiling)
+            && Double.isFinite(next) && (delta == 0 || next != current);
     }
 
     private enum State { RESERVED, APPLIED, EXPOSED, COMPLETED, ROLLED_BACK }
@@ -64,21 +82,7 @@ final class BloodMagicBalance {
         @Override
         public boolean canApply() {
             context.requireLock();
-            if (state != State.RESERVED || !access.valid()) return false;
-            double current = access.read();
-            if (!Double.isFinite(current) || current < 0) throw new IllegalStateException("Invalid Blood Magic resource balance: " + current);
-            double available = current;
-            double occupied = current;
-            for (int i = 0; i < holds.size(); i++) {
-                var token = holds.get(i);
-                if (token == this || token.state == State.EXPOSED) continue;
-                double reserved = token.state == State.RESERVED ? token.delta : -token.delta;
-                if (reserved < 0) available += reserved;
-                else occupied += reserved;
-            }
-            return (taken == 0 || available >= taken + floor)
-                && (supplied == 0 || occupied + delta <= ceiling)
-                && Double.isFinite(current + delta) && (delta == 0 || current + delta != current);
+            return state == State.RESERVED && access.valid() && allowsChange(access.read(), taken, supplied, floor, ceiling, this);
         }
 
         @Override

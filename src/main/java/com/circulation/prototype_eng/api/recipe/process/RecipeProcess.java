@@ -1217,8 +1217,12 @@ public final class RecipeProcess {
     private static final class ContextFrame {
         private final RecipeRequirement<?> requirement;
         private final RequirementPath path;
-        private Iterator<StorageContext> declared;
-        private Iterator<RecipeRequirement<?>> children;
+        @Nullable
+        private List<StorageContext> declared;
+        private int declaredCursor;
+        @Nullable
+        private List<RecipeRequirement<?>> children;
+        private int childrenCursor;
 
         private ContextFrame(RecipeRequirement<?> requirement, RequirementPath path) {
             this.requirement = requirement;
@@ -3037,21 +3041,19 @@ public final class RecipeProcess {
                 var frame = frames.getLast();
                 if (frame.declared == null) {
                     if (!budget.take()) return false;
-                    frame.declared = withRequirementPath(frame.path,
-                        () -> storageDeclarations(frame.requirement).iterator());
+                    frame.declared = withRequirementPath(frame.path, () -> storageDeclarations(frame.requirement));
                 }
-                while (frame.declared.hasNext()) {
+                while (frame.declaredCursor < frame.declared.size()) {
                     if (!budget.take()) return false;
-                    contexts.add(frame.declared.next());
+                    contexts.add(frame.declared.get(frame.declaredCursor++));
                 }
                 if (frame.children == null) {
                     if (!budget.take()) return false;
-                    frame.children = withRequirementPath(frame.path,
-                        () -> structuralChildren(frame.requirement).iterator());
+                    frame.children = withRequirementPath(frame.path, () -> structuralChildren(frame.requirement));
                 }
-                if (frame.children.hasNext()) {
+                if (frame.childrenCursor < frame.children.size()) {
                     if (!budget.take()) return false;
-                    var child = frame.children.next();
+                    var child = frame.children.get(frame.childrenCursor++);
                     frames.add(new ContextFrame(child, child.path(frame.path)));
                     continue;
                 }
@@ -3108,12 +3110,11 @@ public final class RecipeProcess {
                 }
                 if (frame.children == null) {
                     if (!budget.take()) return false;
-                    frame.children = withPreparationContext(frame.path,
-                        () -> structuralChildren(frame.requirement).iterator());
+                    frame.children = withPreparationContext(frame.path, () -> structuralChildren(frame.requirement));
                 }
-                if (frame.children.hasNext()) {
+                if (frame.childrenCursor < frame.children.size()) {
                     if (!budget.take()) return false;
-                    var child = frame.children.next();
+                    var child = frame.children.get(frame.childrenCursor++);
                     frames.add(new ContextFrame(child, child.path(frame.path)));
                     checked = false;
                 } else {

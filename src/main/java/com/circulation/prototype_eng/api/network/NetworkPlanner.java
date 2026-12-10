@@ -13,7 +13,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
 
 /**
  * PN selection and contribution rules, with owner capture separated from detached planning.
@@ -33,14 +32,15 @@ public final class NetworkPlanner {
     public static Inputs capture(long epoch, List<NetworkDeviceSnapshot> devices,
                                  List<NetworkContribution> contributions, OwnerTeamResolver resolver) {
         var resolved = new Object2ObjectOpenHashMap<UUID, OwnerTeamResolution>();
-        Function<UUID, OwnerTeamResolution> resolve = resolver::resolve;
         for (int index1 = 0; index1 < devices.size(); index1++) {
             var device = devices.get(index1);
-            resolved.computeIfAbsent(device.identity().ownerId(), resolve);
+            var ownerId = device.identity().ownerId();
+            if (!resolved.containsKey(ownerId)) resolved.put(ownerId, resolver.resolve(ownerId));
         }
         for (int index6 = 0; index6 < contributions.size(); index6++) {
             var contribution = contributions.get(index6);
-            resolved.computeIfAbsent(contribution.ownerId(), resolve);
+            var ownerId = contribution.ownerId();
+            if (!resolved.containsKey(ownerId)) resolved.put(ownerId, resolver.resolve(ownerId));
         }
         return new Inputs(epoch, devices, contributions, resolved);
     }
@@ -49,8 +49,9 @@ public final class NetworkPlanner {
      * Only immutable captures are read here; this method may run on a worker.
      */
     public static NetworkPlan plan(Inputs inputs) {
-        var states = new Object2ObjectLinkedOpenHashMap<UUID, NetworkWorkState>();
-        var teamIds = new Object2ObjectLinkedOpenHashMap<UUID, String>();
+        var deviceCount = inputs.devices.size();
+        var states = new Object2ObjectLinkedOpenHashMap<UUID, NetworkWorkState>(deviceCount);
+        var teamIds = new Object2ObjectLinkedOpenHashMap<UUID, String>(deviceCount);
         var groups = new Object2ObjectLinkedOpenHashMap<String, ObjectArrayList<NetworkDeviceSnapshot>>();
         for (int index8 = 0; index8 < inputs.devices.size(); index8++) {
             var device = inputs.devices.get(index8);
@@ -70,7 +71,7 @@ public final class NetworkPlanner {
                 contributions.computeIfAbsent(owner.teamId(), _ -> new ObjectArrayList<>()).add(contribution);
             }
         }
-        var selections = new Object2ObjectLinkedOpenHashMap<String, NetworkPlan.Team>();
+        var selections = new Object2ObjectLinkedOpenHashMap<String, NetworkPlan.Team>(groups.size());
         for (var entry : groups.object2ObjectEntrySet()) {
             var devices = entry.getValue();
             NetworkDeviceSnapshot center = null;

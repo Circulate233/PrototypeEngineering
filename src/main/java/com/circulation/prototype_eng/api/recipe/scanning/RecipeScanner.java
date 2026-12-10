@@ -410,17 +410,22 @@ public final class RecipeScanner {
     // Explicit synchronous callers drain the retained pool capture.
     private Result advancePass(ScanLimits limits) {
         ensureInputGroups();
-        var active = host.activeProcesses();
-        var running = new ObjectOpenHashSet<ResourceLocation>(active.size());
-        for (int index1 = 0; index1 < active.size(); index1++) {
-            var process = active.get(index1);
-            running.add(process.recipe().id());
+        var slots = host.slots();
+        Set<ResourceLocation> running = mode == ControllerMode.LEGACY
+            ? new ObjectOpenHashSet<>(slots.size()) : Set.of();
+        int active = 0;
+        for (int index1 = 0; index1 < slots.size(); index1++) {
+            var process = slots.get(index1).process();
+            if (process != null) {
+                if (mode == ControllerMode.LEGACY) running.add(process.recipe().id());
+                active++;
+            }
         }
         int capacity = host.capacity();
         if (workPaused()) {
             return result(Status.PAUSED, 0, 0);
         }
-        if (active.size() >= capacity) {
+        if (active >= capacity) {
             return result(Status.FULL, 0, 0);
         }
         if (selection == null) {

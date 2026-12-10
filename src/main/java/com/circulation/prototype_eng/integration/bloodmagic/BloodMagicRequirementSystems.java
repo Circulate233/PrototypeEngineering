@@ -27,14 +27,28 @@ public final class BloodMagicRequirementSystems {
     }
 
     private static List<StorageContext> contexts(RecipeProcess process, BloodMagicHatchTile.Kind kind, @Nullable WillType type) {
-        var seen = new ReferenceOpenHashSet<StorageContext>();
-        for (var binding : ports(process)) {
-            var tile = binding.entry().component();
+        StorageContext first = null;
+        ReferenceOpenHashSet<StorageContext> seen = null;
+        var bindings = ports(process);
+        for (int i = 0; i < bindings.size(); i++) {
+            var tile = bindings.get(i).entry().component();
             if (tile.kind() != kind) continue;
             var pool = tile.balance(type);
-            if (pool != null) seen.add(pool.context());
+            if (pool == null) continue;
+            var context = pool.context();
+            if (context == first) continue;
+            if (first == null) {
+                first = context;
+                continue;
+            }
+            if (seen == null) {
+                seen = new ReferenceOpenHashSet<>(Math.min(bindings.size(), 6));
+                seen.add(first);
+            }
+            seen.add(context);
         }
-        return List.copyOf(seen);
+        if (seen != null) return List.copyOf(seen);
+        return first == null ? List.of() : List.of(first);
     }
 
     private static RequirementTransaction blocked(String reason, Object... arguments) {
@@ -81,15 +95,14 @@ public final class BloodMagicRequirementSystems {
             long taken = (long) input * parallel;
             long supplied = (long) output * parallel;
             boolean connected = false;
-            for (var binding : ports(process)) {
-                var tile = binding.entry().component();
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var tile = bindings.get(i).entry().component();
                 if (tile.kind() != BloodMagicHatchTile.Kind.LIFE_ESSENCE) continue;
-                var pool = tile.balance(null);
-                if (pool == null) continue;
                 var soul = tile.soul();
                 if (soul == null) continue;
                 connected = true;
-                var token = pool.reserve(soul, taken, supplied, 0, soul.capacity());
+                var token = soul.balance().reserve(soul, taken, supplied, 0, soul.capacity());
                 if (token != null) return new Transfer(token);
             }
             return connected ? blocked("lp_balance", taken, supplied) : blocked("need_orb");
@@ -125,8 +138,9 @@ public final class BloodMagicRequirementSystems {
             double amount = payload.amount() * RecipeParallelism.effective(process);
             if (!Double.isFinite(amount)) return blocked("will_amount_overflow");
             boolean connected = false;
-            for (var binding : ports(process)) {
-                var tile = binding.entry().component();
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var tile = bindings.get(i).entry().component();
                 if (tile.kind() != kind) continue;
                 var pool = tile.balance(payload.type());
                 if (pool == null) continue;

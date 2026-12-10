@@ -48,7 +48,7 @@ public final class StructurePredicates {
 
             @Override
             public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-                return snapshot.isAreaLoaded(StructureBounds.at(position)) && condition.test(snapshot.read(query, position));
+                return snapshot.isPointLoaded(position) && condition.test(snapshot.read(query, position));
             }
         };
     }
@@ -298,7 +298,7 @@ public final class StructurePredicates {
 
         @Override
         public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-            if (!snapshot.isAreaLoaded(StructureBounds.at(position))) return false;
+            if (!snapshot.isPointLoaded(position)) return false;
             var state = snapshot.read(StructureQueries.BLOCK_STATE, position);
             return state != null && accepted.contains(state.getBlock());
         }
@@ -628,7 +628,7 @@ public final class StructurePredicates {
 
         @Override
         public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-            return snapshot.isAreaLoaded(StructureBounds.at(position)) && snapshot.read(StructureQueries.BLOCK_STATE, position) == expected;
+            return snapshot.isPointLoaded(position) && snapshot.read(StructureQueries.BLOCK_STATE, position) == expected;
         }
 
         @Override
@@ -668,7 +668,7 @@ public final class StructurePredicates {
                     if (complete()) return true;
                     if (!captured) {
                         if (!work.take()) return false;
-                        if (!snapshot.isAreaLoaded(StructureBounds.at(position))) {
+                        if (!snapshot.isPointLoaded(position)) {
                             finish(StructurePredicateResult.UNAVAILABLE);
                             return true;
                         }

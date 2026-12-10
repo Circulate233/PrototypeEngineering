@@ -19,6 +19,8 @@ import org.jetbrains.annotations.Nullable;
 @SuppressWarnings("unused") // Public adapter for structure hosts; actual controller scheduling is separate.
 public final class WorldStructureSource implements StructureReadSource {
     private final MachineLifecycleHost host;
+    private final BlockPos.MutableBlockPos columnMin = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos columnMax = new BlockPos.MutableBlockPos();
 
     public WorldStructureSource(MachineLifecycleHost host) {
         this.host = host;
@@ -80,8 +82,9 @@ public final class WorldStructureSource implements StructureReadSource {
                 }
                 while (x <= bounds.max().getX() >> 4) {
                     if (!work.take()) return false;
-                    if (!host.world().isAreaLoaded(new BlockPos(x << 4, bounds.min().getY(), z << 4),
-                        new BlockPos(x << 4, bounds.max().getY(), z << 4), false)) {
+                    columnMin.setPos(x << 4, bounds.min().getY(), z << 4);
+                    columnMax.setPos(x << 4, bounds.max().getY(), z << 4);
+                    if (!host.world().isAreaLoaded(columnMin, columnMax, false)) {
                         finish(false);
                         return true;
                     }

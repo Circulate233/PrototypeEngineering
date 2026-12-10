@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
@@ -24,7 +25,7 @@ public final class StarlightPort implements StructureComponentProvider {
     private final TileEntity tile;
     private final boolean output;
     private final List<Entry<?>> entries = List.of(new Entry<>(TYPE, "starlight", this));
-    private final Object2LongOpenHashMap<String> beams = new Object2LongOpenHashMap<>();
+    private @Nullable Object2LongOpenHashMap<String> beams;
     private EnergyBuffer buffer = newBuffer();
     private String constellation = "";
 
@@ -61,13 +62,15 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     void observeBeam(String name) {
+        if (beams == null) beams = new Object2LongOpenHashMap<>();
         beams.put(name, tile.getWorld().getTotalWorldTime());
         recordConstellation(name);
     }
 
     boolean hasFocus(String name) {
+        if (output || beams == null || tile.isInvalid()) return false;
         long received = beams.getOrDefault(name, Long.MIN_VALUE);
-        return !output && !tile.isInvalid() && received != Long.MIN_VALUE && tile.getWorld().getTotalWorldTime() - received <= 20;
+        return received != Long.MIN_VALUE && tile.getWorld().getTotalWorldTime() - received <= 20;
     }
 
     void read(NBTTagCompound tag) {
@@ -79,7 +82,7 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     void unload() {
-        beams.clear();
+        beams = null;
         buffer.invalidate();
     }
 

@@ -70,13 +70,19 @@ public final class StarlightHatchBlock extends BlockStarlightNetwork {
 
     public static final class Input extends TileReceiverBase implements StarlightPort.Host {
         private final StarlightPort port = new StarlightPort(this, false);
+        private double skyDensity = -1;
         private double skyStrength;
         private double receivedRemainder;
 
         @Override public StarlightPort starlightPort() { return port; }
         @Override public String getUnLocalizedDisplayName() { return "tile.prototype_eng.starlight_input_hatch.name"; }
         @Override public @NotNull ITransmissionReceiver provideEndpoint(BlockPos pos) { return new Receiver(pos); }
-        @Override public void onLoad() { super.onLoad(); port.load(); }
+        @Override public void onLoad() {
+            super.onLoad();
+            skyDensity = -1;
+            skyStrength = 0;
+            port.load();
+        }
         @Override public void onChunkUnload() { port.unload(); super.onChunkUnload(); }
         @Override public void invalidate() { port.unload(); super.invalidate(); }
 
@@ -89,8 +95,11 @@ public final class StarlightHatchBlock extends BlockStarlightNetwork {
                 skyStrength = 0;
                 if (pos.getY() > 40 && sky.getWorldHandler(world) != null
                     && MiscUtils.canSeeSky(world, pos.up(), false, false)) {
-                    double altitude = Math.min(1.5, (pos.getY() - 20) / 100.0);
-                    skyStrength = altitude * (0.5 + 0.5 * SkyCollectionHelper.getSkyNoiseDistribution(world, pos));
+                    if (skyDensity < 0) {
+                        double altitude = Math.min(1.5, (pos.getY() - 20) / 100.0);
+                        skyDensity = altitude * (0.5 + 0.5 * SkyCollectionHelper.getSkyNoiseDistribution(world, pos));
+                    }
+                    skyStrength = skyDensity;
                 }
             }
             if (skyStrength > 0) port.transfer(Math.round(32 * skyStrength * (0.15 + 0.85 * sky.getCurrentDaytimeDistribution(world))), true);

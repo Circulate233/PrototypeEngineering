@@ -9,8 +9,6 @@ import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 
-import java.util.Arrays;
-
 @SuppressWarnings("unused")
 @ZenRegister
 @ZenClass("mods.prototype_eng.recipe.importing.ic2.ElectrolyzerRecipePool")
@@ -27,7 +25,10 @@ public final class ZenElectrolyzerRecipePool extends ZenRecipePool {
     @ZenMethod
     public static ZenElectrolyzerRecipePool create(String id, String titleKey, String revision, @Nullable ZenElectrolyzerImportCallback onCreate) {
         return new ZenElectrolyzerRecipePool(new ElectrolyzerRecipePool(new ResourceLocation(id), titleKey,
-            onCreate == null ? null : (recipe, energyPerTickEu, outputDirections) -> onCreate.create(new ZenRecipeBuilder(recipe), energyPerTickEu,
-                Arrays.stream(outputDirections).map(Enum::name).toArray(String[]::new))), revision);
+            onCreate == null ? null : (recipe, energyPerTickEu, outputDirections) -> {
+                var names = new String[outputDirections.length];
+                for (int i = 0; i < names.length; i++) names[i] = outputDirections[i].name();
+                return onCreate.create(new ZenRecipeBuilder(recipe), energyPerTickEu, names);
+            }), revision);
     }
 }

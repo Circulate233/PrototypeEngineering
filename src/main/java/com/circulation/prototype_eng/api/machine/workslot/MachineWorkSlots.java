@@ -130,9 +130,11 @@ public final class MachineWorkSlots {
             batches.add(host.captureTickBatch());
         }
         var group = new TickGroup(batches);
+        var owners = batches.size() > 1 ? new ReferenceOpenHashSet<MachineInstance>(batches.size()) : null;
         for (int index2 = 0; index2 < batches.size(); index2++) {
             var batch = batches.get(index2);
             batch.group = group;
+            batch.firstOwnerInGroup = owners == null || owners.add(batch.host.owner);
             batch.host.activeBatch = batch;
         }
         return group;
@@ -346,7 +348,7 @@ public final class MachineWorkSlots {
         for (int index7 = 0; index7 < slots.size(); index7++) {
             var slot = slots.get(index7);
             if (slot.process() == null && accepts(slot, process)) {
-                return startIn(slot.name(), process);
+                return startInValidated(slot, process);
             }
         }
         return false;
@@ -356,16 +358,7 @@ public final class MachineWorkSlots {
         requireBoundary();
         validateUnattached(process);
         var slot = requireSlot(name);
-        if (!CrossRecipeBatch.accepts(process) || workPaused() || slot.process() != null || activeCount() >= capacity() || !accepts(slot, process)
-            || owner.recipeThreadCount(process.recipe().id()) >= process.recipe().maxConcurrentThreads()) {
-            return false;
-        }
-        if (workPaused()) {
-            return false;
-        }
-        process.attachTo(this);
-        slot.setState(process, process.state().result());
-        return true;
+        return startInValidated(slot, process);
     }
 
     /**
@@ -374,7 +367,7 @@ public final class MachineWorkSlots {
     public boolean startIn(String name, RecipeProcess process, RecipeCatalog.Selection selection) {
         requireBoundary();
         validateUnattached(process);
-        return selection.accepts(owner, process.recipe()) && startIn(name, process);
+        return selection.accepts(owner, process.recipe()) && startInValidated(requireSlot(name), process);
     }
 
     public boolean startIn(String name, RecipeProcess process, RecipeCatalog.Selection selection, SharedUsage basis) {
@@ -859,6 +852,18 @@ public final class MachineWorkSlots {
         }
     }
 
+    private boolean startInValidated(WorkSlot slot, RecipeProcess process) {
+        if (!CrossRecipeBatch.accepts(process) || workPaused() || slot.process() != null || activeCount() >= capacity()
+            || !accepts(slot, process)
+            || owner.recipeThreadCount(process.recipe().id()) >= process.recipe().maxConcurrentThreads()) {
+            return false;
+        }
+        if (workPaused()) return false;
+        process.attachTo(this);
+        slot.setState(process, process.state().result());
+        return true;
+    }
+
     private void requireBoundary() {
         if (executing || activeBatch != null || activeAdmission != null || faulted) {
             throw new IllegalStateException("Work slots are executing or faulted");
@@ -954,15 +959,14 @@ public final class MachineWorkSlots {
             executing = true;
             var stages = new ObjectArrayList<RecipeProcess.Stage>();
             try {
-                var checked = new ReferenceOpenHashSet<MachineInstance>();
                 for (int index23 = 0; index23 < batches.size(); index23++) {
                     var batch = batches.get(index23);
-                    if (checked.add(batch.host.owner)) {
+                    if (batch.firstOwnerInGroup) {
                         CrossRecipeBatch.validateTickIo(batch.host.owner);
                         CrossRecipeBatch.prepareRound(batch.host.owner);
                     }
                     controlledBatch = batch;
-                    stages.addAll(batch.nextRound());
+                    batch.appendNextRound(stages);
                 }
                 return stages;
             } catch (RuntimeException | Error failure) {
@@ -989,7 +993,7 @@ public final class MachineWorkSlots {
                         continue;
                     }
                     controlledBatch = batch;
-                    stages.addAll(batch.currentStages());
+                    batch.appendCurrentStages(stages);
                 }
                 return stages;
             } finally {
@@ -1151,6 +1155,7 @@ public final class MachineWorkSlots {
         private final List<Entry> entries;
         @Nullable
         private TickGroup group;
+        private boolean firstOwnerInGroup;
         @Nullable
         private RecipeProcess permitted;
         private boolean begun;
@@ -1201,6 +1206,12 @@ public final class MachineWorkSlots {
          * a caller must never call process.tick after applying the returned stages' resources.
          */
         public List<RecipeProcess.Stage> nextRound() {
+            var stages = new ObjectArrayList<RecipeProcess.Stage>();
+            appendNextRound(stages);
+            return stages;
+        }
+
+        private void appendNextRound(ObjectArrayList<RecipeProcess.Stage> stages) {
             requireOwner();
             if (!begun) {
                 throw new IllegalStateException("Work-slot batch has not begun");
@@ -1209,10 +1220,9 @@ public final class MachineWorkSlots {
                 throw new IllegalStateException("Previous recipe round is unsettled");
             }
             if (stopped) {
-                return List.of();
+                return;
             }
             host.executing = true;
-            var stages = new ObjectArrayList<RecipeProcess.Stage>();
             try {
                 for (int index26 = 0; index26 < entries.size(); index26++) {
                     var entry = entries.get(index26);
@@ -1227,7 +1237,6 @@ public final class MachineWorkSlots {
                         stages.add(stage);
                     }
                 }
-                return stages;
             } catch (RuntimeException | Error failure) {
                 recordFailure(failure);
                 throw failure;
@@ -1241,8 +1250,13 @@ public final class MachineWorkSlots {
          * Partial nextRound acquisition is retained here, including after a later slot threw.
          */
         public List<RecipeProcess.Stage> currentStages() {
-            requireOwner();
             var stages = new ObjectArrayList<RecipeProcess.Stage>();
+            appendCurrentStages(stages);
+            return stages;
+        }
+
+        private void appendCurrentStages(ObjectArrayList<RecipeProcess.Stage> stages) {
+            requireOwner();
             for (int index22 = 0; index22 < entries.size(); index22++) {
                 var entry = entries.get(index22);
                 entry.requireIdentity(host);
@@ -1254,7 +1268,6 @@ public final class MachineWorkSlots {
                     stages.add(stage);
                 }
             }
-            return stages;
         }
 
         private boolean hasCurrentStages() {

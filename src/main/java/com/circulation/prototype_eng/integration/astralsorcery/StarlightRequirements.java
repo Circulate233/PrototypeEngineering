@@ -45,8 +45,9 @@ public final class StarlightRequirements {
         String key = constellationKey(name);
         var unavailable = blocked("focus", new TextComponentTranslation(key));
         return (process, _) -> {
-            for (var binding : ports(process)) {
-                if (binding.entry().component().hasFocus(key)) return ProcessResult.SUCCESS;
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                if (bindings.get(i).entry().component().hasFocus(key)) return ProcessResult.SUCCESS;
             }
             return unavailable;
         };
@@ -80,13 +81,18 @@ public final class StarlightRequirements {
         @Override
         public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
             var value = requirement.payload();
-            var contexts = new ObjectArrayList<StorageContext>();
-            for (var binding : ports(process)) {
-                var port = binding.entry().component();
-                if (port.output() ? value.output() > 0 || value.outputPerTick() > 0 : value.input() > 0 || value.inputPerTick() > 0)
+            boolean input = value.input() > 0 || value.inputPerTick() > 0;
+            boolean output = value.output() > 0 || value.outputPerTick() > 0;
+            ObjectArrayList<StorageContext> contexts = null;
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var port = bindings.get(i).entry().component();
+                if (port.output() ? output : input) {
+                    if (contexts == null) contexts = new ObjectArrayList<>();
                     contexts.add(port.buffer().context());
+                }
             }
-            return contexts;
+            return contexts == null ? List.of() : contexts;
         }
 
         @Override public RequirementTransaction start(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
@@ -106,9 +112,10 @@ public final class StarlightRequirements {
             long parallel = RecipeParallelism.effective(process);
             long remainingInput = input * parallel;
             long remainingOutput = output * parallel;
-            var reservations = new ObjectArrayList<ResourceReservation>();
-            for (var binding : ports(process)) {
-                var port = binding.entry().component();
+            ObjectArrayList<ResourceReservation> reservations = null;
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var port = bindings.get(i).entry().component();
                 boolean insert = port.output();
                 long requested = insert ? remainingOutput : remainingInput;
                 if (requested == 0 || port.tile().isInvalid()) continue;
@@ -119,12 +126,14 @@ public final class StarlightRequirements {
                 var result = insert ? buffer.reserveReceiveEnergy(snapshot, amount) : buffer.reserveExtractEnergy(snapshot, amount);
                 var token = result.reservation();
                 if (token == null) continue;
+                if (reservations == null) reservations = new ObjectArrayList<>();
                 reservations.add(token);
                 if (insert) remainingOutput -= amount;
                 else remainingInput -= amount;
                 if (remainingInput == 0 && remainingOutput == 0) return new Transfer(ProcessResult.SUCCESS, reservations);
             }
-            return new Transfer(remainingInput > 0 ? blocked("insufficient", remainingInput) : blocked("full", remainingOutput), reservations);
+            var result = remainingInput > 0 ? blocked("insufficient", remainingInput) : blocked("full", remainingOutput);
+            return new Transfer(result, reservations == null ? List.of() : reservations);
         }
     }
 }

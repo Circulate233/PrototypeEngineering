@@ -38,6 +38,7 @@ import java.util.function.ToDoubleFunction;
  * runtimes from regaining old permission. This supplies only the network factor of recipe readiness.
  */
 public final class NetworkRuntime implements AutoCloseable {
+    private static final LongFunction<List<NetworkContribution>> NO_CONTRIBUTIONS = _ -> List.of();
     private final MachineIdentityRegistry identities;
     private final OwnerTeamResolver teams;
     private final Runnable ownerCheck;
@@ -129,7 +130,7 @@ public final class NetworkRuntime implements AutoCloseable {
     }
 
     public boolean refresh() {
-        return refresh(_ -> List.of());
+        return refresh(NO_CONTRIBUTIONS);
     }
 
     private static NetworkDeviceSnapshot withResources(NetworkDeviceSnapshot source, long concurrency, Reference2DoubleMap<NetworkResourceType> resources) {

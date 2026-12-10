@@ -26,6 +26,7 @@ final class PreviewMachineModels implements AutoCloseable {
     private final StructurePreviewView view;
     private final ClientProxy proxy;
     private final MachineRenderBindings bindings;
+    private final MachineModelPasses.Workspace passWorkspace = new MachineModelPasses.Workspace();
     private final MachineRenderBindings.Registration subscription;
     private ModelBuildCache cache;
     private GeckoRenderRequest.Owner owner;
@@ -183,7 +184,8 @@ final class PreviewMachineModels implements AutoCloseable {
         void draw(Vec3d sortingCamera) {
             if (!current()) return;
             try {
-                MachineModelPasses.draw(capturedCache, entries, Vec3d.ZERO, sortingCamera, false);
+                MachineModelPasses.draw(capturedCache, entries, Vec3d.ZERO, sortingCamera, false, source.passWorkspace, () -> {
+                });
             } catch (RuntimeException | Error failure) {
                 Throwable combined = failure;
                 try {

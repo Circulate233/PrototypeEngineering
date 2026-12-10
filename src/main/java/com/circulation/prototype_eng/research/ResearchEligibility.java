@@ -51,7 +51,7 @@ public final class ResearchEligibility {
         if (networkCenterLevel < 0) {
             throw new IllegalArgumentException("Negative network center level");
         }
-        var structuralView = calculateStructural(teamId, currentMembers, playerStates, teamOwnedResearch, blacklistedResearchIds);
+        var structuralView = calculateStructuralValidated(teamId, currentMembers, playerStates, teamOwnedResearch, blacklistedResearchIds);
         var startable = new Object2IntOpenHashMap<ResourceLocation>();
         var elements3 = registry.all();
         for (int index3 = 0; index3 < elements3.size(); index3++) {
@@ -79,6 +79,13 @@ public final class ResearchEligibility {
                                                 Object2IntMap<ResourceLocation> teamOwnedResearch,
                                                 Set<ResourceLocation> blacklistedResearchIds) {
         requireTeamId(teamId);
+        return calculateStructuralValidated(teamId, currentMembers, playerStates, teamOwnedResearch, blacklistedResearchIds);
+    }
+
+    private TeamResearchView calculateStructuralValidated(String teamId, Collection<UUID> currentMembers,
+                                                          Map<UUID, PlayerResearchState> playerStates,
+                                                          Object2IntMap<ResourceLocation> teamOwnedResearch,
+                                                          Set<ResourceLocation> blacklistedResearchIds) {
         var members = currentMembers instanceof Set<UUID> set ? set : new ObjectOpenHashSet<>(currentMembers);
         var raw = new Object2IntOpenHashMap<ResourceLocation>(members.size());
         for (var member : members) {

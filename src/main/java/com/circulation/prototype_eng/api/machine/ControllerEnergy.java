@@ -54,7 +54,7 @@ public final class ControllerEnergy {
     public @Nullable Payment reserve(MachineInstance machine, long tick, long remaining) {
         remaining = machine.networkEnergy(remaining);
         if (remaining == 0 || paidTick == tick) return Payment.FREE;
-        var tokens = new ObjectArrayList<ResourceReservation>();
+        ObjectArrayList<ResourceReservation> tokens = null;
         visited.clear();
         try {
             var elements2 = MachineHatches.get(machine).energyInputs();
@@ -69,6 +69,7 @@ public final class ControllerEnergy {
                     if (amount == 0) continue;
                     var reserved = source.reserveExtractEnergy(snapshot, amount);
                     if (reserved.status() != ReservationResult.Status.ACCEPTED) break;
+                    if (tokens == null) tokens = new ObjectArrayList<>();
                     tokens.add(reserved.reservation());
                     remaining -= amount;
                 } finally {
@@ -77,14 +78,16 @@ public final class ControllerEnergy {
                 if (remaining == 0) return new Payment(this, paidTick, tick, tokens);
             }
         } catch (RuntimeException | Error failure) {
-            try {
-                ResourceTransactions.rollback(tokens);
-            } catch (RuntimeException | Error cleanup) {
-                if (cleanup != failure) failure.addSuppressed(cleanup);
+            if (tokens != null) {
+                try {
+                    ResourceTransactions.rollback(tokens);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
             }
             throw failure;
         }
-        ResourceTransactions.rollback(tokens);
+        if (tokens != null) ResourceTransactions.rollback(tokens);
         return null;
     }
 

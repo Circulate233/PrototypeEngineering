@@ -25,6 +25,7 @@ public class MachineModelRenderState implements AutoCloseable {
         GeckoModelBaker.BakeMode.TEMP_STATIC_ONLY, GeckoModelBaker.BakeMode.ANIMATED_ONLY);
     private final ModelBuildCache cache;
     private final MachineRenderOptions options;
+    private final MachineModelPasses.Workspace passWorkspace = new MachineModelPasses.Workspace();
     private final MachineModelHides hides = new MachineModelHides();
     private final Reference2ObjectOpenHashMap<AEBaseTile, State> states = new Reference2ObjectOpenHashMap<>();
     @Nullable
@@ -199,7 +200,7 @@ public class MachineModelRenderState implements AutoCloseable {
         try {
             var camera = new Vec3d(TileEntityRendererDispatcher.staticPlayerX,
                 TileEntityRendererDispatcher.staticPlayerY, TileEntityRendererDispatcher.staticPlayerZ);
-            MachineModelPasses.draw(cache, entries, camera, camera, true, failureRevoker());
+            MachineModelPasses.draw(cache, entries, camera, camera, true, passWorkspace, failureRevoker());
         } catch (RuntimeException | Error exception) {
             failure = exception;
             // A failed native replacement must revoke its cached draw and world-hiding permissions.

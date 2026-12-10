@@ -41,6 +41,7 @@ import hellfirepvp.astralsorcery.common.crafting.infusion.InfusionRecipeRegistry
 import hellfirepvp.astralsorcery.common.lib.BlocksAS;
 import hellfirepvp.astralsorcery.common.tile.TileAltar;
 import hellfirepvp.astralsorcery.common.tile.TileStarlightInfuser;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Item;
@@ -171,13 +172,15 @@ public final class AstralSources {
         var block = source.getInputAsBlock();
         var item = Item.getItemFromBlock(block);
         var samples = new ObjectArrayList<ItemStack>();
+        var metadata = new IntOpenHashSet(4);
+        boolean hasSubtypes = item.getHasSubtypes();
         for (var state : block.getBlockState().getValidStates()) {
             if (!source.matchesInput(state)) continue;
-            var stack = new ItemStack(item, 1, item.getHasSubtypes() ? block.getMetaFromState(state) : 0);
+            var stack = new ItemStack(item, 1, hasSubtypes ? block.getMetaFromState(state) : 0);
             if (stack.isEmpty()) continue;
-            // Only import states that can make a round trip through the item representation.
-            if (source.matchesInput(block.getStateFromMeta(stack.getMetadata()))
-                && samples.stream().noneMatch(existing -> existing.getMetadata() == stack.getMetadata())) samples.add(stack);
+            int damage = stack.getMetadata();
+            if (metadata.add(damage) && source.matchesInput(block.getStateFromMeta(damage))) samples.add(stack);
+            if (!hasSubtypes) break;
         }
         if (samples.isEmpty()) throw new IllegalArgumentException("The source block state has no matching item form");
         var recipe = new RecipeBuilder(id, 20);
