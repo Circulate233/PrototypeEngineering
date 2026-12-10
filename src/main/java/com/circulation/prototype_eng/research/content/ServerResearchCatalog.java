@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.research.content;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
+import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
@@ -35,7 +36,11 @@ public final class ServerResearchCatalog {
     private long revision;
 
     public ServerResearchCatalog(Path configRoot, ResearchRegistry registry) {
-        this.loader = new ResearchContentLoader(configRoot);
+        this(configRoot, registry, ResearchContentResources.INSTANCE);
+    }
+
+    public ServerResearchCatalog(Path configRoot, ResearchRegistry registry, ResearchContentResources resources) {
+        this.loader = new ResearchContentLoader(configRoot, resources);
         this.registry = registry;
         var definitions = registry.sortedById();
         var ids = new ObjectArrayList<ResourceLocation>(definitions.size());
@@ -214,7 +219,7 @@ public final class ServerResearchCatalog {
 
     private void updatePages(Object2ObjectLinkedOpenHashMap<String, ResearchPage> updated, List<String> changed) {
         var resolved = resolvePages(updated);
-        loader.exportPages(updated, configuredPages, changed);
+        loader.exportPages(updated, changed);
         configuredPages = updated;
         pages = resolved;
         revision++;

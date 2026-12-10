@@ -3,6 +3,8 @@ package com.circulation.prototype_eng.research.content;
 import com.circulation.prototype_eng.api.research.ResearchVisibility;
 import com.circulation.prototype_eng.api.research.content.ResearchContent;
 import com.circulation.prototype_eng.api.research.content.ResearchContentLoadResult;
+import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
+import com.circulation.prototype_eng.api.resource.JsonResource;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -22,30 +24,38 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public final class ResearchContentLoader {
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/research_content");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private final Path root;
+    private final ResearchContentResources resources;
     private final ObjectOpenHashSet<ResourceLocation> missing = new ObjectOpenHashSet<>();
 
     public ResearchContentLoader(Path configRoot) {
+        this(configRoot, ResearchContentResources.INSTANCE);
+    }
+
+    public ResearchContentLoader(Path configRoot, ResearchContentResources resources) {
         root = configRoot.toAbsolutePath().normalize().resolve("prototype_eng/research_content");
+        this.resources = Objects.requireNonNull(resources);
     }
 
     public ResearchContentLoadResult load(ResourceLocation id, String language) {
         var base = contentPath("data", id);
-        if (!Files.exists(base)) {
+        var data = readContent(id, "data");
+        if (data == null) {
             if (missing.add(id)) LOGGER.log(System.Logger.Level.WARNING, "Research content is missing at " + base);
             return ResearchContentLoadResult.missing(id);
         }
-        var data = read(base);
         var localized = contentPath(language, id);
-        if (Files.exists(localized)) overlay(data, read(localized));
+        var translation = readContent(id, language);
+        if (translation != null) overlay(data, translation);
         try {
             return ResearchContentLoadResult.loaded(id, parseContent(id, data));
         } catch (RuntimeException failure) {
-            throw failed(Files.exists(localized) ? localized : base, failure);
+            throw failed(translation != null ? localized : base, failure);
         }
     }
 
@@ -53,7 +63,8 @@ public final class ResearchContentLoader {
         var localized = contentPath(language, id);
         try {
             var data = GSON.fromJson(baseText, JsonObject.class);
-            if (Files.exists(localized)) overlayText(data, read(localized));
+            var translation = readContent(id, language);
+            if (translation != null) overlayText(data, translation);
             return parseContent(id, data);
         } catch (RuntimeException failure) {
             throw failed(localized, failure);
@@ -62,9 +73,9 @@ public final class ResearchContentLoader {
 
     public String localizedTitle(ResourceLocation id, String language, String baseTitle) {
         var localized = contentPath(language, id);
-        if (!Files.exists(localized)) return baseTitle;
         try {
-            return text(read(localized), "title", baseTitle);
+            var data = readContent(id, language);
+            return data == null ? baseTitle : text(data, "title", baseTitle);
         } catch (RuntimeException failure) {
             throw failed(localized, failure);
         }
@@ -72,12 +83,13 @@ public final class ResearchContentLoader {
 
     BaseData loadBase(ResourceLocation id, ResearchVisibility defaultVisibility) {
         var file = contentPath("data", id);
-        if (!Files.exists(file)) {
+        var data = readContent(id, "data");
+        if (data == null) {
             if (missing.add(id)) LOGGER.log(System.Logger.Level.WARNING, "Research content is missing at " + file);
             return baseData(id, new JsonObject(), defaultVisibility);
         }
         try {
-            return baseData(id, read(file), defaultVisibility);
+            return baseData(id, data, defaultVisibility);
         } catch (RuntimeException failure) {
             throw failed(file, failure);
         }
@@ -87,7 +99,10 @@ public final class ResearchContentLoader {
         var file = contentPath("data", id);
         try {
             var data = GSON.fromJson(text, JsonObject.class);
-            var base = baseData(id, data, defaultVisibility);
+            var resource = resources.content(id, "data");
+            var effective = resource == null ? data : resource.readObject();
+            if (resource != null) overlay(effective, data);
+            var base = baseData(id, effective, defaultVisibility);
             write(file, data);
             missing.remove(id);
             return base;
@@ -144,8 +159,8 @@ public final class ResearchContentLoader {
     public ResearchPage loadPage(String namespace) {
         var file = pagePath(namespace);
         var positions = new Object2ObjectOpenHashMap<String, ResearchPage.Position>();
-        if (!Files.exists(file)) return new ResearchPage(0, false, positions);
-        var data = read(file);
+        var data = readEffective(file, resources.page(namespace));
+        if (data == null) return new ResearchPage(0, false, positions);
         try {
             boolean manual = "manual".equals(text(data, "layout", "auto"));
             if (manual && data.has("positions")) {
@@ -186,7 +201,16 @@ public final class ResearchContentLoader {
         }
     }
 
-    void exportPages(Map<String, ResearchPage> updated, Map<String, ResearchPage> previous, List<String> changed) {
+    void exportPages(Map<String, ResearchPage> updated, List<String> changed) {
+        var originals = new Object2ObjectOpenHashMap<String, byte[]>();
+        for (var id : changed) {
+            var path = pagePath(id);
+            try {
+                if (Files.exists(path)) originals.put(id, Files.readAllBytes(path));
+            } catch (IOException failure) {
+                throw failed(path, failure);
+            }
+        }
         int saved = 0;
         try {
             for (; saved < changed.size(); saved++) {
@@ -197,9 +221,9 @@ public final class ResearchContentLoader {
             for (int i = saved - 1; i >= 0; i--) {
                 var id = changed.get(i);
                 try {
-                    var prior = previous.get(id);
+                    var prior = originals.get(id);
                     if (prior == null) Files.deleteIfExists(pagePath(id));
-                    else exportPage(id, prior);
+                    else Files.write(pagePath(id), prior);
                 } catch (IOException | RuntimeException recoveryFailure) {
                     failure.addSuppressed(recoveryFailure);
                     LOGGER.log(System.Logger.Level.ERROR, "Cannot restore research page " + id, recoveryFailure);
@@ -232,31 +256,25 @@ public final class ResearchContentLoader {
     }
 
     /**
-     * Discovers configured pages, including empty pages which have no server research namespace.
+     * Includes bundled and configured pages, even when a page has no research namespace.
      */
     public List<String> pageIds() {
         var directory = root.resolve("data");
-        var ids = new ObjectArrayList<String>();
-        if (!Files.isDirectory(directory)) return ids;
+        var ids = new ObjectOpenHashSet<>(resources.pageIds());
+        if (!Files.exists(directory)) return ids.stream().sorted().toList();
         try (var files = Files.list(directory)) {
             files.filter(Files::isRegularFile).map(path -> path.getFileName().toString())
                  .filter(name -> name.endsWith(".json")).sorted()
                  .forEach(name -> ids.add(name.substring(0, name.length() - 5)));
-            return ids;
+            return ids.stream().sorted().toList();
         } catch (IOException failure) {
             throw failed(directory, failure);
         }
     }
 
     public String readContentJson(ResourceLocation id, @Nullable String language) {
-        var file = contentPath(language == null ? "data" : language, id);
-        if (Files.exists(file)) {
-            try {
-                return Files.readString(file, StandardCharsets.UTF_8);
-            } catch (IOException failure) {
-                throw failed(file, failure);
-            }
-        }
+        var data = readContent(id, language == null ? "data" : language);
+        if (data != null) return GSON.toJson(data);
         var initial = new JsonObject();
         if (language == null) {
             initial.addProperty("title", id.toString());
@@ -273,13 +291,16 @@ public final class ResearchContentLoader {
         var file = contentPath(language == null ? "data" : language, id);
         try {
             var data = GSON.fromJson(text, JsonElement.class).getAsJsonObject();
-            var effective = data;
+            var resource = resources.content(id, language == null ? "data" : language);
+            var effective = resource == null ? data : resource.readObject();
+            if (resource != null) overlay(effective, data);
             if (language != null) {
                 var base = contentPath("data", id);
-                if (!Files.exists(base))
+                var baseContent = readContent(id, "data");
+                if (baseContent == null)
                     throw new IllegalStateException("Save the data content before editing a language: " + base);
-                effective = read(base);
-                overlay(effective, data);
+                overlay(baseContent, effective);
+                effective = baseContent;
             }
             parseContent(id, effective);
             write(file, data);
@@ -294,7 +315,10 @@ public final class ResearchContentLoader {
         try {
             var data = GSON.fromJson(text, JsonObject.class);
             var effective = GSON.fromJson(baseText, JsonObject.class);
-            overlayText(effective, data);
+            var resource = resources.content(id, language);
+            var translation = resource == null ? data : resource.readObject();
+            if (resource != null) overlay(translation, data);
+            overlayText(effective, translation);
             parseContent(id, effective);
             write(file, data);
         } catch (IOException | RuntimeException failure) {
@@ -355,6 +379,21 @@ public final class ResearchContentLoader {
         } catch (IOException | RuntimeException failure) {
             throw failed(path, failure);
         }
+    }
+
+    private @Nullable JsonObject readContent(ResourceLocation id, String language) {
+        return readEffective(contentPath(language, id), resources.content(id, language));
+    }
+
+    private static @Nullable JsonObject readEffective(Path configured, @Nullable JsonResource resource) {
+        JsonObject data = null;
+        if (resource != null) data = resource.readObject();
+        if (Files.exists(configured)) {
+            var override = read(configured);
+            if (data == null) data = override;
+            else overlay(data, override);
+        }
+        return data;
     }
 
     private static IllegalStateException failed(Path path, Throwable failure) {

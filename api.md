@@ -272,7 +272,9 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `ResearchDefinition.builder(id)` 注册服务端研究定义，`.visibility(ResearchVisibility mode)` 设置总览可见性。`ALWAYS`（默认）不主动隐藏研究，`AFTER_PREREQUISITES` 要求达到全部前置要求等级，`AFTER_COMPLETION` 要求本研究至少完成一级。只要任一前置当前隐藏，依赖它的研究也隐藏。服务器按所需的最高前置等级检查跨等级段的前置要求；该设置不影响研究资格、入队或进度。服务端研究的基础展示 JSON 可通过 `visibility` 字段覆盖定义：`always`、`after_prerequisites` 或 `after_completion`。
 
-基础展示来自服务端 `config/prototype_eng/research_content/data/<namespace>/<path>.json`。总览收到节点名称和图标后，客户端按当前语言覆盖文本；打开研究详情才请求完整内容。`ResearchIcons.register(kind, parser)` 在客户端初始化时注册图标解析器，接收完整图标 JSON。内置 `item` 按物品 ID 和可选 `meta` 解析为 `AEItemKey`，`fluid` 按 Forge 流体名称解析为 `AEFluidKey`，`icon` 按完整 AE 图标 ID 使用 `Icon.byId`。奖励组的标题和说明放在基础文件 `rewards` 对象中，使用完整奖励组 ID。
+模组可以在 ResearchRegistrationEvent.contents() 中显式注册 Jar 内的基础内容、语言内容和分页资源，结构可在 MachineRuntimeRegistrationEvent.structureResource(Class, ResourceLocation) 中注册。资源直接读取 assets/<namespace>/<path>，无需写入 config；完整路径与用法见[模组资源 API](docs/mod-resources.md)。
+
+基础展示也可以来自服务端 `config/prototype_eng/research_content/data/<namespace>/<path>.json`。总览收到节点名称和图标后，客户端按当前语言覆盖文本；打开研究详情才请求完整内容。`ResearchIcons.register(kind, parser)` 在客户端初始化时注册图标解析器，接收完整图标 JSON。内置 `item` 按物品 ID 和可选 `meta` 解析为 `AEItemKey`，`fluid` 按 Forge 流体名称解析为 `AEFluidKey`，`icon` 按完整 AE 图标 ID 使用 `Icon.byId`。奖励组的标题和说明放在基础文件 `rewards` 对象中，使用完整奖励组 ID。
 
 `RewardGroup(id, children)` 根据物品和事件生成默认展示，`RewardGroup(id, children, presentation)` 接收指定的 `RewardPresentation`。内置 `ItemRewardPresentation` 绘制物品槽和提示，`TextRewardPresentation` 显示一行文字，`CompositeRewardPresentation` 按子项尺寸分行。自定义类型实现 `type()`、`height(context, width)` 和 `render(context, x, y, width)`，也可重写 `width(context, available)` 指定组合中的占位宽度。在两端订阅 `RewardPresentationRegistrationEvent`，调用 `event.registry().register(typeId, implementationClass, encoder, decoder)`。编码器写出绘制所需数据；解码器构造同类型的展示实例。`RewardRenderContext` 提供物品槽、文字和悬停提示。客户端在请求研究详情时取得展示，实际奖励清单和发放回调由服务端执行。注册示例见[示例 mod](run/visual-examples/src/main/java/pe/visual/examples/ResearchOverviewExamples.java)。
 

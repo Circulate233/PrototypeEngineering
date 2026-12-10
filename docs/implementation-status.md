@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-10 模组研究与结构资源 API
+
+新增公共侧 JsonResource，按 owner 类和 ResourceLocation 读取 UTF-8 assets 资源，开发目录与 Jar 路径一致，不调用客户端资源管理器、不复制资源。ResearchRegistrationEvent.contents() 提供 content(研究ID, data或语言, owner, 资源ID) 与 page(分页ID, owner, 资源ID)，基础展示、语言和分页直接参与服务端目录与客户端文本加载。研究规则继续由 ResearchDefinition 注册；资源注册结束后关闭，文件缺失或格式错误明确记录并失败。
+
+MachineRuntimeRegistrationEvent.structureResource(owner, resourceID) 收集结构文件，启动与结构重载共用合并读取及完整依赖解析，Java、模组JSON和配置JSON共用子对象与引用检查。配置按结构ID整体覆盖模组JSON；不同模组的重复结构ID、Java冲突、未知引用与环继续拒绝。研究配置对象按字段合并、数组整体替换，编辑保存只写配置覆盖；批量分页保存失败恢复原始配置字节或删除新覆盖，禁止把模组分页复制进config。删除覆盖后重载恢复模组资源。
+
+测试动态生成真实 addon Jar，使用隔离类加载器验证公共侧资源读取、中文、基础内容和语言合并、服务端图标不受语言覆盖、分页发现、关闭注册、缺失/坏JSON、配置覆盖删除恢复、发布目录重载失败原子性、分页写入失败恢复及结构共享子引用。Java 25离线 spotlessApply build spotlessCheck 成功，328套件共2,060项测试，失败、错误、跳过均0。12个Java文件本机IDEA MCP errorsOnly:false最终错误、警告、弱警告全零。IDEA build_project 成功，problems 为空。7份文档全级检查均无错误，新资源说明零诊断；既有弱警告分别为 api.md 1条、structures.md 2条、research-overview.md 2条、INDEX.md 1条、implementation-status.md 1条、development-spec.md 17条；后两份历史文档另有32条和319条链接等警告。尚未启动Minecraft，实际addon页面、语言切换、编辑及在线结构重载留待游戏内复验。用法见[模组资源 API](mod-resources.md)。
+
 ## 2026-12-10 控制器通用库存与存取回调
 
 控制器库存改为 AE GenericStackInv，宿主、生命周期和机器实例统一返回通用库存；槽位使用 GenericStack、AEKey 与 long 数量。默认16格，保留动态开放规则、关闭格内容、完整资源键保存和旧物品存档显式转换。非物品拆卸通过 AEKey.addDrops 生成真实资源包。GUI 接入原生 ConfigGuiInventory/AppEngSlot，保留 AE 资源显示、装填和排空操作，并提交 Shift 合并的原地物品修改。

@@ -132,7 +132,9 @@ HTML 中未另列出的内边距、行距、按钮宽度与定位同样以现有
 
 管理员可通过 `/pe research reload` 重新读取服务端修改过的基础展示和分页文件，该命令要求权限等级 2。配置有误时保留当前目录并记录具体错误。界面内保存服务端配置后直接同步，无需另行执行命令。
 
-服务端基础文件位于 `config/prototype_eng/research_content/data/<命名空间>/<研究路径>.json`，客户端本地化文件位于 `config/prototype_eng/research_content/<语言代码>/<命名空间>/<研究路径>.json`，例如 `zh_cn/pe_run_tests/research_station.json`。客户端用当前语言覆盖收到的文本字段；对象按字段覆盖，数组整体替换。缺少语言文件时直接使用服务端文本。服务端缺少基础文件时以研究 ID 为名称并记录警告。
+模组可通过 ResearchRegistrationEvent.contents() 注册基础展示、语言内容与分页，直接读取 Jar 内资源。config 中的同项内容在模组资源之上按字段覆盖，编辑器写入 config 覆盖文件。研究规则继续通过 ResearchDefinition 注册，详见[模组资源 API](mod-resources.md)。
+
+服务端配置覆盖文件位于 `config/prototype_eng/research_content/data/<命名空间>/<研究路径>.json`，客户端本地化文件位于 `config/prototype_eng/research_content/<语言代码>/<命名空间>/<研究路径>.json`，例如 `zh_cn/pe_run_tests/research_station.json`。客户端用当前语言覆盖收到的文本字段；对象按字段覆盖，数组整体替换。缺少语言文件时直接使用服务端文本。服务端缺少基础文件时以研究 ID 为名称并记录警告。
 
 基础文件支持 `title`（名称）、`summary`（简介）、`description`（说明字符串数组）、`icon`（图标对象）、`rewards`（奖励组文字对象）和 `visibility`（可见模式）。`rewards` 的键为完整奖励组 ID，每组可提供 `title` 与 `description` 字符串。语言文件可覆盖名称、简介、说明及指定奖励组的部分或全部文字；图标和可见模式由服务端决定。文字字段填写直接显示的文本。
 

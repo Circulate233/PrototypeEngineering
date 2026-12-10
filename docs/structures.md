@@ -108,6 +108,8 @@ PM 默认 NORTH/UP 绕 UP 到 EAST 的约定已验证。AE2S `rotateClockwiseAro
 
 `CommonProxy.preInit` 从 `config/prototype_eng/structures/` 递归、按相对路径稳定排序读取 JSON，只严格解析并冻结 DTO，不解析 Block、不访问方块注册表。不存在的目录或可访问的空目录是合法纯库；存在但不可访问/非目录的根、枚举或文件读取失败直接报告。`postInit` 注册内置谓词，发布 `StructurePredicateRegistrationEvent` 后 freeze，再收集 `MachineRuntimeRegistrationEvent` 的 Java 结构/装配，解析全部 JSON/Java 子结构依赖并检查全部机器引用与装配。通过后只替换 `MachineTypeRegistry` 私有不可变 `ResolvedRuntime` 一次；任一步失败不发布半套目录或机器绑定。目录保留所有定义，包括未被机器直接引用的定义，持有的目录对象是稳定代身份。
 
+模组可以在 MachineRuntimeRegistrationEvent 中调用 structureResource(ownerClass, resourceId)，直接注册 Jar 内 assets/<namespace>/<path> 的 JSON。模组文件在 postInit 合并后参与完整解析；配置 JSON 按结构 ID 整体覆盖模组 JSON。启动与 /pe structures reload 均重新读取模组文件，子结构解析、完整校验和原子发布保持同一路径。示例见[模组资源 API](mod-resources.md)。
+
 每个文件为一个结构对象，新格式不兼容旧 JSON。常用字段如下：
 
 | 位置 | 字段与规则 |

@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.structure.json;
 
 import ae2.api.orientation.BlockOrientation;
+import com.circulation.prototype_eng.api.resource.JsonResource;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
@@ -51,6 +52,21 @@ public final class StructureJsonLoader {
 
     public static StructureJsonLoader empty() {
         return new StructureJsonLoader(List.of());
+    }
+
+    /** Configured definitions replace bundled JSON definitions with the same structure ID. */
+    public StructureJsonLoader withResources(List<JsonResource> resources) {
+        var sources = new Object2ObjectLinkedOpenHashMap<String, String>();
+        for (var resource : resources) {
+            String source = resource.location().toString();
+            if (sources.putIfAbsent(source, resource.read()) != null)
+                throw new StructureJsonException(source, "$", "Duplicate structure resource");
+        }
+        var bundled = readSources(sources);
+        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
+        for (var definition : bundled.definitions) combined.put(definition.id, definition);
+        for (var definition : definitions) combined.put(definition.id, definition);
+        return new StructureJsonLoader(List.copyOf(combined.values()));
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.structure.reload;
 
+import com.circulation.prototype_eng.api.resource.JsonResource;
+
 import net.minecraftforge.event.world.BlockEvent;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -27,6 +29,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -42,11 +45,17 @@ public final class ServerStructureReloads {
     }
 
     public static void start(MinecraftServer server, Path directory, StructureCatalog javaDefinitions, StructurePredicateRegistry factories) {
+        start(server, directory, javaDefinitions, factories, List.of());
+    }
+
+    public static void start(MinecraftServer server, Path directory, StructureCatalog javaDefinitions, StructurePredicateRegistry factories,
+                             List<JsonResource> resources) {
         if (!server.isCallingFromMinecraftThread() || session != null)
             throw new IllegalStateException("Structure session start requires an unused server owner");
         var scheduler = ServerTaskSchedulers.forServer(server);
+        var bundled = List.copyOf(resources);
         var coordinator = new StructureReloadCoordinator(scheduler, MachineTypeRegistry.INSTANCE,
-            () -> StructureJsonLoader.readDirectory(directory).resolve(javaDefinitions, factories, new ForgeStructureBlocks()),
+            () -> StructureJsonLoader.readDirectory(directory).withResources(bundled).resolve(javaDefinitions, factories, new ForgeStructureBlocks()),
             publication -> {
                 var elements = server.getPlayerList().getPlayers();
                 for (int index = 0; index < elements.size(); index++) {

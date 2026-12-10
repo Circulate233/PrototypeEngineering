@@ -30,6 +30,8 @@ import com.circulation.prototype_eng.api.recipe.RecipeRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.research.ResearchRegistrationEvent;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
+import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
+import com.circulation.prototype_eng.api.resource.JsonResource;
 import com.circulation.prototype_eng.api.research.ResearchServerConfiguration;
 import com.circulation.prototype_eng.api.research.ResearchServerConfigurationEvent;
 import com.circulation.prototype_eng.api.research.reward.RewardPresentationRegistrationEvent;
@@ -89,6 +91,7 @@ import net.minecraftforge.fml.common.network.NetworkRegistry;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -100,6 +103,7 @@ public class CommonProxy implements IGuiHandler {
     private Path configRoot;
     private StructureCatalog javaStructures;
     private StructurePredicateRegistry structureFactories;
+    private List<JsonResource> structureResources = List.of();
 
     public AxisAlignedBB controllerRenderBounds(MachineControllerBlockEntity tile) {
         return new AxisAlignedBB(tile.getPos());
@@ -128,6 +132,7 @@ public class CommonProxy implements IGuiHandler {
         MinecraftForge.EVENT_BUS.post(new RewardPresentationRegistrationEvent(RewardPresentationRegistry.INSTANCE));
         RewardPresentationRegistry.INSTANCE.freeze();
         MinecraftForge.EVENT_BUS.post(new ResearchRegistrationEvent(ResearchRegistry.INSTANCE));
+        ResearchContentResources.INSTANCE.freeze();
         ResearchRegistry.INSTANCE.freeze();
         MinecraftForge.EVENT_BUS.post(new ResearchItemDownloadRegistrationEvent(ResearchItemDownloadRegistry.INSTANCE));
         ResearchItemDownloadRegistry.INSTANCE.freeze(ResearchRegistry.INSTANCE);
@@ -145,8 +150,9 @@ public class CommonProxy implements IGuiHandler {
         var machines = new MachineRuntimeRegistrationEvent(MachineTypeRegistry.INSTANCE);
         MinecraftForge.EVENT_BUS.post(machines);
         javaStructures = machines.structureDefinitions();
+        structureResources = machines.structureResources();
         structureFactories = structurePredicates;
-        var structures = structureData.resolve(javaStructures, structurePredicates, new ForgeStructureBlocks());
+        var structures = structureData.withResources(structureResources).resolve(javaStructures, structurePredicates, new ForgeStructureBlocks());
         MachineTypeRegistry.INSTANCE.resolveRuntime(structures, machines.assemblies());
         MinecraftForge.EVENT_BUS.post(new StructureConstructionRegistrationEvent());
         StructureConstructionRegistry.INSTANCE.freeze(MachineTypeRegistry.INSTANCE.structureCatalog());
@@ -163,7 +169,7 @@ public class CommonProxy implements IGuiHandler {
             ServerHatchConfigurations.start(event.getServer());
             ServerMachineIdentities.start(event.getServer());
             ServerNetworkRuntime.start(event.getServer());
-            ServerStructureReloads.start(event.getServer(), structureDirectory, javaStructures, structureFactories);
+            ServerStructureReloads.start(event.getServer(), structureDirectory, javaStructures, structureFactories, structureResources);
         } catch (RuntimeException | Error failure) {
             try {
                 ServerRecipeDefinitions.stopping();
