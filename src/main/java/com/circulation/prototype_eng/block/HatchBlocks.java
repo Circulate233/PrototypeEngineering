@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.api.storage.HatchTier;
 import com.circulation.prototype_eng.energy.EnergyHatchBlockEntity;
+import com.circulation.prototype_eng.integration.astralsorcery.AstralIntegration;
 import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchBlock;
 import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchTile;
 import com.circulation.prototype_eng.integration.botania.ManaHatchBlock;
@@ -74,6 +75,7 @@ public final class HatchBlocks {
             GameRegistry.registerTileEntity(EssentiaHatchTile.class, new ResourceLocation(Tags.MOD_ID, "essentia_hatch"));
         if (Loader.isModLoaded("bloodmagic"))
             GameRegistry.registerTileEntity(BloodMagicHatchTile.class, new ResourceLocation(Tags.MOD_ID, "blood_magic_hatch"));
+        if (Loader.isModLoaded("astralsorcery")) AstralIntegration.registerBlocks(event.getRegistry());
     }
 
     @SubscribeEvent
@@ -84,5 +86,6 @@ public final class HatchBlocks {
             var block = BLOCKS.get(i);
             event.getRegistry().register(block.createItem().setRegistryName(block.getRegistryName()));
         }
+        if (Loader.isModLoaded("astralsorcery")) AstralIntegration.registerItems(event.getRegistry());
     }
 }

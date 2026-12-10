@@ -61,6 +61,9 @@ import com.circulation.prototype_eng.integration.jei.PrototypeJeiPlugin;
 import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
 import com.circulation.prototype_eng.integration.botania.BotaniaClientIntegration;
 import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
+import com.circulation.prototype_eng.integration.astralsorcery.AstralIntegration;
+import com.circulation.prototype_eng.integration.astralsorcery.ContainerStarlightHatch;
+import com.circulation.prototype_eng.client.gui.GuiStarlightHatch;
 import com.circulation.prototype_eng.client.gui.GuiLifeEssenceHatch;
 import com.circulation.prototype_eng.integration.thaumcraft.ThaumcraftClientIntegration;
 import com.circulation.prototype_eng.machine.ControllerDisplayData;
@@ -537,6 +540,12 @@ public class ClientProxy extends CommonProxy {
             ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(block), 0,
                 new ModelResourceLocation(block.getRegistryName(), "inventory"));
         }
+        if (Loader.isModLoaded("astralsorcery")) {
+            for (var block : AstralIntegration.hatches()) {
+                ModelLoader.setCustomModelResourceLocation(Item.getItemFromBlock(block), 0,
+                    new ModelResourceLocation(block.getRegistryName(), "inventory"));
+            }
+        }
         MachineControllerModels.registerModels();
         OrientationToolModels.registerModels();
     }
@@ -560,6 +569,7 @@ public class ClientProxy extends CommonProxy {
             case ContainerResourceHatch resource -> new GuiResourceHatch(resource, player.inventory);
             case ContainerEnergyHatch energy -> new GuiEnergyHatch(energy, player.inventory);
             case ContainerLifeEssenceHatch essence -> new GuiLifeEssenceHatch(essence, player.inventory);
+            case ContainerStarlightHatch astral -> new GuiStarlightHatch(astral, player.inventory);
             case AEBaseContainer container when container.getTarget() instanceof MachineControllerHost machine ->
                 MachineScreenRegistry.create(machine.type().id(), container, player.inventory);
             case null, default -> null;

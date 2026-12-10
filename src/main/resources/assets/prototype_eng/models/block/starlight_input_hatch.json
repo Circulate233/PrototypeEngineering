@@ -1,0 +1,7 @@
+{
+  "parent": "prototype_eng:block/casing_item_overlay",
+  "textures": {
+    "icon": "astralsorcery:items/crystal_rock",
+    "indicator": "prototype_eng:blocks/bloom/bus_in"
+  }
+}

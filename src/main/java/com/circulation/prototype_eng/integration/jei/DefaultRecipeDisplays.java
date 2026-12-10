@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -72,6 +73,12 @@ public class DefaultRecipeDisplays {
             }
         } else if (requirement.type() == RecipeRequirements.ENERGY) {
             energy((EnergyRequirement) requirement.payload(), display, inputStage);
+        } else if (requirement.type() == AstralRequirements.STARLIGHT) {
+            var starlight = (AstralRequirements.Starlight) requirement.payload();
+            addStarlight(display, INPUT, starlight.input(), inputStage);
+            addStarlight(display, INPUT, starlight.inputPerTick(), JeiText.Tick);
+            addStarlight(display, OUTPUT, starlight.outputPerTick(), JeiText.Tick);
+            addStarlight(display, OUTPUT, starlight.output(), JeiText.End);
         } else if (requirement.type() == BloodMagicRequirements.LIFE_ESSENCE) {
             var lp = (BloodMagicRequirements.LifeEssence) requirement.payload();
             addLifeEssence(display, INPUT, lp.input(), false, inputStage);
@@ -100,6 +107,7 @@ public class DefaultRecipeDisplays {
                 appendAlternative(display, candidate, INPUT, inputs, requirement.id().toString());
                 appendAlternative(display, candidate, OUTPUT, outputs, requirement.id().toString());
                 for (var icon : candidate.bloodMagic()) display.bloodMagic(icon);
+                for (var icon : candidate.starlight()) display.starlight(icon);
                 var elements = candidate.information();
                 for (int index = 0; index < elements.size(); index++) {
                     var line = elements.get(index);
@@ -112,6 +120,10 @@ public class DefaultRecipeDisplays {
     private static void addLifeEssence(JeiRecipeDisplay.Builder display, JeiRecipeDisplay.Role role,
                                        int amount, boolean perTick, JeiText timing) {
         if (amount > 0) display.bloodMagic(new JeiRecipeDisplay.BloodMagic(null, role, amount, perTick, 0, List.of(of(timing))));
+    }
+
+    private static void addStarlight(JeiRecipeDisplay.Builder display, JeiRecipeDisplay.Role role, int amount, JeiText timing) {
+        if (amount > 0) display.starlight(new JeiRecipeDisplay.Starlight(role, amount, List.of(of(timing))));
     }
 
     /**

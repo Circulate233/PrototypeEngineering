@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequiremen
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
@@ -203,6 +204,21 @@ public final class ZenRequirement {
     @ZenMethod
     public static ZenRequirement lifeEssence(String id, int input, int inputPerTick, int outputPerTick, int output) {
         return new ZenRequirement(BloodMagicRequirements.lifeEssence(ZenRecipeSupport.id(id), input, inputPerTick, outputPerTick, output));
+    }
+
+    @ZenMethod
+    public static ZenRequirement starlight(String id, int input, int inputPerTick, int outputPerTick, int output) {
+        return new ZenRequirement(AstralRequirements.starlight(ZenRecipeSupport.id(id), input, inputPerTick, outputPerTick, output));
+    }
+
+    @ZenMethod
+    public static ZenRequirement constellation(String id, String name) {
+        return new ZenRequirement(AstralRequirements.constellation(ZenRecipeSupport.id(id), name));
+    }
+
+    @ZenMethod
+    public static ZenRequirement starlightFocus(String id, String name) {
+        return new ZenRequirement(AstralRequirements.starlightFocus(ZenRecipeSupport.id(id), name));
     }
 
     @ZenMethod

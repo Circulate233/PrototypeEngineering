@@ -24,6 +24,8 @@ dependencies {
     modCompileOnly('curse.maven:BloodMagic-224791:2822288') { transitive = false }
     modRuntimeOnly('curse.maven:BloodMagic-224791:2822288') { transitive = false }
     modRuntimeOnly('curse.maven:guide-api-228832:2645992') { transitive = false }
+    modCompileOnly('curse.maven:astral-sorcery-241721:3044416') { transitive = false }
+    modRuntimeOnly('curse.maven:astral-sorcery-241721:3044416') { transitive = false }
     if (propertyBool('enable_junit_testing')) {
         testImplementation('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     }

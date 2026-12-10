@@ -7,6 +7,9 @@ import com.circulation.prototype_eng.integration.top.TopIntegration;
 import com.circulation.prototype_eng.integration.appflux.AppliedFluxIntegration;
 import com.circulation.prototype_eng.integration.botania.BotaniaIntegration;
 import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicNetworks;
+import com.circulation.prototype_eng.integration.astralsorcery.AstralIntegration;
+import com.circulation.prototype_eng.integration.astralsorcery.ContainerStarlightHatch;
+import com.circulation.prototype_eng.integration.astralsorcery.StarlightPort;
 import com.circulation.prototype_eng.integration.bloodmagic.BloodMagicHatchTile;
 import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
 import com.circulation.prototype_eng.integration.mekanism.MekanismIntegration;
@@ -122,6 +125,7 @@ public class CommonProxy implements IGuiHandler {
         configRoot = event.getModConfigurationDirectory().toPath();
         if (Loader.isModLoaded("botania")) BotaniaIntegration.preInit(event.getModConfigurationDirectory());
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftIntegration.preInit(event.getModConfigurationDirectory());
+        if (Loader.isModLoaded("astralsorcery")) AstralIntegration.registerNetworkProviders();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismIntegration.registerStorage();
         HatchConfig.load(event.getModConfigurationDirectory());
         ControllerConfig.load(event.getModConfigurationDirectory());
@@ -315,6 +319,7 @@ public class CommonProxy implements IGuiHandler {
                 case ResourceHatchGuiHost resource -> new ContainerResourceHatch(player.inventory, resource);
                 case EnergyHatchGuiHost energy -> new ContainerEnergyHatch(player.inventory, energy);
                 case BloodMagicHatchTile blood -> ContainerLifeEssenceHatch.open(player.inventory, blood);
+                case StarlightPort.Host astral -> new ContainerStarlightHatch(player.inventory, astral.starlightPort());
                 case null, default -> null;
             };
         };

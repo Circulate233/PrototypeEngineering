@@ -834,3 +834,13 @@ tile.prototype_eng.mana_mixed_hatch_1.name=Bidirectional Mana Hatch I
 tile.prototype_eng.mana_mixed_hatch_2.name=Bidirectional Mana Hatch II
 tile.prototype_eng.mana_mixed_hatch_3.name=Bidirectional Mana Hatch III
 tile.prototype_eng.mana_mixed_hatch_4.name=Bidirectional Mana Hatch IV
+
+tile.prototype_eng.starlight_input_hatch.name=Starlight Input Hatch
+tile.prototype_eng.starlight_output_hatch.name=Starlight Output Hatch
+gui.prototype_eng.starlight.amount=Starlight: %s / %s
+recipe.prototype_eng.starlight.insufficient=Missing %s starlight
+recipe.prototype_eng.starlight.full=Need room for %s starlight
+recipe.prototype_eng.starlight.constellation=Requires %s visible above the controller
+recipe.prototype_eng.starlight.focus=Requires a starlight input linked to a %s beam
+recipe.prototype_eng.starlight.night=Requires an Astral Sorcery night
+jei.prototype_eng.starlight.amount=%s starlight

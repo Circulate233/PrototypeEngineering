@@ -73,6 +73,8 @@ import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.t
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.tconstruct.ZenMeltingImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.tconstruct.ZenMeltingRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thaumcraft.ZenInfusionImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thaumcraft.ZenInfusionRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thermalexpansion.ZenInsolatorImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thermalexpansion.ZenInsolatorRecipePool;
@@ -139,6 +141,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZenRecipeBridgeTest {
     @Test
+    void astralScriptDeclaresAnIndependentResourceAndDefersTheAltarPool() throws Exception {
+        Harness.editedRecipe = null;
+        Harness.importedFactories.clear();
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Builder;
+            import mods.prototype_eng.recipe.Requirement;
+            import mods.prototype_eng.recipe.importing.astralsorcery.AltarRecipePool;
+            import tests.prototype_eng.Harness;
+            val recipe = Builder.create("astral_test:recipe", 20);
+            recipe.addRequirement(Requirement.starlight("astral_test:light", 25, 2, 0, 70));
+            recipe.addRequirement(Requirement.constellation("astral_test:sky", "aevitas"));
+            recipe.addRequirement(Requirement.starlightFocus("astral_test:focus", "vicio"));
+            Harness.captureEditedRecipe(recipe.build("astral-test"), true);
+            Harness.captureImportedFactory(AltarRecipePool.create("astral_test:altar", "title", "v1", function(recipe, source) {
+                return recipe.duration > 0;
+            }));
+            """, "astral_sorcery.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        var recipe = Objects.requireNonNull(Harness.editedRecipe).recipe();
+        var display = DefaultRecipeDisplays.describe(recipe, new RecipeJeiDisplays());
+        assertTrue(display.resources().isEmpty());
+        assertEquals(List.of(25, 2, 70), display.starlight().stream().map(icon -> icon.amount()).toList());
+        var pool = assertInstanceOf(ZenAltarRecipePool.class, Harness.importedFactories.getFirst());
+        assertTrue(pool.deferred());
+    }
+
+    @Test
     void bloodMagicScriptBuildsTypedRequirementsAndIndependentJeiIngredients() throws Exception {
         Harness.editedRecipe = null;
         var compiled = compile("""
@@ -199,12 +229,12 @@ class ZenRecipeBridgeTest {
             ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
             ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
-            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class,
+            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class,
             ZenParallelismSelection.class, ZenParallelismCallback.class)) registry.registerNativeClass(type);
         for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
-            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class)) registry.registerNativeClass(type);
+            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class)) registry.registerNativeClass(type);
         for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
             ZenRecipeCheckEvent.class,
             ZenRecipeStartEvent.class,
