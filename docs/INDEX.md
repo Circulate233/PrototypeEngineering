@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-11 Circulation Flow Networks 接入 PE 能源仓原生处理器。输入、输出与混合仓按独立余额、限额和配方预留直接结算长整数能量。见[能源兼容](mod-compatibility.md#能源仓)和[验证记录](implementation-status.md#2026-12-11-circulation-flow-networks-能源仓)。
+
 - 2026-12-11 生命源质仓接入优化后的 M2 封核式模型，空仓 36 面，装球 144 面。槽位变动时同步宝珠外观。入口为[生命源质仓](blood-magic.md#生命源质仓)、[剩余兼容](mod-compatibility.md#mmce-与-gugu-剩余兼容)和[验证记录](implementation-status.md#2026-12-11-生命源质仓-m2-模型)。
 
 - 2026-12-11 复查运行路径的重复检查和临时分配，涉及工位和配方扫描、能源与资源预留、结构快照、研究与网络、模型绘制及模组兼容。AE2S 1.1.3 和 1.1.5 的完整构建、Spotless 及各 2,107 项测试通过。入口为[审查记录](defensive-programming-audit.md#2026-12-11-运行路径复查)和[验证记录](implementation-status.md#2026-12-11-防御性检查与临时分配复查)。

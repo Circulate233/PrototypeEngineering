@@ -20,6 +20,13 @@ public final class EnergyCompatibility {
     private EnergyCompatibility() {
     }
 
+    public static void registerCirculationFlowNetworks() {
+        if (Loader.isModLoaded("circulation_networks")) {
+            CirculationFlowNetworksEnergy.register();
+            PrototypeEngineering.LOGGER.info("Enabled native Circulation Flow Networks energy transfer");
+        }
+    }
+
     public static void register() {
         if (Loader.isModLoaded("fluxnetworks")) {
             FluxNetworksEnergy.register();

@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-11 Circulation Flow Networks 能源仓
+
+开发环境引入 Circulation Flow Networks 1.3.6 的 Forge 1.12.2 构件，CurseForge 项目 ID 为 1519385，文件 ID 为 10050424。检测到该模组时，PE 在预初始化阶段注册能源仓处理器。Circulation Flow Networks 在后初始化阶段冻结处理器注册表。PE 的注册优先级高于通用 FE 和 EU 处理器。
+
+输入仓作为接收端，输出仓作为发送端，混合仓作为双向存储。读写委托给 PE 原生能源传输接口，沿用仓室容量、配置限速、配方预留和存储锁。每个服务端 tick 分别记账，两侧读取各自的仓内余额。处理器从方块实体上获取当前存储，仓室重新配置后随之使用新存储。见[能源兼容](mod-compatibility.md#能源仓)。
+
+Gradle 解析到文件 10050424，发布 JAR 包含 PE 处理器。专项测试用真实 Circulation Flow Networks 注册表验证选择顺序，实际收发超过 `Integer.MAX_VALUE` 的能量，并覆盖混合仓两侧余额、每 tick 限额、配方预留及仓室失效。AE2S 1.1.3 和 1.1.5 的 Java 25 离线构建、Spotless、客户端启动准备与各 2,110 项测试均通过。5 个 Java 文件和 Gradle 依赖文件的 IDEA MCP 全级检查零诊断，IDEA 项目构建通过。日志见 `build/flow-networks-1.1.3.log`、`build/flow-networks-1.1.5.log` 及 `build/flow-networks-dependency.log`。游戏内无线节点连线待实测。
+
 ## 2026-12-11 生命源质仓 M2 模型
 
 采用用户提供的 M2 封核式模型。外壳的 32 个共面片合并到六个方向，贴图透明区保留开窗。宝珠两层端面合并后保留侧壁几何。空仓由 62 面降至 36 面，装球由 182 面降至 144 面，六阶装球外观共用一套几何。方块物品显示空仓。宝珠进出槽位时通过 AE 更新包同步外观，读档从已有槽位恢复外观。见[生命源质仓](blood-magic.md#生命源质仓)。

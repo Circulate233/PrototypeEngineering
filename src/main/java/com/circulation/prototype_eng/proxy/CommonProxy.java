@@ -123,6 +123,7 @@ public class CommonProxy implements IGuiHandler {
 
     public void preInit(FMLPreInitializationEvent event) {
         configRoot = event.getModConfigurationDirectory().toPath();
+        EnergyCompatibility.registerCirculationFlowNetworks();
         if (Loader.isModLoaded("botania")) BotaniaIntegration.preInit(event.getModConfigurationDirectory());
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftIntegration.preInit(event.getModConfigurationDirectory());
         if (Loader.isModLoaded("astralsorcery")) AstralIntegration.registerNetworkProviders();
