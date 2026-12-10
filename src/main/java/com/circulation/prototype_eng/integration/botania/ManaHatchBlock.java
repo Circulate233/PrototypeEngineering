@@ -7,6 +7,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
@@ -17,9 +18,11 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.NotNull;
 import vazkii.botania.api.wand.IWandHUD;
+import vazkii.botania.api.wand.IWandable;
 import vazkii.botania.client.core.handler.HUDHandler;
+import vazkii.botania.common.item.ItemTwigWand;
 
-public final class ManaHatchBlock extends HatchBlock<ManaHatchTile> implements IWandHUD {
+public final class ManaHatchBlock extends HatchBlock<ManaHatchTile> implements IWandHUD, IWandable {
     private final int level;
     private final HatchMode mode;
 
@@ -40,6 +43,13 @@ public final class ManaHatchBlock extends HatchBlock<ManaHatchTile> implements I
     public boolean onBlockActivated(@NotNull World world, @NotNull BlockPos pos, @NotNull IBlockState state, EntityPlayer player,
                                     @NotNull EnumHand hand, @NotNull EnumFacing face, float hitX, float hitY, float hitZ) {
         return false;
+    }
+
+    @Override
+    public boolean onUsedByWand(EntityPlayer player, ItemStack wand, World world, BlockPos pos, EnumFacing face) {
+        if (!player.isSneaking() || ItemTwigWand.getBindMode(wand)) return false;
+        var tile = getTileEntity(world, pos);
+        return tile != null && tile.clearBinding(player, wand, face);
     }
 
     @Override

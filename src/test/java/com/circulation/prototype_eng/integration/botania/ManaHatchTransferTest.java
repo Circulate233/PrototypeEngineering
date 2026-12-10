@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.integration.botania;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKeyTypes;
 import ae2.api.stacks.GenericStack;
+import com.mojang.authlib.GameProfile;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -18,11 +19,20 @@ import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.recipe.RecipeStageExecutor;
+import io.netty.buffer.Unpooled;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Bootstrap;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.EnumActionResult;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.GameType;
 import net.minecraft.world.World;
@@ -39,11 +49,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import vazkii.botania.common.block.tile.mana.TileSpreader;
+import vazkii.botania.common.item.ItemTwigWand;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -137,6 +151,96 @@ class ManaHatchTransferTest {
     }
 
     @Test
+    void wandBindingPersistsAndSendsOnlyAcceptedManaBeforeAdjacentSpreaders() {
+        Bootstrap.register();
+        var sourcePos = BlockPos.ORIGIN;
+        var targetPos = sourcePos.south(4);
+        var neighborPos = sourcePos.north();
+        var outputBlock = new ManaHatchBlock(1, HatchMode.OUTPUT);
+        var source = new ManaHatchTile(1, HatchMode.OUTPUT, KEY);
+        var input = new ManaHatchTile(1, HatchMode.INPUT, KEY);
+        var target = new Spreader(100) {
+            @Override public void recieveMana(int mana) { super.recieveMana(Math.min(mana, 30)); }
+        };
+        var neighbor = new Spreader(40);
+        var targetLoaded = new AtomicBoolean(true);
+        var tiles = new HashMap<BlockPos, TileEntity>(Map.of(sourcePos, source, targetPos, target, neighborPos, neighbor,
+            sourcePos.north(7), new Spreader(100)));
+        var world = new NeighborWorld(tiles) {
+            @Override
+            public @NotNull IBlockState getBlockState(@NotNull BlockPos pos) {
+                return sourcePos.equals(pos) ? outputBlock.getDefaultState() : Blocks.STONE.getDefaultState();
+            }
+
+            @Override
+            public boolean isBlockLoaded(@NotNull BlockPos pos) {
+                return !targetPos.equals(pos) || targetLoaded.get();
+            }
+        };
+        source.setWorld(world);
+        input.setWorld(world);
+        var player = new EntityPlayer(world, new GameProfile(UUID.randomUUID(), "tester")) {
+            @Override public boolean isSpectator() { return false; }
+            @Override public boolean isCreative() { return true; }
+        };
+        player.setSneaking(true);
+        var wand = new ItemTwigWand();
+        var stack = new ItemStack(wand);
+        player.setHeldItem(EnumHand.MAIN_HAND, stack);
+        ItemTwigWand.setBindMode(stack, true);
+        assertFalse(input.canSelect(player, stack, sourcePos, EnumFacing.UP));
+        assertEquals(EnumActionResult.SUCCESS, wand.onItemUse(player, world, sourcePos, EnumHand.MAIN_HAND, EnumFacing.UP, 0, 0, 0));
+        assertEquals(sourcePos, ItemTwigWand.getBoundTile(stack));
+        assertFalse(source.bindTo(player, stack, sourcePos.north(7), EnumFacing.UP));
+        assertEquals(EnumActionResult.SUCCESS, wand.onItemUse(player, world, targetPos, EnumHand.MAIN_HAND, EnumFacing.UP, 0, 0, 0));
+        assertEquals(targetPos, source.getBinding());
+
+        var output = Objects.requireNonNull(Objects.requireNonNull(HatchCapabilities.findResource(source, null)).output());
+        assertEquals(95, output.insert(KEY, 95, Actionable.MODULATE));
+        var held = Objects.requireNonNull(output.reserveExtract(output.snapshot(), KEY, 40).reservation());
+        source.update();
+        assertEquals(30, target.getCurrentMana());
+        assertEquals(25, neighbor.getCurrentMana());
+        assertEquals(40, source.getCurrentMana());
+        ResourceTransactions.rollback(List.of(held));
+        neighbor.recieveMana(15);
+
+        var saved = new NBTTagCompound();
+        source.saveAdditional(saved);
+        var restored = new ManaHatchTile(1, HatchMode.INPUT, KEY);
+        restored.loadTag(saved);
+        restored.setWorld(world);
+        tiles.put(sourcePos, restored);
+        targetLoaded.set(false);
+        assertNull(restored.getBinding());
+        restored.update();
+        assertEquals(40, restored.getCurrentMana());
+        targetLoaded.set(true);
+        assertEquals(targetPos, restored.getBinding());
+
+        var packet = Unpooled.buffer();
+        try {
+            restored.writeToStream(packet);
+            var client = new ManaHatchTile(1, HatchMode.OUTPUT, KEY);
+            client.setWorld(world);
+            client.readFromStream(packet);
+            assertEquals(targetPos, client.getBinding());
+        } finally {
+            packet.release();
+        }
+
+        restored.update();
+        assertEquals(60, target.getCurrentMana());
+        assertEquals(10, restored.getCurrentMana());
+        ItemTwigWand.setBindMode(stack, false);
+        assertEquals(EnumActionResult.SUCCESS, wand.onItemUse(player, world, sourcePos, EnumHand.MAIN_HAND, EnumFacing.UP, 0, 0, 0));
+        assertNull(restored.getBinding());
+        restored.update();
+        assertEquals(60, target.getCurrentMana());
+        assertEquals(10, restored.getCurrentMana());
+    }
+
+    @Test
     void mixedHatchUsesOneBalanceForRecipeStagesBurstsAndSpreaders() {
         var tile = new ManaHatchTile(1, HatchMode.MIXED, KEY);
         var hatch = Objects.requireNonNull(HatchCapabilities.findResource(tile, null));
@@ -171,7 +275,7 @@ class ManaHatchTransferTest {
         assertEquals(capacity - 30, reloaded.getCurrentMana());
     }
 
-    private static final class Spreader extends TileSpreader {
+    private static class Spreader extends TileSpreader {
         private final int capacity;
 
         Spreader(int capacity) { this.capacity = capacity; }
@@ -180,7 +284,7 @@ class ManaHatchTransferTest {
         @Override public void markDirty() { }
     }
 
-    private static final class NeighborWorld extends World {
+    private static class NeighborWorld extends World {
         private final Map<BlockPos, TileEntity> tiles;
 
         NeighborWorld(Map<BlockPos, TileEntity> tiles) {
@@ -191,9 +295,11 @@ class ManaHatchTransferTest {
 
         @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
         @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
+        @Override public @NotNull BlockPos getSpawnPoint() { return BlockPos.ORIGIN; }
         @Override public long getTotalWorldTime() { return 1; }
         @Override public boolean isBlockLoaded(@NotNull BlockPos pos) { return !BlockPos.ORIGIN.east().equals(pos); }
         @Override public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) { return tiles.get(pos); }
+        @Override public boolean isBlockModifiable(@NotNull EntityPlayer player, @NotNull BlockPos pos) { return true; }
         @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity tile) { }
     }
 }

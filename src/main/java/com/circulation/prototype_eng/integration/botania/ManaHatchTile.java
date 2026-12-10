@@ -15,8 +15,10 @@ import com.circulation.prototype_eng.structure.tool.BuilderDropRecovery;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -25,12 +27,14 @@ import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.common.Optional;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import vazkii.botania.api.mana.IManaPool;
 import vazkii.botania.api.mana.IManaCollector;
+import vazkii.botania.api.mana.IManaPool;
+import vazkii.botania.api.mana.IManaReceiver;
 import vazkii.botania.api.mana.IManaSpreader;
 import vazkii.botania.api.mana.spark.ISparkAttachable;
 import vazkii.botania.api.mana.spark.ISparkEntity;
 import vazkii.botania.api.mana.spark.SparkHelper;
+import vazkii.botania.api.wand.IWandBindable;
 import vazkii.botania.common.entity.EntitySpark;
 
 import java.util.Objects;
@@ -38,13 +42,15 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Optional.Interface(iface = "appbot.ae2.SafeMana", modid = "appbot")
-public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable, SafeMana {
+public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable, IWandBindable, SafeMana {
+    private static final int BIND_RANGE = 6;
     private final AtomicBoolean dirty = new AtomicBoolean();
     private final AEKey key;
     private int tier;
     private HatchMode direction;
     private int clientMana;
     private int clientCapacity;
+    private @Nullable BlockPos boundReceiver;
     private BufferedResourceHatch hatch;
     private SlottedResourceHatch access;
 
@@ -134,10 +140,55 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     @Override public boolean areIncomingTranfersDone() { return isFull(); }
 
     @Override
+    public boolean canSelect(EntityPlayer player, ItemStack wand, BlockPos target, EnumFacing face) {
+        return pos.equals(target) && canEditBinding(player, wand, face);
+    }
+
+    private boolean canEditBinding(EntityPlayer player, ItemStack wand, EnumFacing face) {
+        return direction.hasOutput() && !isInvalid() && world == player.world
+            && world.isBlockModifiable(player, pos) && player.canPlayerEdit(pos, face, wand);
+    }
+
+    @Override
+    public boolean bindTo(EntityPlayer player, ItemStack wand, BlockPos target, EnumFacing face) {
+        if (!canEditBinding(player, wand, face) || pos.equals(target) || pos.distanceSq(target) > BIND_RANGE * BIND_RANGE
+            || !world.isBlockModifiable(player, target) || !player.canPlayerEdit(target, face, wand) || findReceiver(target) == null)
+            return false;
+        if (!world.isRemote) setBinding(target.toImmutable());
+        return true;
+    }
+
+    boolean clearBinding(EntityPlayer player, ItemStack wand, EnumFacing face) {
+        if (boundReceiver == null || !canEditBinding(player, wand, face)) return false;
+        if (!world.isRemote) setBinding(null);
+        return true;
+    }
+
+    private void setBinding(@Nullable BlockPos target) {
+        if (Objects.equals(boundReceiver, target)) return;
+        boundReceiver = target;
+        markDirty();
+        markForClientUpdate();
+    }
+
+    @Override
+    public @Nullable BlockPos getBinding() {
+        return boundReceiver != null && world != null && findReceiver(boundReceiver) != null ? boundReceiver : null;
+    }
+
+    private @Nullable TileEntity findReceiver(BlockPos target) {
+        if (!world.isBlockLoaded(target)) return null;
+        var tile = world.getTileEntity(target);
+        if (tile instanceof IManaReceiver receiver && (tile instanceof IManaCollector || tile instanceof ISparkAttachable)
+            && !tile.isInvalid() && receiver.canRecieveManaFromBursts()) return tile;
+        return null;
+    }
+
+    @Override
     public void update() {
         super.update();
         if (world.isRemote) return;
-        if (direction.hasOutput()) supplyAdjacentSpreaders();
+        if (direction.hasOutput()) supplyReceivers();
         if (direction.hasInput() && (world.getTotalWorldTime() + pos.toLong()) % 20 == 0 && !isFull()) {
             var spark = getAttachedSpark();
             if (spark != null) {
@@ -151,29 +202,46 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         if (flushStorageChanges()) markForClientUpdate();
     }
 
-    // Botania's pool debit returns void. Push the amount that the recipe buffer released.
-    private void supplyAdjacentSpreaders() {
+    private void supplyReceivers() {
         int remaining = transferMana(Integer.MAX_VALUE, Actionable.SIMULATE, false);
         if (remaining == 0) return;
+        var bound = boundReceiver == null ? null : findReceiver(boundReceiver);
+        if (bound instanceof IManaReceiver receiver) {
+            remaining -= supplyReceiver(bound, boundReceiver, receiver, remaining);
+            if (remaining == 0) return;
+        }
         var neighbor = BlockPos.PooledMutableBlockPos.retain();
         try {
             for (var face : EnumFacing.VALUES) {
                 neighbor.setPos(pos).move(face);
                 if (!world.isBlockLoaded(neighbor)) continue;
                 var tile = world.getTileEntity(neighbor);
-                if (tile instanceof IManaSpreader && tile instanceof IManaCollector collector && !tile.isInvalid()) {
-                    int moved = transferMana(Math.min(remaining, collector.getMaxMana() - collector.getCurrentMana()), Actionable.MODULATE, false);
-                    if (moved == 0) continue;
-                    collector.recieveMana(moved);
-                    world.markChunkDirty(neighbor, tile);
-                    tile.markDirty();
-                    remaining -= moved;
+                if (tile != bound && tile instanceof IManaSpreader && tile instanceof IManaCollector collector && !tile.isInvalid()) {
+                    remaining -= supplyReceiver(tile, neighbor, collector, remaining);
                     if (remaining == 0) return;
                 }
             }
         } finally {
             neighbor.release();
         }
+    }
+
+    private int supplyReceiver(TileEntity tile, BlockPos target, IManaReceiver receiver, int amount) {
+        var storage = buffer();
+        var context = storage.context();
+        if (!context.tryOrdinaryLock()) return 0;
+        int moved;
+        try {
+            long available = storage.extract(key, amount, Actionable.SIMULATE);
+            moved = ManaWorldBehaviors.insert(receiver, available, Actionable.MODULATE);
+            if (moved <= 0) return 0;
+            storage.extract(key, moved, Actionable.MODULATE);
+        } finally {
+            context.unlock();
+        }
+        world.markChunkDirty(target, tile);
+        tile.markDirty();
+        return moved;
     }
 
     private boolean flushStorageChanges() {
@@ -199,6 +267,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         super.saveAdditional(tag);
         saveLayout(tag);
         hatch.save(tag);
+        if (boundReceiver != null) tag.setLong("BoundReceiver", boundReceiver.toLong());
+        else tag.removeTag("BoundReceiver");
     }
 
     NBTTagCompound saveForItemDrop() {
@@ -250,6 +320,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         hatch.invalidate();
         tier = nextTier;
         installHatch(nextDirection, next);
+        boundReceiver = nextDirection.hasOutput() && tag.hasKey("BoundReceiver", 4)
+            ? BlockPos.fromLong(tag.getLong("BoundReceiver")) : null;
     }
 
     @Override
@@ -279,7 +351,8 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     @Override
     protected void writeToStream(ByteBuf buffer) {
         super.writeToStream(buffer);
-        buffer.writeInt(getCurrentMana()).writeInt(configuredCapacity());
+        buffer.writeInt(getCurrentMana()).writeInt(configuredCapacity()).writeBoolean(boundReceiver != null);
+        if (boundReceiver != null) buffer.writeLong(boundReceiver.toLong());
     }
 
     @Override
@@ -287,6 +360,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         boolean redraw = super.readFromStream(buffer);
         clientMana = buffer.readInt();
         clientCapacity = buffer.readInt();
+        boundReceiver = buffer.readBoolean() ? BlockPos.fromLong(buffer.readLong()) : null;
         return redraw;
     }
 }
