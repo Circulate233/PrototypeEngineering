@@ -41,9 +41,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
@@ -74,15 +72,6 @@ class StructureReloadTest {
 
     private static StructureCatalog catalog(TemplateStructure... shapes) {
         return new StructureCatalog(Arrays.stream(shapes).map(StructureDefinition::new).toList());
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            assertTrue(latch.await(5, TimeUnit.SECONDS));
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(failure);
-        }
     }
 
     @Test
@@ -193,44 +182,38 @@ class StructureReloadTest {
     }
 
     @Test
-    void queuedReloadCannotPublishUntilTheRealMatchingWorkerHasExited() throws Exception {
-        try (var fixture = new Fixture(); var observer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory())) {
+    void queuedReloadCannotPublishUntilTheRealMatchingWorkerHasExited() {
+        try (var fixture = new Fixture()) {
+            var allowance = Duration.ofSeconds(30);
+            fixture.updates.checkPolicy(new StructureCheckPolicy(Long.MAX_VALUE, allowance, allowance,
+                StructureCheckPolicy.FinalMode.COOPERATIVE));
             fixture.updates.tick(0);
             fixture.scheduler.tick();
             assertEquals(List.of(fixture.host.first), MachineHatches.get(fixture.machine).resources());
-            var started = new CountDownLatch(1);
-            var release = new CountDownLatch(1);
-            var exited = new CountDownLatch(1);
-            var slow = shape("shape", 1, () -> {
+            var before = fixture.registry.structureCatalog();
+            var exited = new AtomicBoolean();
+            var currentShape = shape("shape", 1, () -> {
                 assertNotSame(fixture.host.owner, Thread.currentThread());
-                started.countDown();
+                if (exited.get()) return;
                 try {
-                    await(release);
+                    fixture.coordinator.reload(result -> {
+                        assertSame(fixture.host.owner, Thread.currentThread());
+                        assertTrue(exited.get(), "Reload completed while the matching worker was still running");
+                        fixture.result.set(result);
+                    });
+                    assertSame(before, fixture.registry.structureCatalog());
+                    assertNull(fixture.result.get());
                 } finally {
-                    exited.countDown();
+                    exited.set(true);
                 }
             });
-            fixture.host.configuration = new StructureConfiguration(slow, BlockOrientation.NORTH_UP);
+            fixture.host.configuration = new StructureConfiguration(currentShape, BlockOrientation.NORTH_UP);
             fixture.next.set(catalog(shape("shape", 2, () -> {
             })));
-            var before = fixture.registry.structureCatalog();
-            var request = observer.submit(() -> {
-                await(started);
-                fixture.coordinator.reload(result -> {
-                    assertSame(fixture.host.owner, Thread.currentThread());
-                    assertEquals(0, exited.getCount());
-                    fixture.result.set(result);
-                });
-                assertSame(before, fixture.registry.structureCatalog());
-                release.countDown();
-            });
-            try {
-                fixture.updates.tick(5);
-                fixture.scheduler.tick();
-                request.get(5, TimeUnit.SECONDS);
-            } finally {
-                release.countDown();
-            }
+            fixture.updates.tick(5);
+            fixture.scheduler.tick();
+            assertTrue(exited.get(), "The matching worker did not run");
+            assertNotNull(fixture.result.get(), "The scheduler did not publish the queued reload");
             assertTrue(fixture.result.get().published());
             assertSame(fixture.registry.structure(fixture.type), fixture.host.configuration.definition());
             fixture.updates.tick(6);

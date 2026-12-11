@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-11 结构重载测试修复
+
+发布测试中的 `queuedReloadCannotPublishUntilTheRealMatchingWorkerHasExited` 使用默认的 5 毫秒结构检查时间片和独立观察线程。调度延迟可能使检查在进入谓词前让出执行，观察线程随后等待超时。用例现在单独设置检查预算，并由实际匹配线程提交重载。匹配期间验证旧目录仍有效且发布回调未执行，随后验证回调在所有者线程运行、新目录安装且新结构重新配对到正确仓室。
+
+结构重载专项测试通过。Java 25 限制为 2 个处理器，Gradle 使用 `--max-workers=1`，超时用例连续通过 5 次。相同条件下完整 `build spotlessCheck` 及客户端、服务端运行测试模组打包通过，346 个测试组共 2,135 项全部通过。修改文件经 IDEA MCP 全级检查，错误、警告和弱警告均为零，指定文件构建通过。日志为 `build/structure-reload-ci-focused.log`、`build/structure-reload-ci-repeated.log` 和 `build/structure-reload-ci-full.log`。发布运行测试待 CI 复验。
+
 ## 2026-12-11 专用服务端启动修复
 
 发布运行测试把 Revo Font 和 Revo UI 从共用目录复制到专用服务端。Revo UI 的 Mixin 插件在转换 `CommandHandler` 时调用 Revo Font 的 `NfrMixinConfig`，缺少 ModularUI UF 3.3.0 提供的 `cc.sirrus.modernconfig.api.MixinConfig`，最终导致 `ServerCommandManager` 无法加载。三个模组改由同一个客户端依赖配置管理，开发客户端和 CI 客户端均一次装载三者。共用运行测试目录继续存放服务端和客户端都需要的模组。
