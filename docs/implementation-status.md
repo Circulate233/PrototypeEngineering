@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-11 星能仓物品注册修复
+
+GitHub Actions 的专用服务端在星能仓物品注册阶段抛出 `ClassCastException`。星能仓是星辉魔法的原生网络方块，先前被传给需要 `AEBaseBlock` 的 `AEBaseBlockItem` 构造器。现在输入仓和输出仓均注册基于原版 `ItemBlock` 的 `StarlightHatchItem`，沿用方块注册 ID、翻译键和 JEI 原生绘制接口。AE 方块物品构造器的参数类型收紧为 `AEBaseBlock`。
+
+回归测试调用实际的星能仓物品注册入口，核对两种物品对应的方块、注册 ID 和翻译键。Java 25、AE2S 1.1.5 的完整构建与 Spotless 检查通过，341 个测试组的 2,111 项测试均通过。CI 使用的 `stageRuntimeTestMods` 已生成包含新物品类的发布模组集。4 个 Java 文件经 IDEA MCP 全级检查零诊断，IDEA 项目构建通过。验证日志位于 `build/astral-item-registration-final.log` 和 `build/astral-item-runtime-stage.log`。远端专用服务端测试待复验。
+
 ## 2026-12-11 Circulation Flow Networks 能源仓
 
 开发环境引入 Circulation Flow Networks 1.3.6 的 Forge 1.12.2 构件，CurseForge 项目 ID 为 1519385，文件 ID 为 10050424。检测到该模组时，PE 在预初始化阶段注册能源仓处理器。Circulation Flow Networks 在后初始化阶段冻结处理器注册表。PE 的注册优先级高于通用 FE 和 EU 处理器。

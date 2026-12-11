@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.block;
 
+import ae2.block.AEBaseBlock;
 import ae2.block.AEBaseBlockItem;
 import mezz.jei.api.ingredients.ISlowRenderItem;
-import net.minecraft.block.Block;
 import net.minecraftforge.fml.common.Optional;
 
 /**
@@ -10,7 +10,7 @@ import net.minecraftforge.fml.common.Optional;
  */
 @Optional.Interface(iface = "mezz.jei.api.ingredients.ISlowRenderItem", modid = "jei")
 public class PrototypeBlockItem extends AEBaseBlockItem implements ISlowRenderItem {
-    public PrototypeBlockItem(Block block) {
+    public PrototypeBlockItem(AEBaseBlock block) {
         super(block);
     }
 }

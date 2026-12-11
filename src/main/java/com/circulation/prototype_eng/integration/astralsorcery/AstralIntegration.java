@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.integration.astralsorcery;
 
 import com.circulation.prototype_eng.Tags;
-import com.circulation.prototype_eng.block.PrototypeBlockItem;
 import hellfirepvp.astralsorcery.common.starlight.transmission.registry.SourceClassRegistry;
 import hellfirepvp.astralsorcery.common.starlight.transmission.registry.TransmissionClassRegistry;
 import net.minecraft.block.Block;
@@ -11,6 +10,7 @@ import net.minecraftforge.fml.common.registry.GameRegistry;
 import net.minecraftforge.registries.IForgeRegistry;
 
 import java.util.List;
+import java.util.Objects;
 
 public final class AstralIntegration {
     private static final List<StarlightHatchBlock> HATCHES = List.of(new StarlightHatchBlock(false), new StarlightHatchBlock(true));
@@ -26,7 +26,10 @@ public final class AstralIntegration {
     }
 
     public static void registerItems(IForgeRegistry<Item> registry) {
-        for (var hatch : HATCHES) registry.register(new PrototypeBlockItem(hatch).setRegistryName(hatch.getRegistryName()));
+        for (var hatch : HATCHES) {
+            var id = Objects.requireNonNull(hatch.getRegistryName());
+            registry.register(new StarlightHatchItem(hatch).setRegistryName(id));
+        }
     }
 
     public static void registerNetworkProviders() {

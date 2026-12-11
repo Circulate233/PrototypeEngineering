@@ -7,19 +7,49 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import com.circulation.prototype_eng.api.structure.StructureComponents;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.init.Bootstrap;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraftforge.registries.IForgeRegistry;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class StarlightHatchTest {
     @BeforeAll static void bootstrap() { Bootstrap.register(); }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void registersItemsForBothNativeStarlightBlocks() {
+        var registered = new ObjectArrayList<Item>();
+        var registry = (IForgeRegistry<Item>) Proxy.newProxyInstance(IForgeRegistry.class.getClassLoader(),
+            new Class<?>[]{IForgeRegistry.class}, (_, method, arguments) -> {
+                if (!method.getName().equals("register")) throw new UnsupportedOperationException(method.getName());
+                registered.add((Item) arguments[0]);
+                return null;
+            });
+
+        AstralIntegration.registerItems(registry);
+
+        var hatches = AstralIntegration.hatches();
+        assertEquals(hatches.size(), registered.size());
+        for (int i = 0; i < hatches.size(); i++) {
+            var block = hatches.get(i);
+            var item = assertInstanceOf(ItemBlock.class, registered.get(i));
+            assertSame(block, item.getBlock());
+            assertEquals(block.getRegistryName(), item.getRegistryName());
+            assertEquals(block.getTranslationKey(), item.getTranslationKey(new ItemStack(item)));
+        }
+    }
 
     @Test
     void tickUsesMultipleInputPortsAndRollsBackWhenOutputIsFull() {
