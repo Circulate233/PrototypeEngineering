@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.recipe.importing.astralsorcery.Transmut
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import crafttweaker.annotations.ZenRegister;
+import crafttweaker.api.minecraft.CraftTweakerMC;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
@@ -25,5 +26,12 @@ public final class ZenTransmutationRecipePool extends ZenRecipePool {
     public static ZenTransmutationRecipePool create(String id, String title, String revision, @Nullable ZenAstralImportCallback callback) {
         return new ZenTransmutationRecipePool(new TransmutationRecipePool(new ResourceLocation(id), title,
             callback == null ? null : (recipe, source) -> callback.create(new ZenRecipeBuilder(recipe), source)), revision);
+    }
+
+    @ZenMethod
+    public static ZenTransmutationRecipePool createWithDetails(String id, String title, String revision, ZenTransmutationImportCallback callback) {
+        return new ZenTransmutationRecipePool(TransmutationRecipePool.withDetails(new ResourceLocation(id), title,
+            (recipe, source, beamCost, starlight, focus, input, outputState) ->
+                callback.create(new ZenRecipeBuilder(recipe), source, beamCost, starlight, focus, input.isEmpty() ? null : CraftTweakerMC.getIItemStack(input), CraftTweakerMC.getBlockState(outputState))), revision);
     }
 }

@@ -25,23 +25,28 @@ draft.addRequirement(Requirement.constellation("pack:night_sky", "aevitas"));
 
 ## 导入设备配方
 
-Java 公开类位于 `com.circulation.prototype_eng.api.recipe.importing.astralsorcery`，ZenScript 类位于 `mods.prototype_eng.recipe.importing.astralsorcery`。每个池在首次读取时枚举原生注册表。所有池的创建回调接收可编辑配方及来源 ID，返回 `false` 可排除该条配方。
+Java 公开类位于 `com.circulation.prototype_eng.api.recipe.importing.astralsorcery`，ZenScript 类位于 `mods.prototype_eng.recipe.importing.astralsorcery`。每个池在首次读取时枚举原生注册表。回调的前两个参数为可编辑配方和来源 ID，返回 `false` 可排除该条配方。祭坛、注魔器、研磨台和星光转化通过 Java 的 `withDetails` 或 ZenScript 的 `createWithDetails` 获取下表中的额外参数，原两参数回调继续可用。光井通过 Java 构造函数或 ZenScript 的 `create` 传入详细回调。
 
-| 类名 | 读取与转换 |
-| --- | --- |
-| `AltarRecipePool` | 读取各阶祭坛，展开中央格、外圈和聚能中继器材料。保留原时长、星能用量、夜间规则及星座聚焦。只能在原生祭坛中执行的升级，以及调用原生方块实体计算产物的配方会记录跳过原因。 |
-| `InfusionRecipePool` | 读取注魔器固定产物配方。液态星能按注魔器液池数量作为前置条件，按原配方概率和单池或多池规则消耗。 |
-| `TransmutationRecipePool` | 读取星光转化表。原生方块状态转换为对应物品，原生光束成本换算成星能点数。配方有星座光束限制时检查输入仓当前聚焦。 |
-| `GrindstoneRecipePool` | 读取原生研磨台物品配方，按实际输入调用原生研磨计算。无效果时返还该次投入，物品变化和倍增按返回结果结算。 |
+| 类名 | 回调附加参数 | 读取与转换 |
+| --- | --- | --- |
+| `AltarRecipePool` | `String tier, int starlight, boolean nighttime, String focus, String upgradeTo, ItemStack preview, boolean requiresAdapter` | 保留各阶祭坛材料、原时长、星能、夜间与聚焦条件。升级以原阶祭坛物品为额外材料，产出目标阶祭坛。水晶工具、透镜、聚能水晶及原生装备升级等配方按实际材料计算产物。 |
+| `InfusionRecipePool` | `int poolCount, float consumptionChance, boolean consumeMultiple, boolean acceptsChalice, ItemStack preview, boolean requiresAdapter` | 液态星能按原液池数检查库存，保留单池或多池的消耗概率。水晶工具充能保留实际投入物品的数据，并调用原生注魔器配方计算产物。 |
+| `TransmutationRecipePool` | `double beamCost, int starlight, String focus, ItemStack input, IBlockState outputState` | 原生方块状态转换为物品，光束成本换算为星能点数，按原配方检查输入仓聚焦。 |
+| `GrindstoneRecipePool` | `float doubleChance, ItemStack preview` | 按实际输入调用原生研磨逻辑。无效果时退回原物品，物品破损、变化及倍增按原生结果结算。 |
+| `LightwellRecipePool` | `ItemStack catalyst, FluidStack fluid, float productionMultiplier, float shatterMultiplier, int color` | 从原生和脚本注册表导入催化剂，按原生匹配规则取料。每批 20 tick，从仓内结算等效星能，按倍率产液，按累计破碎概率结算是否返还实际投入的催化剂。 |
+
+祭坛阶位采用原生枚举名，例如 `DISCOVERY` 和 `ATTUNEMENT`。无聚焦或升级目标时，相应字符串为 `null`。ZenScript 中物品、流体、方块状态分别为 `IItemStack`、`ILiquidStack` 和 `IBlockState`。空物品展示在 Java 中为 `ItemStack.EMPTY`，在 ZenScript 中为 `null`。光井回调的 `fluid` 以 1 mB 表示流体类型，`color` 为 ARGB，原生条目未指定颜色时为 `0`。
+
+额外模组若用原生方块实体计算产物，详细回调会收到 `requiresAdapter = true`。此时配方草稿包含可转换的输入和条件，回调用 `addOutput` 或 `onResults` 定义机器产物，也可返回 `false`。未配置详细回调时，这类条目会记录跳过原因。
 
 ```zenscript
 import mods.prototype_eng.recipe.importing.astralsorcery.AltarRecipePool;
 
-val pool = AltarRecipePool.create("pack:astral_altar", "pool.pack.astral_altar", "v1",
-    function(recipe, sourceId) {
-        return sourceId != "pack:excluded_altar_recipe";
+val pool = AltarRecipePool.createWithDetails("pack:astral_altar", "pool.pack.astral_altar", "v1",
+    function(recipe, sourceId, tier, starlight, nighttime, focus, upgradeTo, preview, requiresAdapter) {
+        return tier == "DISCOVERY" && !requiresAdapter;
     });
 pool.register();
 ```
 
-星能点数属于独立需求，液态星能属于普通流体材料。光井在世界中按天空、光束和催化剂磨损持续产液，导入池覆盖上表四类设备行为。
+星能点数属于独立需求，液态星能属于普通流体材料。PE 光井以固定批次运行，按每 tick 一单位原生光束在开工时结算本批星能。在批次内逐 tick 按原生概率判定破碎，只结算催化剂破碎当 tick 及之前的产液。产液的小数部分以概率结算为 1 mB，JEI 显示预期产液量。天空、坐标和原生光束对星能供给的影响由星能输入仓处理。

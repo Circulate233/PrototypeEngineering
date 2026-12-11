@@ -54,6 +54,12 @@ import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.a
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.botania.ZenPetalApothecaryImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.botania.ZenPetalApothecaryRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenLightwellImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenLightwellRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenGrindstoneImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenGrindstoneRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenTransmutationImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenTransmutationRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenCompressorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenIc2ImportCallback;
@@ -191,14 +197,19 @@ class ZenRecipeBridgeTest {
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
             ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
             ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class, ZenAltarImportCallback.class,
-            ZenPetalApothecaryImportCallback.class,
+            com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarImportCallback.class,
+            com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenInfusionImportCallback.class,
+            ZenLightwellImportCallback.class, ZenGrindstoneImportCallback.class,
+            ZenTransmutationImportCallback.class, ZenPetalApothecaryImportCallback.class,
             ZenParallelismSelection.class, ZenParallelismCallback.class))
             registry.registerNativeClass(type);
         registry.registerNativeClass(com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarRecipePool.class);
         for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
-            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class, ZenPetalApothecaryRecipePool.class))
+            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class, ZenLightwellRecipePool.class,
+            ZenGrindstoneRecipePool.class, com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenInfusionRecipePool.class,
+            ZenTransmutationRecipePool.class, ZenPetalApothecaryRecipePool.class))
             registry.registerNativeClass(type);
         for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
             ZenRecipeCheckEvent.class,
@@ -311,6 +322,10 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.recipe.Builder;
             import mods.prototype_eng.recipe.Requirement;
             import mods.prototype_eng.recipe.importing.astralsorcery.AltarRecipePool;
+            import mods.prototype_eng.recipe.importing.astralsorcery.GrindstoneRecipePool;
+            import mods.prototype_eng.recipe.importing.astralsorcery.InfusionRecipePool;
+            import mods.prototype_eng.recipe.importing.astralsorcery.LightwellRecipePool;
+            import mods.prototype_eng.recipe.importing.astralsorcery.TransmutationRecipePool;
             import tests.prototype_eng.Harness;
             val recipe = Builder.create("astral_test:recipe", 20);
             recipe.addRequirement(Requirement.starlight("astral_test:light", 25, 2, 0, 70));
@@ -320,6 +335,26 @@ class ZenRecipeBridgeTest {
             Harness.captureImportedFactory(AltarRecipePool.create("astral_test:altar", "title", "v1", function(recipe, source) {
                 return recipe.duration > 0;
             }));
+            Harness.captureImportedFactory(AltarRecipePool.createWithDetails("astral_test:upgrades", "title", "v1",
+                function(recipe, sourceId, tier, starlight, nighttime, focus, upgradeTo, preview, requiresAdapter) {
+                    return !requiresAdapter && upgradeTo == "ATTUNEMENT" && starlight > 0;
+                }));
+            Harness.captureImportedFactory(LightwellRecipePool.create("astral_test:well", "title", "v1",
+                function(recipe, sourceId, catalyst, fluid, production, shatter, color) {
+                    return production > 0.5 && shatter >= 0;
+                }));
+            Harness.captureImportedFactory(GrindstoneRecipePool.createWithDetails("astral_test:grind", "title", "v1",
+                function(recipe, sourceId, doubleChance, preview) {
+                    return doubleChance > 0.0;
+                }));
+            Harness.captureImportedFactory(InfusionRecipePool.createWithDetails("astral_test:infuse", "title", "v1",
+                function(recipe, sourceId, poolCount, chance, consumeMultiple, acceptsChalice, preview, requiresAdapter) {
+                    return poolCount > 0 && acceptsChalice && !requiresAdapter;
+                }));
+            Harness.captureImportedFactory(TransmutationRecipePool.createWithDetails("astral_test:transmute", "title", "v1",
+                function(recipe, sourceId, beamCost, starlight, constellation, input, outputState) {
+                    return beamCost > 0.0 && starlight > 0;
+                }));
             """, "astral_sorcery.zs");
         assertEquals("", compiled.diagnostics());
         Objects.requireNonNull(compiled.module().getMain()).run();
@@ -327,8 +362,10 @@ class ZenRecipeBridgeTest {
         var display = DefaultRecipeDisplays.describe(recipe, new RecipeJeiDisplays());
         assertTrue(display.resources().isEmpty());
         assertEquals(List.of(25, 2, 70), display.starlight().stream().map(icon -> icon.amount()).toList());
-        var pool = assertInstanceOf(ZenAltarRecipePool.class, Harness.importedFactories.getFirst());
-        assertTrue(pool.deferred());
+        assertEquals(6, Harness.importedFactories.size());
+        assertInstanceOf(ZenAltarRecipePool.class, Harness.importedFactories.get(1));
+        assertInstanceOf(ZenLightwellRecipePool.class, Harness.importedFactories.get(2));
+        assertTrue(Harness.importedFactories.stream().allMatch(ZenRecipePool::deferred));
     }
 
     @Test

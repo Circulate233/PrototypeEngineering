@@ -8,6 +8,11 @@ public final class ImportedPoolTestCatalog {
 
     public static List<PoolType> types() {
         return List.of(
+            new PoolType("astralsorcery", "AltarRecipePool"),
+            new PoolType("astralsorcery", "InfusionRecipePool"),
+            new PoolType("astralsorcery", "GrindstoneRecipePool"),
+            new PoolType("astralsorcery", "TransmutationRecipePool"),
+            new PoolType("astralsorcery", "LightwellRecipePool"),
             new PoolType("botania", "PetalApothecaryRecipePool"),
             new PoolType("botania", "PureDaisyRecipePool"),
             new PoolType("botania", "RunicAltarRecipePool"),

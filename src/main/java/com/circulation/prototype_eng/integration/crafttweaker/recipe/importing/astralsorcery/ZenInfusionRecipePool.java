@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.recipe.importing.astralsorcery.Infusion
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import crafttweaker.annotations.ZenRegister;
+import crafttweaker.api.minecraft.CraftTweakerMC;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
@@ -25,5 +26,12 @@ public final class ZenInfusionRecipePool extends ZenRecipePool {
     public static ZenInfusionRecipePool create(String id, String title, String revision, @Nullable ZenAstralImportCallback callback) {
         return new ZenInfusionRecipePool(new InfusionRecipePool(new ResourceLocation(id), title,
             callback == null ? null : (recipe, source) -> callback.create(new ZenRecipeBuilder(recipe), source)), revision);
+    }
+
+    @ZenMethod
+    public static ZenInfusionRecipePool createWithDetails(String id, String title, String revision, ZenInfusionImportCallback callback) {
+        return new ZenInfusionRecipePool(InfusionRecipePool.withDetails(new ResourceLocation(id), title,
+            (recipe, source, poolCount, consumptionChance, consumeMultiple, acceptsChalice, preview, requiresAdapter) ->
+                callback.create(new ZenRecipeBuilder(recipe), source, poolCount, consumptionChance, consumeMultiple, acceptsChalice, preview.isEmpty() ? null : CraftTweakerMC.getIItemStack(preview), requiresAdapter)), revision);
     }
 }

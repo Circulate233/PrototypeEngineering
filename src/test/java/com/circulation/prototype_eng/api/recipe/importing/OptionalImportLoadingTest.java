@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -66,25 +67,28 @@ class OptionalImportLoadingTest {
                 assertEquals(id.toString(), zenPool.getClass().getMethod("id").invoke(zenPool));
                 assertEquals(true, zenPool.getClass().getMethod("deferred").invoke(zenPool));
                 assertSame(javaType, zenPool.getClass().getMethod("value").invoke(zenPool).getClass());
-                var callbackFactory = Arrays.stream(zenType.getDeclaredMethods())
-                                            .filter(method -> method.getName().equals("create") && method.getParameterCount() == 4)
-                                            .findFirst().orElseThrow();
-                var scriptCallbackType = callbackFactory.getParameterTypes()[3];
-                scriptCallbacks.add(scriptCallbackType);
-                var scriptCallback = Proxy.newProxyInstance(loader, new Class<?>[]{scriptCallbackType}, (_, method, _) -> {
-                    throw new AssertionError("Creation callback invoked before first recipe access for " + suffix + ": " + method);
-                });
-                var configured = callbackFactory.invoke(null, id.toString(), "optional.pool.title", "v1", scriptCallback);
-                assertSame(zenType, configured.getClass());
-                assertNotSame(zenPool, configured);
-                assertEquals(true, configured.getClass().getMethod("deferred").invoke(configured));
-                var configuredPool = configured.getClass().getMethod("value").invoke(configured);
-                assertSame(javaType, configuredPool.getClass());
-                assertTrue(((List<?>) configuredPool.getClass().getMethod("machines").invoke(configuredPool)).isEmpty());
-                var typeGetter = configuredPool.getClass().getMethod("poolType");
-                var poolType = typeGetter.invoke(configuredPool);
-                assertSame(configuredPool,
-                    configuredPool.getClass().getMethod("poolType", typeGetter.getReturnType()).invoke(configuredPool, poolType));
+                var callbackFactories = Arrays.stream(zenType.getDeclaredMethods())
+                    .filter(method -> method.getParameterCount() == 4
+                        && (method.getName().equals("create") || method.getName().equals("createWithDetails"))).toList();
+                assertFalse(callbackFactories.isEmpty(), suffix);
+                for (var callbackFactory : callbackFactories) {
+                    var scriptCallbackType = callbackFactory.getParameterTypes()[3];
+                    scriptCallbacks.add(scriptCallbackType);
+                    var scriptCallback = Proxy.newProxyInstance(loader, new Class<?>[]{scriptCallbackType}, (_, method, _) -> {
+                        throw new AssertionError("Creation callback invoked before first recipe access for " + suffix + ": " + method);
+                    });
+                    var configured = callbackFactory.invoke(null, id.toString(), "optional.pool.title", "v1", scriptCallback);
+                    assertSame(zenType, configured.getClass());
+                    assertNotSame(zenPool, configured);
+                    assertEquals(true, configured.getClass().getMethod("deferred").invoke(configured));
+                    var configuredPool = configured.getClass().getMethod("value").invoke(configured);
+                    assertSame(javaType, configuredPool.getClass());
+                    assertTrue(((List<?>) configuredPool.getClass().getMethod("machines").invoke(configuredPool)).isEmpty());
+                    var typeGetter = configuredPool.getClass().getMethod("poolType");
+                    var poolType = typeGetter.invoke(configuredPool);
+                    assertSame(configuredPool,
+                        configuredPool.getClass().getMethod("poolType", typeGetter.getReturnType()).invoke(configuredPool, poolType));
+                }
                 assertEquals(0, loader.rejected.get(), suffix);
             }
 
@@ -121,7 +125,7 @@ class OptionalImportLoadingTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             synchronized (getClassLoadingLock(name)) {
-                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.", "vazkii.botania.")) {
+                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.", "vazkii.botania.", "hellfirepvp.astralsorcery.")) {
                     if (name.startsWith(prefix)) {
                         rejected.incrementAndGet();
                         throw new ClassNotFoundException("Optional source mod excluded by test: " + name);

@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.RecipePoolType;
 import com.circulation.prototype_eng.integration.recipeimport.astralsorcery.AstralSources;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -13,11 +14,19 @@ import java.util.List;
 
 public final class AltarRecipePool extends ImportedRecipePool {
     public AltarRecipePool(ResourceLocation id, String title) {
-        this(id, title, null);
+        this(id, title, (OnCreate) null);
     }
 
     public AltarRecipePool(ResourceLocation id, String title, @Nullable OnCreate onCreate) {
         super(id, title, () -> AstralSources.altar(id, onCreate), RecipePoolType.GENERAL);
+    }
+
+    public static AltarRecipePool withDetails(ResourceLocation id, String title, OnCreateWithDetails onCreate) {
+        return new AltarRecipePool(id, title, onCreate);
+    }
+
+    private AltarRecipePool(ResourceLocation id, String title, OnCreateWithDetails onCreate) {
+        super(id, title, () -> AstralSources.altarWithDetails(id, onCreate), RecipePoolType.GENERAL);
     }
 
     private AltarRecipePool(AltarRecipePool original, List<MachineRecipe> recipes, List<MachineType> machines) {
@@ -32,5 +41,10 @@ public final class AltarRecipePool extends ImportedRecipePool {
     @FunctionalInterface
     public interface OnCreate {
         boolean create(RecipeBuilder recipe, String sourceId);
+    }
+
+    @FunctionalInterface
+    public interface OnCreateWithDetails {
+        boolean create(RecipeBuilder recipe, String sourceId, String tier, int starlight, boolean nighttime, @Nullable String focus, @Nullable String upgradeTo, ItemStack preview, boolean requiresAdapter);
     }
 }
