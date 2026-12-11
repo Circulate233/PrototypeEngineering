@@ -41,30 +41,6 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
     private NetworkData networkData;
     private NetworkResourceState networkValues;
 
-    public NetworkData networkData() {
-        return networkData;
-    }
-
-    public void networkData(NetworkData data) {
-        networkData = data;
-    }
-
-    public void networkValues(NetworkResourceState values) {
-        networkValues = values;
-    }
-
-    public NetworkResourceState networkValues() {
-        return networkValues;
-    }
-
-    public long energyCost(long amount) {
-        return networkValues == null ? amount : NetworkResourceState.energy(amount, networkValues.energyMultiplier);
-    }
-
-    public double energyMultiplier() {
-        return networkValues == null ? 1 : networkValues.energyMultiplier;
-    }
-
     private MachineNetworkDevice(MachineInstance owner, ComponentType<MachineInstance, MachineNetworkDevice> boundType,
                                  ComponentType<MachineInstance, MachineOwnership> ownership,
                                  BiFunction<MachineInstance, MachineIdentityRegistry.Registration, NetworkRuntime.Capture> source,
@@ -75,10 +51,6 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
         this.source = source;
         this.runtime = runtime;
         owner.bindNetworkDevice(this);
-    }
-
-    public boolean automatic() {
-        return boundType == DEFAULT;
     }
 
     /**
@@ -118,6 +90,34 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
                                                                                          BiFunction<MachineInstance, MachineIdentityRegistry.Registration, NetworkRuntime.Capture> source,
                                                                                          Function<MachineLifecycleHost, NetworkRuntime> runtime) {
         return new ComponentType<>(id, (owner, type) -> new MachineNetworkDevice(owner, type, ownership, source, runtime), List.of(), Set.of(ownership));
+    }
+
+    public NetworkData networkData() {
+        return networkData;
+    }
+
+    public void networkData(NetworkData data) {
+        networkData = data;
+    }
+
+    public void networkValues(NetworkResourceState values) {
+        networkValues = values;
+    }
+
+    public NetworkResourceState networkValues() {
+        return networkValues;
+    }
+
+    public long energyCost(long amount) {
+        return networkValues == null ? amount : NetworkResourceState.energy(amount, networkValues.energyMultiplier);
+    }
+
+    public double energyMultiplier() {
+        return networkValues == null ? 1 : networkValues.energyMultiplier;
+    }
+
+    public boolean automatic() {
+        return boundType == DEFAULT;
     }
 
     public boolean allowsNetworkWork() {

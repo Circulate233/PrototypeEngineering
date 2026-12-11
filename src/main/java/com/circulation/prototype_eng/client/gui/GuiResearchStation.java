@@ -8,8 +8,8 @@ import ae2.client.gui.widgets.AE2Button;
 import ae2.client.gui.widgets.Scrollbar;
 import com.circulation.prototype_eng.api.research.view.ResearchStationView;
 import com.circulation.prototype_eng.client.render.GuiItemLighting;
-import com.circulation.prototype_eng.container.ContainerResearchStation;
 import com.circulation.prototype_eng.client.research.ClientResearchContents;
+import com.circulation.prototype_eng.container.ContainerResearchStation;
 import com.circulation.prototype_eng.container.ResearchStationPacket;
 import com.circulation.prototype_eng.localization.ResearchStationGuiText;
 import net.minecraft.client.Minecraft;
@@ -24,8 +24,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
@@ -33,7 +33,27 @@ import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.List;
 
-import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.*;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.BAD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.DARK;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.GOOD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE_HEIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.PANEL;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SOFT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.TEXT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.Tone;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.card;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.centered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.fits;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.panel;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.progress;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.rect;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.right;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.slot;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.status;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.statusWidth;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.text;
 
 @SideOnly(Side.CLIENT)
 public class GuiResearchStation extends AEBaseGui<ContainerResearchStation> {

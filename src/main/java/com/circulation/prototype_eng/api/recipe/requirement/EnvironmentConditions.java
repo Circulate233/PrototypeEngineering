@@ -11,12 +11,15 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.function.BiPredicate;
 
-/** Environment conditions for recipe admission and START. */
+/**
+ * Environment conditions for recipe admission and START.
+ */
 public final class EnvironmentConditions {
     private static final int DAY_TICKS = 24_000;
     private static final ProcessResult UNAVAILABLE = RecipeText.EnvironmentUnavailable.blocked();
 
-    private EnvironmentConditions() {}
+    private EnvironmentConditions() {
+    }
 
     public static RecipeRequirement<RecipeCondition> biome(ResourceLocation id, ResourceLocation... biomes) {
         requireChoices(biomes.length, "biome");
@@ -36,7 +39,9 @@ public final class EnvironmentConditions {
             });
     }
 
-    /** Inclusive range of day-cycle ticks. A start greater than the end wraps through tick zero. */
+    /**
+     * Inclusive range of day-cycle ticks. A start greater than the end wraps through tick zero.
+     */
     public static RecipeRequirement<RecipeCondition> time(ResourceLocation id, int startTick, int endTick) {
         if (startTick < 0 || startTick >= DAY_TICKS || endTick < 0 || endTick >= DAY_TICKS) {
             throw new IllegalArgumentException("Day-cycle ticks must be in [0, 23999]");
@@ -74,13 +79,13 @@ public final class EnvironmentConditions {
 
     public static RecipeRequirement<RecipeCondition> weather(ResourceLocation id, Weather weather) {
         return switch (weather) {
-            case CLEAR -> condition(id, RecipeText.EnvironmentClear.blocked(), (world, _) -> !world.isRaining() && !world.isThundering());
-            case RAIN -> condition(id, RecipeText.EnvironmentRain.blocked(), (world, _) -> world.isRaining() && !world.isThundering());
+            case CLEAR ->
+                condition(id, RecipeText.EnvironmentClear.blocked(), (world, _) -> !world.isRaining() && !world.isThundering());
+            case RAIN ->
+                condition(id, RecipeText.EnvironmentRain.blocked(), (world, _) -> world.isRaining() && !world.isThundering());
             case THUNDER -> condition(id, RecipeText.EnvironmentThunder.blocked(), (world, _) -> world.isThundering());
         };
     }
-
-    public enum Weather { CLEAR, RAIN, THUNDER }
 
     private static void requireChoices(int count, String name) {
         if (count == 0) throw new IllegalArgumentException("At least one " + name + " is required");
@@ -96,4 +101,6 @@ public final class EnvironmentConditions {
             return matches.test(host.world(), host) ? ProcessResult.SUCCESS : reason;
         });
     }
+
+    public enum Weather {CLEAR, RAIN, THUNDER}
 }

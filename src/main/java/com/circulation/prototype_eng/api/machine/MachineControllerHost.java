@@ -1,11 +1,11 @@
 package com.circulation.prototype_eng.api.machine;
 
-import ae2.helpers.externalstorage.GenericStackInv;
 import ae2.api.orientation.BlockOrientation;
+import ae2.api.stacks.GenericStack;
+import ae2.helpers.externalstorage.GenericStackInv;
 import ae2.tile.AEBaseTile;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 import net.minecraft.entity.EntityLivingBase;
-import ae2.api.stacks.GenericStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.ObjIntConsumer;

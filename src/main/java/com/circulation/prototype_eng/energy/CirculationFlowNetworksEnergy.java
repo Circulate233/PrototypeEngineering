@@ -14,7 +14,8 @@ import net.minecraft.tileentity.TileEntity;
 import org.jetbrains.annotations.Nullable;
 
 final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
-    private CirculationFlowNetworksEnergy() {}
+    private CirculationFlowNetworksEnergy() {
+    }
 
     static void register() {
         API.registerEnergyHandler(new CirculationFlowNetworksEnergy());
@@ -62,6 +63,19 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
         private EnergyType role = EnergyType.INVALID;
         private long received;
         private long extracted;
+
+        private static EnergyType roleOf(EnergyHatchBlockEntity hatch) {
+            if (hatch.isInvalid()) return EnergyType.INVALID;
+            return switch (hatch.mode()) {
+                case INPUT -> EnergyType.RECEIVE;
+                case OUTPUT -> EnergyType.SEND;
+                case MIXED -> EnergyType.STORAGE;
+            };
+        }
+
+        private static EnergyAmount energyAmount(long amount) {
+            return amount == 0 ? EnergyAmounts.ZERO : EnergyAmount.obtain(amount);
+        }
 
         @Override
         public HandlerBindingPolicy bindingPolicy() {
@@ -155,19 +169,6 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
             if (buffer == null) return 0;
             long remaining = receive ? buffer.externalReceiveLimit() - received : buffer.externalExtractLimit() - extracted;
             return NativeEnergyPort.transfer(buffer, Math.min(requested, remaining), receive, simulate);
-        }
-
-        private static EnergyType roleOf(EnergyHatchBlockEntity hatch) {
-            if (hatch.isInvalid()) return EnergyType.INVALID;
-            return switch (hatch.mode()) {
-                case INPUT -> EnergyType.RECEIVE;
-                case OUTPUT -> EnergyType.SEND;
-                case MIXED -> EnergyType.STORAGE;
-            };
-        }
-
-        private static EnergyAmount energyAmount(long amount) {
-            return amount == 0 ? EnergyAmounts.ZERO : EnergyAmount.obtain(amount);
         }
     }
 }

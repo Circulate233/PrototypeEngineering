@@ -49,11 +49,11 @@ public final class StructureComponents implements AffinityKeyProvider {
      */
     public static StructureOperation<StructureComponents> beginCreate(List<Binding<?>> bindings) {
         return new StructureOperation<>() {
-            private int index;
             private final Reference2ObjectOpenHashMap<ComponentType<MachineInstance, ?>, ObjectList<Binding<?>>> indexed = new Reference2ObjectOpenHashMap<>();
             private final ObjectLinkedOpenHashSet<Port> identities = new ObjectLinkedOpenHashSet<>();
             private final ReferenceOpenHashSet<Object> components = new ReferenceOpenHashSet<>();
             private final Object2ObjectOpenHashMap<ResourceLocation, ComponentType<MachineInstance, ?>> types = new Object2ObjectOpenHashMap<>();
+            private int index;
 
             @Override
             public boolean advance(RecipeWorkBudget work) {

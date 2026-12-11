@@ -16,6 +16,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class ConstructionProgressTest {
+    private static boolean advance(ConstructionProgress progress, long tick, IntFunction<Step> operation) {
+        return progress.advance(tick, progress.nextPhase(), () -> true, operation);
+    }
+
     @Test
     void constructionPlacesFluidAfterTheLastSolidRetryAndItsNotifications() {
         var progress = new ConstructionProgress();
@@ -129,9 +133,5 @@ class ConstructionProgressTest {
         });
         assertEquals(IntList.of(0, 1, 1, 2), visits);
         assertEquals(3, progress.done());
-    }
-
-    private static boolean advance(ConstructionProgress progress, long tick, IntFunction<Step> operation) {
-        return progress.advance(tick, progress.nextPhase(), () -> true, operation);
     }
 }

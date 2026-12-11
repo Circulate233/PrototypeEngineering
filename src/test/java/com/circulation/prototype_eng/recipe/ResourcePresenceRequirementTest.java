@@ -1,46 +1,46 @@
 package com.circulation.prototype_eng.recipe;
 
-import org.junit.jupiter.api.Assertions;
-import com.circulation.prototype_eng.api.machine.MachineType;
-import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
-import java.math.BigInteger;
-import java.util.concurrent.atomic.AtomicInteger;
-import com.circulation.prototype_eng.energy.EnergyBuffer;
-import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
-import java.util.ArrayList;
-import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
-import com.circulation.prototype_eng.localization.MachineGuiText;
-import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
-import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKeyType;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
+import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.storage.HatchMode;
+import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.JeiText;
+import com.circulation.prototype_eng.localization.MachineGuiText;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
 import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
 import net.minecraft.util.ResourceLocation;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -52,6 +52,23 @@ class ResourcePresenceRequirementTest {
     private static final Key CATALYST = new Key(TYPE, "catalyst");
     private static final Key MATERIAL = new Key(TYPE, "material");
     private static final Key OUTPUT = new Key(TYPE, "output");
+
+    private static MachineInstance machine(BufferedResourceHatch... hatches) {
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(hatches), List.of(), List.of()));
+        return machine;
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode) {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(TYPE, 10_000);
+        return new BufferedResourceHatch(mode, 3, capacities, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("presence_test", path);
+    }
 
     @Test
     void probesAndExecutionRecheckSharedCatalystsWithoutConsumingOrMultiplyingThem() {
@@ -121,7 +138,7 @@ class ResourcePresenceRequirementTest {
         displays.freeze();
         var display = displays.describe(recipe);
         assertTrue(display.resources().stream().flatMap(row -> row.details().stream())
-            .anyMatch(text -> text.text() == JeiText.NotConsumed));
+                          .anyMatch(text -> text.text() == JeiText.NotConsumed));
     }
 
     @Test
@@ -181,7 +198,7 @@ class ResourcePresenceRequirementTest {
         assertTrue(observed[1] >= 3 && observed[1] <= 12);
         assertInstanceOf(ProcessResult.Blocked.class, process.tick());
         var codec = RecipeProcessNbt.builder(recipe, "result")
-            .resources(new ResourceKeyNbt(_ -> TYPE)).build();
+                                    .resources(new ResourceKeyNbt(_ -> TYPE)).build();
         var restored = codec.decode(machine(input, output), codec.encode(process));
         assertSame(ProcessResult.SUCCESS, restored.tick());
         assertEquals(1, callbacks.get());
@@ -193,11 +210,12 @@ class ResourcePresenceRequirementTest {
     @Test
     void checkpointAndTickProduceAtTheirOwnStagesAndEnergyReportsAcceptedTransfers() {
         var output = hatch(HatchMode.OUTPUT);
-        var generated = new EnergyBuffer(3, () -> {});
+        var generated = new EnergyBuffer(3, () -> {
+        });
         var stages = new ArrayList<RecipeExecutionEvent.Kind>();
         var type = MachineType.builder(id("stages"),
-            MachineGuiText.Idle, id("structure"))
-            .onEvent(RecipeExecutionEvent.class, event -> stages.add(event.kind())).build();
+                                  MachineGuiText.Idle, id("structure"))
+                              .onEvent(RecipeExecutionEvent.class, event -> stages.add(event.kind())).build();
         var machine = new MachineInstance(type);
         machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(output), List.of(), List.of(generated)));
         var checkpoint = RecipeRequirements.RANDOM_AMOUNT.requirement(id("checkpoint_output"),
@@ -221,21 +239,5 @@ class ResourcePresenceRequirementTest {
         assertEquals(4, stock.availableAmount(MATERIAL));
         assertEquals(5, stock.availableAmount(CATALYST));
         assertEquals(List.of("STARTED", "TICKED", "TICKED", "FINISHED"), stages.stream().map(Enum::name).toList());
-    }
-
-    private static MachineInstance machine(BufferedResourceHatch... hatches) {
-        var machine = new MachineInstance();
-        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(hatches), List.of(), List.of()));
-        return machine;
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode) {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(TYPE, 10_000);
-        return new BufferedResourceHatch(mode, 3, capacities, () -> {});
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("presence_test", path);
     }
 }

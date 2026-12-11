@@ -7,14 +7,14 @@ import com.circulation.prototype_eng.api.research.PlayerResearchState;
 import com.circulation.prototype_eng.api.research.ResearchDataCenters;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
-import com.circulation.prototype_eng.api.research.ResearchLevelStage;
 import com.circulation.prototype_eng.api.research.ResearchLevelResult;
+import com.circulation.prototype_eng.api.research.ResearchLevelStage;
 import com.circulation.prototype_eng.api.research.ResearchPermissionContext;
 import com.circulation.prototype_eng.api.research.ResearchPermissionPolicy;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
-import com.circulation.prototype_eng.api.research.ResearchWorldSnapshot;
 import com.circulation.prototype_eng.api.research.ResearchWorld;
+import com.circulation.prototype_eng.api.research.ResearchWorldSnapshot;
 import com.circulation.prototype_eng.api.research.TeamOwnedResearch;
 import com.circulation.prototype_eng.api.research.disk.ResearchDiskCommit;
 import com.circulation.prototype_eng.api.research.disk.ResearchDiskOperation;
@@ -51,8 +51,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +64,55 @@ class ResearchStateStoreTest {
     private static final FileTime SENTINEL = FileTime.fromMillis(1_600_000_000_000L);
     @TempDir
     Path directory;
+
+    private static ResearchWorld world(ResearchRegistry registry, ResearchStateStore store) {
+        return new ResearchWorld(registry, ResearchPermissionPolicy.DEFAULT, snapshot -> {
+            try {
+                store.write(snapshot);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        });
+    }
+
+    private static ResearchRegistry itemRegistry() {
+        var registry = new ResearchRegistry();
+        registry.register(ResearchDefinition.builder(RESEARCH).maxLevel(1).deliveryPolicy(ResearchDownloadDeliveryPolicy.ITEM_ONLY)
+                                            .stage(ResearchLevelStage.builder(1, 1).durationTicks(1).researchTier(0)
+                                                                     .resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
+        registry.freeze();
+        return registry;
+    }
+
+    private static NBTTagCompound readTag(Path path) throws IOException {
+        try (var input = Files.newInputStream(path)) {
+            return CompressedStreamTools.readCompressed(input);
+        }
+    }
+
+    private static void writeTag(Path path, NBTTagCompound tag) throws IOException {
+        try (var output = Files.newOutputStream(path)) {
+            CompressedStreamTools.writeCompressed(tag, output);
+        }
+    }
+
+    private static PlayerResearchState.Snapshot playerSnapshot(UUID id, boolean completed) {
+        var state = new PlayerResearchState(id);
+        if (completed) state.completeAtLeast(RESEARCH, 1);
+        return state.snapshot();
+    }
+
+    private static Fixture fixture() {
+        var registry = new ResearchRegistry();
+        registry.register(ResearchDefinition.builder(RESEARCH).maxLevel(1).deliveryPolicy(ResearchDownloadDeliveryPolicy.DATABASE_AND_ITEM)
+                                            .stage(ResearchLevelStage.builder(1, 1).durationTicks(1).researchTier(0)
+                                                                     .resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
+        registry.freeze();
+        var team = new TeamOwnedResearch("team / 中文", registry);
+        var snapshot = new ResearchWorldSnapshot.Team(team.teamId(), new ObjectOpenHashSet<>(ObjectList.of(FIRST, SECOND)),
+            new ObjectOpenHashSet<>(), team.snapshot(), new TeamResearchQueue(registry, team.teamId()).snapshot(), ObjectList.of());
+        return new Fixture(new ResearchWorldNbt(registry, new ResourceKeyNbt(_ -> null)), snapshot);
+    }
 
     @Test
     void completedItemResearchSurvivesReopenForEveryMemberAndFollowsThemToNewTeams() throws IOException {
@@ -132,25 +181,6 @@ class ResearchStateStoreTest {
         try (var files = Files.list(root().resolve("teams"))) {
             assertEquals(2, files.count());
         }
-    }
-
-    private static ResearchWorld world(ResearchRegistry registry, ResearchStateStore store) {
-        return new ResearchWorld(registry, ResearchPermissionPolicy.DEFAULT, snapshot -> {
-            try {
-                store.write(snapshot);
-            } catch (IOException failure) {
-                throw new UncheckedIOException(failure);
-            }
-        });
-    }
-
-    private static ResearchRegistry itemRegistry() {
-        var registry = new ResearchRegistry();
-        registry.register(ResearchDefinition.builder(RESEARCH).maxLevel(1).deliveryPolicy(ResearchDownloadDeliveryPolicy.ITEM_ONLY)
-            .stage(ResearchLevelStage.builder(1, 1).durationTicks(1).researchTier(0)
-                .resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
-        registry.freeze();
-        return registry;
     }
 
     @Test
@@ -408,36 +438,6 @@ class ResearchStateStoreTest {
         try (var files = Files.walk(directory)) {
             assertTrue(files.noneMatch(path -> path.getFileName().toString().endsWith(".tmp")));
         }
-    }
-
-    private static NBTTagCompound readTag(Path path) throws IOException {
-        try (var input = Files.newInputStream(path)) {
-            return CompressedStreamTools.readCompressed(input);
-        }
-    }
-
-    private static void writeTag(Path path, NBTTagCompound tag) throws IOException {
-        try (var output = Files.newOutputStream(path)) {
-            CompressedStreamTools.writeCompressed(tag, output);
-        }
-    }
-
-    private static PlayerResearchState.Snapshot playerSnapshot(UUID id, boolean completed) {
-        var state = new PlayerResearchState(id);
-        if (completed) state.completeAtLeast(RESEARCH, 1);
-        return state.snapshot();
-    }
-
-    private static Fixture fixture() {
-        var registry = new ResearchRegistry();
-        registry.register(ResearchDefinition.builder(RESEARCH).maxLevel(1).deliveryPolicy(ResearchDownloadDeliveryPolicy.DATABASE_AND_ITEM)
-                                            .stage(ResearchLevelStage.builder(1, 1).durationTicks(1).researchTier(0)
-                                                                     .resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
-        registry.freeze();
-        var team = new TeamOwnedResearch("team / 中文", registry);
-        var snapshot = new ResearchWorldSnapshot.Team(team.teamId(), new ObjectOpenHashSet<>(ObjectList.of(FIRST, SECOND)),
-            new ObjectOpenHashSet<>(), team.snapshot(), new TeamResearchQueue(registry, team.teamId()).snapshot(), ObjectList.of());
-        return new Fixture(new ResearchWorldNbt(registry, new ResourceKeyNbt(_ -> null)), snapshot);
     }
 
     private record Fixture(ResearchWorldNbt codec, ResearchWorldSnapshot.Team team) {

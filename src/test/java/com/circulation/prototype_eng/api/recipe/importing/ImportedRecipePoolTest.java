@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.recipe.importing;
 
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
@@ -133,9 +133,9 @@ class ImportedRecipePoolTest {
         var pool = ImportedRecipePool.withoutContext(ID, "pool.title", () -> List.of(
             new RecipeBuilder(new ResourceLocation("imports_test", "keep"), 1),
             new RecipeBuilder(new ResourceLocation("imports_test", "drop"), 1)), recipe -> {
-                recipe.durationTicks(8);
-                return recipe.id().getPath().equals("keep");
-            });
+            recipe.durationTicks(8);
+            return recipe.id().getPath().equals("keep");
+        });
         assertEquals(1, pool.recipes().size());
         assertEquals(8, pool.recipes().getFirst().durationTicks());
     }

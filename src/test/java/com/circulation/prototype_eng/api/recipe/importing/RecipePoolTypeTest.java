@@ -25,6 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class RecipePoolTypeTest {
     private static final Key INPUT = new Key(new KeyType("external_pool_type"), "input");
 
+    private static MachineRecipe recipe(String path) {
+        return new RecipeBuilder(id(path), 1).addInput(id("materials"), new GenericStack(INPUT, 1)).build();
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("pool_type_test", path);
+    }
+
     @Test
     void registeredFactoryCreatesAnIndependentStrategyLazilyAndFreezesWithoutReimporting() {
         var reads = new AtomicInteger();
@@ -118,14 +126,6 @@ class RecipePoolTypeTest {
             var failure = assertThrows(IllegalArgumentException.class, source::recipes);
             assertSame(failure, assertThrows(IllegalStateException.class, source::recipes).getCause());
         }
-    }
-
-    private static MachineRecipe recipe(String path) {
-        return new RecipeBuilder(id(path), 1).addInput(id("materials"), new GenericStack(INPUT, 1)).build();
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("pool_type_test", path);
     }
 
     private record ReversePool(ResourceLocation id, String translationKey, List<MachineRecipe> recipes,

@@ -37,12 +37,55 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ImportedRecipeBackendTest {
+    private static RecipeBuilder fixed(String name, int inputCount) {
+        var inputs = inputCount == 1 ? List.of(new GenericStack(item(Items.IRON_INGOT), 1))
+            : List.of(new GenericStack(item(Items.IRON_INGOT), 1), new GenericStack(item(Items.COAL), 1));
+        return new RecipeBuilder(id(name), 1).addRequirement(RecipeRequirements.RESOURCES.requirement(id(name + "/io"),
+            new ResourceRequirement(inputs, List.of(new GenericStack(item(Items.GOLD_INGOT), 1)))));
+    }
+
+    private static AEItemKey item(Item item) {
+        return Objects.requireNonNull(AEItemKey.of(new ItemStack(item)));
+    }
+
+    private static SlottedResourceBuffer storage() {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(AEKeyType.items(), 64);
+        return new SlottedResourceBuffer(3, capacities, () -> {
+        });
+    }
+
+    private static MachineInstance machine(SlottedResourceBuffer stock) {
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
+            @Override
+            public ResourceStorage input() {
+                return stock;
+            }
+
+            @Override
+            public ResourceStorage output() {
+                return stock;
+            }
+
+            @Override
+            public boolean isValid() {
+                return true;
+            }
+        }), List.of(), List.of()));
+        return machine;
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("import_backend_test", path);
+    }
+
     @Test
     void selectingImplementationDoesNotLoadSourcesAndFreezingRetainsCanonicalStrategyAndBindings() {
         Bootstrap.register();
@@ -147,47 +190,5 @@ class ImportedRecipeBackendTest {
         assertEquals(0, stock.availableAmount(item(Items.COAL)));
         assertEquals(0, stock.availableAmount(item(Items.IRON_INGOT)));
         assertNotNull(cleared.match(inventory));
-    }
-
-    private static RecipeBuilder fixed(String name, int inputCount) {
-        var inputs = inputCount == 1 ? List.of(new GenericStack(item(Items.IRON_INGOT), 1))
-            : List.of(new GenericStack(item(Items.IRON_INGOT), 1), new GenericStack(item(Items.COAL), 1));
-        return new RecipeBuilder(id(name), 1).addRequirement(RecipeRequirements.RESOURCES.requirement(id(name + "/io"),
-            new ResourceRequirement(inputs, List.of(new GenericStack(item(Items.GOLD_INGOT), 1)))));
-    }
-
-    private static AEItemKey item(Item item) {
-        return Objects.requireNonNull(AEItemKey.of(new ItemStack(item)));
-    }
-
-    private static SlottedResourceBuffer storage() {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(AEKeyType.items(), 64);
-        return new SlottedResourceBuffer(3, capacities, () -> {});
-    }
-
-    private static MachineInstance machine(SlottedResourceBuffer stock) {
-        var machine = new MachineInstance();
-        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
-            @Override
-            public ResourceStorage input() {
-                return stock;
-            }
-
-            @Override
-            public ResourceStorage output() {
-                return stock;
-            }
-
-            @Override
-            public boolean isValid() {
-                return true;
-            }
-        }), List.of(), List.of()));
-        return machine;
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("import_backend_test", path);
     }
 }

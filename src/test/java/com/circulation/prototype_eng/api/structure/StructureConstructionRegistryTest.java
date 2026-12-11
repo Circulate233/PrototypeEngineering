@@ -30,6 +30,15 @@ class StructureConstructionRegistryTest {
         Bootstrap.register();
     }
 
+    private static IBlockState stairs(EnumFacing facing, BlockStairs.EnumHalf half) {
+        return Blocks.OAK_STAIRS.getDefaultState().withProperty(BlockStairs.FACING, facing).withProperty(BlockStairs.HALF, half);
+    }
+
+    private static StructureDefinition definition(ResourceLocation id, BlockOrientation orientation) {
+        var pattern = new StructurePattern(BlockPos2ObjectMap.emptyMap());
+        return new StructureDefinition(StructureDefinitions.template(id, orientation, BlockPos.ORIGIN, false, pattern, List.of(), List.of()));
+    }
+
     @Test
     void formationCheckReceivesExactStateAndBothPresentAndMissingTiles() {
         var anchor = Blocks.STONE.getDefaultState();
@@ -77,14 +86,5 @@ class StructureConstructionRegistryTest {
         assertTrue(fixedEntry.fixed());
         assertNull(fixedEntry.rotation());
         assertSame(BlockOrientation.EAST_UP, fixedEntry.orientation(fixed, null));
-    }
-
-    private static IBlockState stairs(EnumFacing facing, BlockStairs.EnumHalf half) {
-        return Blocks.OAK_STAIRS.getDefaultState().withProperty(BlockStairs.FACING, facing).withProperty(BlockStairs.HALF, half);
-    }
-
-    private static StructureDefinition definition(ResourceLocation id, BlockOrientation orientation) {
-        var pattern = new StructurePattern(BlockPos2ObjectMap.emptyMap());
-        return new StructureDefinition(StructureDefinitions.template(id, orientation, BlockPos.ORIGIN, false, pattern, List.of(), List.of()));
     }
 }

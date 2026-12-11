@@ -1,10 +1,9 @@
 package com.circulation.prototype_eng.localization;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.Tags;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 /**
  * Verbatim text from PM's implemented StructurePreviewUiScreen and materials section.

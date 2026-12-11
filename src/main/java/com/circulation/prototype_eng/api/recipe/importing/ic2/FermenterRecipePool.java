@@ -13,11 +13,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class FermenterRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int heat, int biomassPerFertilizer, ItemStack fertilizer);
-    }
-
     @SuppressWarnings("unused")
     public FermenterRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -34,5 +29,10 @@ public final class FermenterRecipePool extends ImportedRecipePool {
     @Override
     public FermenterRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new FermenterRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int heat, int biomassPerFertilizer, ItemStack fertilizer);
     }
 }

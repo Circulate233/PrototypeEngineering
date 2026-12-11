@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.integration.botania;
 
 import ae2.api.config.Actionable;
-import com.circulation.prototype_eng.api.storage.HatchMode;
 import appbot.ae2.AEManaKey;
 import appbot.ae2.AEManaKeyType;
+import com.circulation.prototype_eng.api.storage.HatchMode;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.PacketBuffer;
 import org.junit.jupiter.api.Test;

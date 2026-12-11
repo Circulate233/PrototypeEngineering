@@ -9,9 +9,9 @@ import net.minecraft.util.text.ITextComponent;
 import java.util.Objects;
 
 public final class RecipeFailureEvent extends RecipeEvent {
-    private ProcessResult outcome;
     private final boolean canChangeProgress;
     private final double progress;
+    private ProcessResult outcome;
     private double retryProgress;
 
     public RecipeFailureEvent(RecipeProcess process, RecipeStage stage, ProcessResult result) {
@@ -20,7 +20,8 @@ public final class RecipeFailureEvent extends RecipeEvent {
 
     public RecipeFailureEvent(RecipeProcess process, RecipeStage stage, ProcessResult result, boolean rejectedByStage) {
         super(process, Phase.POST, stage);
-        if (result == ProcessResult.SUCCESS) throw new IllegalArgumentException("Failure event requires a rejected stage");
+        if (result == ProcessResult.SUCCESS)
+            throw new IllegalArgumentException("Failure event requires a rejected stage");
         outcome = Objects.requireNonNull(result);
         var state = process.state();
         canChangeProgress = rejectedByStage && state.lifecycle() == RecipeProcess.Lifecycle.RUNNING && !process.isMaterialCycle();
@@ -35,7 +36,9 @@ public final class RecipeFailureEvent extends RecipeEvent {
         return outcome instanceof ProcessResult.Failure;
     }
 
-    /** True when this running recipe's own stage failed and its progress may change if it is kept. */
+    /**
+     * True when this running recipe's own stage failed and its progress may change if it is kept.
+     */
     public boolean canChangeProgress() {
         return canChangeProgress;
     }
@@ -44,7 +47,9 @@ public final class RecipeFailureEvent extends RecipeEvent {
         return progress;
     }
 
-    /** Scaled progress to use if the process remains running. A terminal result keeps the old progress. */
+    /**
+     * Scaled progress to use if the process remains running. A terminal result keeps the old progress.
+     */
     public double retryProgress() {
         return retryProgress;
     }
@@ -53,13 +58,17 @@ public final class RecipeFailureEvent extends RecipeEvent {
         setRetryProgress(0);
     }
 
-    /** Subtracts work from the current retry target, down to zero. */
+    /**
+     * Subtracts work from the current retry target, down to zero.
+     */
     public void regressProgress(double amount) {
         if (!Double.isFinite(amount) || amount < 0) throw new IllegalArgumentException("Invalid recipe progress loss");
         setRetryProgress(Math.max(0, retryProgress - amount));
     }
 
-    /** Sets the retry target between zero and the progress before failure. */
+    /**
+     * Sets the retry target between zero and the progress before failure.
+     */
     public void setRetryProgress(double target) {
         if (!canChangeProgress) throw new IllegalStateException("This failure cannot change recipe progress");
         if (!Double.isFinite(target) || target < 0 || target > progress)

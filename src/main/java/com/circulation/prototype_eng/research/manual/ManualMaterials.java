@@ -1,11 +1,15 @@
 package com.circulation.prototype_eng.research.manual;
 
+import ae2.api.stacks.AEKey;
+import ae2.api.stacks.AEKey2LongMap;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.research.manual.ManualMaterialKey;
 import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
@@ -14,11 +18,6 @@ import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.util.List;
-
-import ae2.api.stacks.AEKey;
-import ae2.api.stacks.AEKey2LongMap;
-import com.circulation.prototype_eng.api.research.manual.ManualMaterialKey;
-import it.unimi.dsi.fastutil.objects.Object2LongMap;
 
 
 /**

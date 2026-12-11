@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.machine;
 
+import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
-import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -46,12 +46,41 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineAssemblyRecipeRevisionTest {
+    private static ResourceLocation id(String name) {
+        return new ResourceLocation("assembly_recipe_revision", name);
+    }
+
+    private static MachineRecipe recipe(int duration) {
+        return new MachineRecipe(id("recipe"), duration, List.of(), Set.of(id("group")));
+    }
+
+    private static MachineType type() {
+        return MachineType.builder(id("machine"), RecipeText.Cancelled, id("structure"))
+                          .component(MachineWorkSlots.TYPE).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 2)
+                          .workSlot(new WorkSlotDefinition("old", Set.of(id("group"))))
+                          .workSlot(new WorkSlotDefinition("new", Set.of(id("group")))).build();
+    }
+
+    private static MachineWorkSlots slots(MachineInstance machine) {
+        return Objects.requireNonNull(machine.components().get(MachineWorkSlots.TYPE));
+    }
+
+    private static NBTTagCompound savedSlots(NBTTagCompound assemblyTag) {
+        var components = assemblyTag.getTagList("Components", 10);
+        for (int i = 0; i < components.tagCount(); i++) {
+            var entry = components.getCompoundTagAt(i);
+            if (entry.getString("Type").equals(MachineWorkSlots.TYPE.id().toString()))
+                return entry.getCompoundTag("Data");
+        }
+        throw new AssertionError("Missing saved work slots");
+    }
+
     @Test
     void standardControllersResumeActualWorkWithRecreatedScannersAndLateBoundCodecs() {
         for (boolean crossRecipe : new boolean[]{false, true}) {
             var source = new RecipeRegistry();
             var builder = MachineType.builder(id("machine"), RecipeText.Cancelled, id("structure"))
-                .recipePool(id("pool")).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 2);
+                                     .recipePool(id("pool")).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 2);
             if (crossRecipe) builder.crossRecipeProcessing(source, new ScanLimits(8, 8));
             else builder.processing(source, new ScanLimits(8, 8));
             var type = builder.build();
@@ -86,35 +115,6 @@ class MachineAssemblyRecipeRevisionTest {
             for (int tick = 0; tick < 5; tick++) slots(restored).tickProcesses();
             assertTrue(slots(restored).activeProcesses().isEmpty());
         }
-    }
-
-    private static ResourceLocation id(String name) {
-        return new ResourceLocation("assembly_recipe_revision", name);
-    }
-
-    private static MachineRecipe recipe(int duration) {
-        return new MachineRecipe(id("recipe"), duration, List.of(), Set.of(id("group")));
-    }
-
-    private static MachineType type() {
-        return MachineType.builder(id("machine"), RecipeText.Cancelled, id("structure"))
-                          .component(MachineWorkSlots.TYPE).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 2)
-                          .workSlot(new WorkSlotDefinition("old", Set.of(id("group"))))
-                          .workSlot(new WorkSlotDefinition("new", Set.of(id("group")))).build();
-    }
-
-    private static MachineWorkSlots slots(MachineInstance machine) {
-        return Objects.requireNonNull(machine.components().get(MachineWorkSlots.TYPE));
-    }
-
-    private static NBTTagCompound savedSlots(NBTTagCompound assemblyTag) {
-        var components = assemblyTag.getTagList("Components", 10);
-        for (int i = 0; i < components.tagCount(); i++) {
-            var entry = components.getCompoundTagAt(i);
-            if (entry.getString("Type").equals(MachineWorkSlots.TYPE.id().toString()))
-                return entry.getCompoundTag("Data");
-        }
-        throw new AssertionError("Missing saved work slots");
     }
 
     @Test

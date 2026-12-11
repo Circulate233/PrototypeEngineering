@@ -15,16 +15,19 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ControllerInventoryTest {
     private static final KeyType TYPE = new KeyType("controller_inventory");
     private static final Key A = new Key(TYPE, "a");
     private static final Key B = new Key(TYPE, "b");
 
-    static { AEKeyTypes.register(TYPE); }
-
-    private record Change(boolean insertion, Object key, long amount, int slot) {}
+    static {
+        AEKeyTypes.register(TYPE);
+    }
 
     private static ControllerInventory inventory(List<Change> changes) {
         var inventory = new ControllerInventory(null,
@@ -70,7 +73,10 @@ class ControllerInventoryTest {
         assertTrue(available.isEmpty());
         assertEquals(new GenericStack(B, 40), inventory.getStack(3));
         var slots = new ObjectArrayList<Integer>();
-        inventory.forEachAvailable((stack, slot) -> { assertNull(stack); slots.add(slot); });
+        inventory.forEachAvailable((stack, slot) -> {
+            assertNull(stack);
+            slots.add(slot);
+        });
         assertEquals(List.of(0, 1), slots);
         inventory.clear();
         assertEquals(List.of(new Change(true, A, 100, 3), new Change(false, A, 100, 3),
@@ -126,5 +132,8 @@ class ControllerInventoryTest {
         tag.setTag("Inventory", wrongElements);
         assertThrows(IllegalArgumentException.class, () -> restored.readFromNBT(tag, "Inventory"));
         assertEquals(original.getStack(3), restored.getStack(3));
+    }
+
+    private record Change(boolean insertion, Object key, long amount, int slot) {
     }
 }

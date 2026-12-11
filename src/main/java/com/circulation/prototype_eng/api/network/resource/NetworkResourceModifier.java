@@ -81,6 +81,11 @@ public final class NetworkResourceModifier {
         private Builder() {
         }
 
+        private static void add(Reference2DoubleOpenHashMap<NetworkResourceType> target, NetworkResourceType type, double amount) {
+            sum(target.getDouble(type), amount);
+            target.addTo(type, amount);
+        }
+
         public Builder flat(NetworkResourceType type, double amount) {
             add(flat, type, amount);
             return this;
@@ -96,11 +101,6 @@ public final class NetworkResourceModifier {
          */
         public NetworkResourceModifier build() {
             return new NetworkResourceModifier(this);
-        }
-
-        private static void add(Reference2DoubleOpenHashMap<NetworkResourceType> target, NetworkResourceType type, double amount) {
-            sum(target.getDouble(type), amount);
-            target.addTo(type, amount);
         }
     }
 }

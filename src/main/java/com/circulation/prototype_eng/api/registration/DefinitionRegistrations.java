@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.registration;
 
-import com.circulation.prototype_eng.api.machine.MachineRuntimeRegistrationEvent;
 import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistrationEvent;
+import com.circulation.prototype_eng.api.machine.MachineRuntimeRegistrationEvent;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistrationEvent;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarationRegistrationEvent;
@@ -32,15 +32,15 @@ public final class DefinitionRegistrations {
 
     private static final Phase<ProbeInfoRegistrationEvent> PROBES = new Phase<>("probe information");
 
+    private DefinitionRegistrations() {
+    }
+
     public static void probes(Consumer<ProbeInfoRegistrationEvent> declaration) {
         PROBES.add(declaration);
     }
 
     public static void dispatch(ProbeInfoRegistrationEvent event) {
         PROBES.deliver(event);
-    }
-
-    private DefinitionRegistrations() {
     }
 
     public static void machines(Consumer<MachineTypeRegistrationEvent> declaration) {

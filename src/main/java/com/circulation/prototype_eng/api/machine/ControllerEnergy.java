@@ -17,8 +17,8 @@ import java.util.List;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class ControllerEnergy {
-    private long paidTick = Long.MIN_VALUE;
     private final ReferenceOpenHashSet<StorageContext> visited = new ReferenceOpenHashSet<>();
+    private long paidTick = Long.MIN_VALUE;
 
     public boolean canPay(MachineInstance machine, long tick) {
         long remaining = machine.networkEnergy(machine.energyPerTick());

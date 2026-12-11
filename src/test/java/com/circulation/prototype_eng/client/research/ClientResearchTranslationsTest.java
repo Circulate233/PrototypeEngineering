@@ -21,12 +21,16 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientResearchTranslationsTest {
     private static final ResourceLocation ID = new ResourceLocation("addon", "network/basic");
     private static final String NAME = "assets/addon/prototype_eng/research/zh_cn/network/basic.json";
-    @TempDir Path temporary;
+    @TempDir
+    Path temporary;
 
     @Test
     void nativePackOrderMergesTextAndConfigWinsWithoutChangingServerIcon() throws Exception {

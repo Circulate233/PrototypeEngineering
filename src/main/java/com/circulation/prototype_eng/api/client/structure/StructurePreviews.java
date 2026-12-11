@@ -1,8 +1,5 @@
 package com.circulation.prototype_eng.api.client.structure;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
@@ -13,6 +10,8 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 
@@ -104,11 +103,14 @@ public final class StructurePreviews implements AutoCloseable {
         return project(id, settings, anchor, options, null);
     }
 
-    /** Starts an external anchor projection with the registration's orientation limits. */
+    /**
+     * Starts an external anchor projection with the registration's orientation limits.
+     */
     public boolean project(ResourceLocation id, StructurePreviewSettings settings, BlockPos anchor,
                            StructureProjectionOptions options, StructureConstructionRegistry.@Nullable Entry external) {
         if (external != null) {
-            if (!external.structure().equals(id)) throw new IllegalArgumentException("Projection anchor does not reference the requested structure");
+            if (!external.structure().equals(id))
+                throw new IllegalArgumentException("Projection anchor does not reference the requested structure");
             var rotation = external.rotation();
             var orientation = external.fixed() ? declaredOrientation(id)
                 : rotation == null ? settings.orientation() : rotation.project(settings.orientation());
@@ -253,7 +255,8 @@ public final class StructurePreviews implements AutoCloseable {
     }
 
     public record Projection(ResourceLocation id, StructurePreviewSettings settings, BlockPos anchor,
-                             StructureProjectionOptions options, StructureConstructionRegistry.@Nullable Entry external) {
+                             StructureProjectionOptions options,
+                             StructureConstructionRegistry.@Nullable Entry external) {
         public Projection(ResourceLocation id, StructurePreviewSettings settings, BlockPos anchor,
                           StructureProjectionOptions options) {
             this(id, settings, anchor, options, null);

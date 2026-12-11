@@ -1,26 +1,16 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
-
-import ae2.helpers.externalstorage.GenericStackInv;
-
-import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
-
-import com.circulation.prototype_eng.api.machine.ControllerInventory;
-
-import java.util.concurrent.atomic.AtomicReference;
-
 import ae2.api.stacks.AEKeyTypes;
-
-import com.circulation.prototype_eng.testsupport.TestResources;
-
+import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.api.data.DataComponents;
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.component.MachineScheduling;
+import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
@@ -44,6 +34,8 @@ import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenParallel
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipe;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBindings;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
+import com.circulation.prototype_eng.testsupport.TestResources;
 import crafttweaker.api.data.IData;
 import crafttweaker.zenscript.expand.ExpandAnyDict;
 import crafttweaker.zenscript.expand.ExpandBool;
@@ -72,6 +64,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -217,10 +210,24 @@ class ZenMachineFactoryBridgeTest {
             (what, amount, slot) -> assembly.type().dispatchEvent(new ControllerInventoryEvent.Extract(reference.get(), what, amount, slot)));
         inventory.setAvailableSlots(4);
         var owner = assembly.create(new MachineLifecycleHost() {
-            @Override public MachineIdentity identity() { return new MachineIdentity(assembly.type().id(), 0, BlockPos.ORIGIN); }
-            @Override public World world() { throw new AssertionError("No game bootstrap"); }
-            @Override public void requireServerThread() {}
-            @Override public GenericStackInv controllerInventory() { return inventory; }
+            @Override
+            public MachineIdentity identity() {
+                return new MachineIdentity(assembly.type().id(), 0, BlockPos.ORIGIN);
+            }
+
+            @Override
+            public World world() {
+                throw new AssertionError("No game bootstrap");
+            }
+
+            @Override
+            public void requireServerThread() {
+            }
+
+            @Override
+            public GenericStackInv controllerInventory() {
+                return inventory;
+            }
         }, new MachineLifecycleRegistry());
         reference.set(owner);
         var context = Objects.requireNonNull(owner.components().get(ZenControllerContext.TYPE));

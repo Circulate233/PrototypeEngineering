@@ -1,11 +1,12 @@
 package com.circulation.prototype_eng.api.recipe.event;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 
@@ -14,14 +15,12 @@ import java.util.List;
 import java.util.Objects;
 
 public abstract class RecipeEvent implements MachineEvent, RequirementTransaction {
-    public enum Phase { PRE, POST }
     private final RecipeProcess process;
     private final Phase phase;
     private final RecipeStage stage;
     private final List<RequirementTransaction> effects = new ArrayList<>();
     private ProcessResult result = ProcessResult.SUCCESS;
     private boolean stopped;
-
     protected RecipeEvent(RecipeProcess process, Phase phase, RecipeStage stage) {
         this.process = process;
         this.phase = phase;
@@ -49,11 +48,11 @@ public abstract class RecipeEvent implements MachineEvent, RequirementTransactio
         return RecipeParallelism.effective(process);
     }
 
-    public final List<ae2.api.stacks.GenericStack> inputs() {
+    public final List<GenericStack> inputs() {
         return process.state().started() ? process.outputs().inputs() : process.heldInputs();
     }
 
-    public final List<ae2.api.stacks.GenericStack> outputs() {
+    public final List<GenericStack> outputs() {
         return process.outputs().outputs();
     }
 
@@ -115,4 +114,6 @@ public abstract class RecipeEvent implements MachineEvent, RequirementTransactio
         if (failure instanceof Error error) throw error;
         if (failure instanceof RuntimeException error) throw error;
     }
+
+    public enum Phase {PRE, POST}
 }

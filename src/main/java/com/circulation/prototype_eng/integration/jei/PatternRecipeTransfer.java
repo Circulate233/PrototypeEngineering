@@ -1,8 +1,5 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import ae2.api.client.PatternRecipeTransferEvent;
 import ae2.api.client.PatternRecipeTransferSlot;
 import ae2.api.stacks.AEKey;
@@ -31,6 +28,8 @@ import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 

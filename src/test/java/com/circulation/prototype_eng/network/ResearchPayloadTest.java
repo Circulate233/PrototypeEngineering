@@ -12,6 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ResearchPayloadTest {
+    private static List<ResearchPayload.Part> packets(String text) {
+        var encoded = ResearchPayload.encode(buffer -> ResearchPayload.writeText(new PacketBuffer(buffer), text));
+        var parts = new ArrayList<ResearchPayload.Part>();
+        ResearchPayload.split(encoded, parts::add);
+        return parts;
+    }
+
     @Test
     void assemblesLongMultibyteTextOnlyAfterReceivingAllParts() {
         var text = "研究记录：解锁更多材料与设备。\n".repeat(ResearchPayload.PART_BYTES / 4);
@@ -46,14 +53,8 @@ class ResearchPayloadTest {
 
         var replacement = "下一份研究详情";
         var complete = packets(replacement);
-        for (var part : complete) assembly.accept(part, buffer -> received.add(ResearchPayload.readText(new PacketBuffer(buffer))));
+        for (var part : complete)
+            assembly.accept(part, buffer -> received.add(ResearchPayload.readText(new PacketBuffer(buffer))));
         assertEquals(List.of(replacement), received);
-    }
-
-    private static List<ResearchPayload.Part> packets(String text) {
-        var encoded = ResearchPayload.encode(buffer -> ResearchPayload.writeText(new PacketBuffer(buffer), text));
-        var parts = new ArrayList<ResearchPayload.Part>();
-        ResearchPayload.split(encoded, parts::add);
-        return parts;
     }
 }

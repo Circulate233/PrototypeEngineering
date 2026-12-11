@@ -51,6 +51,31 @@ public final class ResearchRegistry {
         }
     }
 
+    /**
+     * Kahn's traversal avoids recursive stack growth on long research dependency chains.
+     */
+    private static void validatePrerequisiteGraph(Object2IntOpenHashMap<ResourceLocation> remaining,
+                                                  Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResourceLocation>> dependants,
+                                                  ObjectArrayList<ResourceLocation> ready, int size) {
+        int visited = 0;
+        while (visited < ready.size()) {
+            var id = ready.get(visited++);
+            var following = dependants.get(id);
+            if (following == null) {
+                continue;
+            }
+            for (int index = 0; index < following.size(); index++) {
+                var dependant = following.get(index);
+                if (remaining.addTo(dependant, -1) == 1) {
+                    ready.add(dependant);
+                }
+            }
+        }
+        if (visited != size) {
+            throw new IllegalArgumentException("Research prerequisite graph contains a cycle");
+        }
+    }
+
     public ResearchDefinition register(ResearchDefinition definition) {
         if (frozen != null) {
             throw new IllegalStateException("Research registration has ended");
@@ -129,31 +154,6 @@ public final class ResearchRegistry {
             throw new IllegalArgumentException("Missing or out-of-range research " + kind + " " + id + " for " + owner.id());
         }
         return target;
-    }
-
-    /**
-     * Kahn's traversal avoids recursive stack growth on long research dependency chains.
-     */
-    private static void validatePrerequisiteGraph(Object2IntOpenHashMap<ResourceLocation> remaining,
-                                                  Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResourceLocation>> dependants,
-                                                  ObjectArrayList<ResourceLocation> ready, int size) {
-        int visited = 0;
-        while (visited < ready.size()) {
-            var id = ready.get(visited++);
-            var following = dependants.get(id);
-            if (following == null) {
-                continue;
-            }
-            for (int index = 0; index < following.size(); index++) {
-                var dependant = following.get(index);
-                if (remaining.addTo(dependant, -1) == 1) {
-                    ready.add(dependant);
-                }
-            }
-        }
-        if (visited != size) {
-            throw new IllegalArgumentException("Research prerequisite graph contains a cycle");
-        }
     }
 
     private Frozen requireFrozen() {

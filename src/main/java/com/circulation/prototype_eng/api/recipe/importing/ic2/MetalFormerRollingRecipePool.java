@@ -13,11 +13,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class MetalFormerRollingRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, NBTTagCompound metadata);
-    }
-
     @SuppressWarnings("unused")
     public MetalFormerRollingRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -34,5 +29,10 @@ public final class MetalFormerRollingRecipePool extends ImportedRecipePool {
     @Override
     public MetalFormerRollingRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new MetalFormerRollingRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, NBTTagCompound metadata);
     }
 }

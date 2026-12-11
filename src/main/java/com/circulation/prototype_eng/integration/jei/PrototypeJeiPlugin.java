@@ -1,19 +1,17 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import com.circulation.prototype_eng.PrototypeEngineering;
 import ae2.api.integrations.hei.IngredientConverters;
-import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
-import net.minecraftforge.fml.common.Loader;
 import ae2.container.me.patternencode.ContainerPEATerm;
 import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
+import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
-import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
-import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiQueryIdentityIndex;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiPage;
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
@@ -27,8 +25,9 @@ import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.structure.StructureConstructionRegistry;
 import com.circulation.prototype_eng.block.MachineControllerBlocks;
 import com.circulation.prototype_eng.client.gui.GuiResearchOverview;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -42,13 +41,14 @@ import mezz.jei.api.ingredients.IModIngredientRegistration;
 import mezz.jei.api.recipe.IRecipeCategoryRegistration;
 import mezz.jei.config.Config;
 import mezz.jei.gui.recipes.RecipesGui;
-import net.minecraft.client.Minecraft;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
@@ -83,7 +83,6 @@ public class PrototypeJeiPlugin implements IModPlugin {
     private static RecipeJeiDisplays registrationDisplays;
     private static RecipeJeiDisplays.Snapshot registrationDescriptions;
     private static ComputerRecipeJeiRegistration computerRecipes;
-    private ResearchDownloadJeiRegistration researchDownloads;
     private static boolean pageDataCurrent;
     @Nullable
     private static Definitions localStaticBaseline;
@@ -92,6 +91,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
     private static boolean withdrawing;
     private static long invalidationEpoch;
     private static String unreadyReason = "HEI runtime is not available";
+    private ResearchDownloadJeiRegistration researchDownloads;
     private boolean deferPoolRegistration;
     private boolean postInitialDeclaration;
 
@@ -403,12 +403,6 @@ public class PrototypeJeiPlugin implements IModPlugin {
         registration.addRecipes(structures, StructurePreviewJeiCategory.UID);
     }
 
-    private record AnchorKey(ResourceLocation structure, Block block, int subtype) {
-    }
-
-    private record AnchorPage(IBlockState state, StructureConstructionRegistry.Entry binding, ItemStack stack) {
-    }
-
     private static void registerPoolRecipes(IModRegistry registration) {
         requireClientOwner();
         var pages = RecipePoolJeiRegistry.INSTANCE;
@@ -527,7 +521,8 @@ public class PrototypeJeiPlugin implements IModPlugin {
 
     @Override
     public void registerIngredients(IModIngredientRegistration registration) {
-        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerIngredients();
+        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng"))
+            MekanismClientIntegration.registerIngredients();
         JeiEnergyIngredients.register(registration);
         if (Loader.isModLoaded("bloodmagic")) JeiBloodMagicIngredients.register(registration);
         if (Loader.isModLoaded("astralsorcery")) JeiStarlightIngredients.register(registration);
@@ -589,6 +584,12 @@ public class PrototypeJeiPlugin implements IModPlugin {
                     registerPoolRecipes(registration);
             });
         } else registerPoolRecipes(registration);
+    }
+
+    private record AnchorKey(ResourceLocation structure, Block block, int subtype) {
+    }
+
+    private record AnchorPage(IBlockState state, StructureConstructionRegistry.Entry binding, ItemStack stack) {
     }
 
     public record Definitions(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays) {

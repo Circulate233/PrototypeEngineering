@@ -16,32 +16,30 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
 import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
-import com.circulation.prototype_eng.api.network.MachineComputerComponents;
 import com.circulation.prototype_eng.api.network.ComputerInputWork;
-import com.circulation.prototype_eng.api.network.NetworkDeviceEvent;
-import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
-import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
-
-import java.util.function.Consumer;
-
+import com.circulation.prototype_eng.api.network.MachineComputerComponents;
 import com.circulation.prototype_eng.api.network.MachineNetworkDevice;
+import com.circulation.prototype_eng.api.network.NetworkDeviceEvent;
 import com.circulation.prototype_eng.api.network.NetworkDeviceRole;
 import com.circulation.prototype_eng.api.network.NetworkDeviceSnapshot;
 import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.network.NetworkWorkState;
 import com.circulation.prototype_eng.api.network.resource.ComputationHatch;
+import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerSupplyFixtures;
+import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponent;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentRegistry;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
-import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.research.DataCenterResearchSnapshot;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
@@ -50,10 +48,10 @@ import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.GuiText;
 import com.circulation.prototype_eng.storage.SlottedResourceBuffer;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -63,6 +61,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,6 +76,10 @@ class ComputerControllerTest {
 
     private static ResourceLocation id(String name) {
         return new ResourceLocation("computer_test", name);
+    }
+
+    private static ComputerRecipe conversion(long unit) {
+        return new ComputerRecipe(id("cooling_" + unit), List.of(new GenericStack(WATER, unit)), Reference2DoubleMaps.singleton(COOLING, unit));
     }
 
     @Test
@@ -210,10 +213,6 @@ class ComputerControllerTest {
         }
     }
 
-    private static ComputerRecipe conversion(long unit) {
-        return new ComputerRecipe(id("cooling_" + unit), List.of(new GenericStack(WATER, unit)), Reference2DoubleMaps.singleton(COOLING, unit));
-    }
-
     @Test
     void roundedConversionsConsumeDemandAndNeverRunWithoutDemand() {
         try (var fixture = new Fixture(1, List.of(conversion(3)), List.of(), event -> {
@@ -278,7 +277,7 @@ class ComputerControllerTest {
             new ResourceRequirement(List.of(new GenericStack(WATER, 5)), List.of())));
         var recipe = new ComputerInputRecipe(id("input_recipe"), "v1", 2, List.of(input, end), event ->
             event.values().resources.addTo(ComputingResourceFixtures.COMPUTE, event.stage() == RecipeStage.END ? 100 : 10),
-            builder -> builder.resources(new com.circulation.prototype_eng.api.persistence.ResourceKeyNbt(_ -> WATER.getType())));
+            builder -> builder.resources(new ResourceKeyNbt(_ -> WATER.getType())));
         try (var fixture = new Fixture(2, List.of(), List.of(recipe), _ -> {
         })) {
             assertTrue(fixture.network.refresh());
@@ -351,11 +350,11 @@ class ComputerControllerTest {
         private final Hatch hatch = new Hatch();
         private final EnergyBuffer power = new EnergyBuffer(1_000, () -> {
         });
-        private ComputerController computer;
         private final MachineAssembly assembly;
         private final NetworkRuntime.Registration database;
         private final NetworkRuntime.Registration station;
         private final NetworkRuntime.Registration[] clients = new NetworkRuntime.Registration[4];
+        private ComputerController computer;
         private long centerThreads;
         private boolean databaseFormed = true;
         private long tick;

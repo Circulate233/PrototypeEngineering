@@ -73,14 +73,14 @@ public final class StructureBuildTasks {
     private static final ConstructionLightingBatch LIGHTING = new ConstructionLightingBatch();
     private static final ReferenceLinkedOpenHashSet<ServerConstructionEffects.Effect> SETTLING = new ReferenceLinkedOpenHashSet<>();
     private static final Comparator<Target> POSITION_ORDER = Comparator.comparingInt((Target target) -> target.pos.getY())
-        .thenComparingInt(target -> target.pos.getX()).thenComparingInt(target -> target.pos.getZ());
+                                                                       .thenComparingInt(target -> target.pos.getX()).thenComparingInt(target -> target.pos.getZ());
     private static final Comparator<Target> STATIC_COLUMN_ORDER = Comparator.comparingInt((Target target) -> target.pos.getX())
-        .thenComparingInt(target -> target.pos.getZ()).thenComparingInt(target -> -target.pos.getY());
+                                                                            .thenComparingInt(target -> target.pos.getZ()).thenComparingInt(target -> -target.pos.getY());
     private static final Comparator<Target> BUILD_GROUP_ORDER = Comparator.comparingInt((Target target) -> target.group)
-        .thenComparingInt(target -> target.staticBlock ? 0 : 1)
-        .thenComparing((first, second) -> (first.staticBlock ? STATIC_COLUMN_ORDER : POSITION_ORDER).compare(first, second));
+                                                                          .thenComparingInt(target -> target.staticBlock ? 0 : 1)
+                                                                          .thenComparing((first, second) -> (first.staticBlock ? STATIC_COLUMN_ORDER : POSITION_ORDER).compare(first, second));
     private static final Comparator<Target> REMOVE_GROUP_ORDER = Comparator.comparingInt((Target target) -> target.group).reversed()
-        .thenComparing(POSITION_ORDER.reversed());
+                                                                           .thenComparing(POSITION_ORDER.reversed());
 
     private StructureBuildTasks() {
     }
@@ -280,7 +280,7 @@ public final class StructureBuildTasks {
     private static boolean spaceAvailable(Task task, BlockPos pos, IBlockState current) {
         return air(task.world, pos, current) || (task.requireSpace ? task.replaceFluids && fluid(current)
             : current.getBlockHardness(task.world, pos) >= 0 && (task.owner.isCreative() || fluid(current)
-                || canHarvest(task, pos, current, task.miningProfile())));
+            || canHarvest(task, pos, current, task.miningProfile())));
     }
 
     private static boolean canHarvest(Task task, BlockPos pos, IBlockState state, ItemStack profile) {
@@ -331,7 +331,8 @@ public final class StructureBuildTasks {
         else {
             var resource = target.resource;
             if (resource == null) resource = target.resource = task.resource(target);
-            if (resource == null) return task.outcome(target, State.BLOCKED, !task.requireMaterials && !task.waitMaterials);
+            if (resource == null)
+                return task.outcome(target, State.BLOCKED, !task.requireMaterials && !task.waitMaterials);
             var quote = task.sources.prepare(resource, task.me);
             payment = quote.payment();
             if (payment == null) {
@@ -347,10 +348,12 @@ public final class StructureBuildTasks {
         BlockSnapshot snapshot = null;
         boolean finished = false;
         try {
-            if (payment != ConstructionPayment.FREE && (!payment.commit() || !task.authorized(pos, chunk, current))) return Step.RETRY;
+            if (payment != ConstructionPayment.FREE && (!payment.commit() || !task.authorized(pos, chunk, current)))
+                return Step.RETRY;
             if (!air(world, pos, current)) {
                 if (!task.requireSpace) {
-                    if (remove(task, pos, chunk, current) != Removal.REMOVED) return task.outcome(target, State.BLOCKED, true);
+                    if (remove(task, pos, chunk, current) != Removal.REMOVED)
+                        return task.outcome(target, State.BLOCKED, true);
                     current = chunk.getBlockState(pos);
                     if (!task.authorized(pos, chunk, current) || !air(world, pos, current)) return Step.RETRY;
                 } else {
@@ -363,7 +366,8 @@ public final class StructureBuildTasks {
             snapshot = ConstructionPlacement.snapshot(world, pos, current);
             if (!ConstructionPlacement.write(world, pos, chunk, current, desired, LIGHTING)
                 || ForgeEventFactory.onPlayerBlockPlace(task.owner, snapshot, EnumFacing.UP, task.hand).isCanceled()
-                || !task.authorized(pos, chunk, desired)) return task.outcome(target, State.ROLLED_BACK, !task.requireSpace);
+                || !task.authorized(pos, chunk, desired))
+                return task.outcome(target, State.ROLLED_BACK, !task.requireSpace);
             finished = true;
             try {
                 payment.finish();
@@ -427,9 +431,9 @@ public final class StructureBuildTasks {
         final BlockPos pos;
         final @Nullable IBlockState desired;
         final @Nullable String tileNbt;
+        final boolean staticBlock;
         @Nullable GenericStack resource;
         State outcome = State.PENDING;
-        final boolean staticBlock;
         int layoutIndex;
         int group;
         boolean first, fluid;
@@ -459,13 +463,13 @@ public final class StructureBuildTasks {
         final StructureCatalogView view;
         final int meMode;
         final long queuedAtNanos = System.nanoTime();
+        final ConstructionProgress progress = new ConstructionProgress();
+        final ObjectArrayList<Target> targets = new ObjectArrayList<>();
         @Nullable ConstructionMEAccess me;
         @Nullable ItemStack miningProfile;
         @Nullable ServerConstructionEffects.Effect projection;
         @Nullable ControllerStructureUpdates dismantlingController;
         @Nullable StructurePickWorld pickWorld;
-        final ConstructionProgress progress = new ConstructionProgress();
-        final ObjectArrayList<Target> targets = new ObjectArrayList<>();
         @Nullable Preparation prepare;
         @Nullable Container builderWindow;
         @Nullable Container craftingWindow;
@@ -544,7 +548,8 @@ public final class StructureBuildTasks {
             var uuid = owner.getUniqueID();
             BuilderDismantleRecovery.keep(world, uuid, stack);
             var active = TASKS.get(uuid);
-            if (active != null && active.dismantle && active.world.getTotalWorldTime() >= active.retryRecoveryTick) active.waitForSpace();
+            if (active != null && active.dismantle && active.world.getTotalWorldTime() >= active.retryRecoveryTick)
+                active.waitForSpace();
         }
 
         private void waitForSpace() {
@@ -859,7 +864,8 @@ public final class StructureBuildTasks {
         private void inspect() {
             var target = ordered.poll();
             if (target == null) {
-                if (invalid > 0 || unavailable) task.owner.sendMessage(StructureToolText.BuildInstrumentReqUnknown.text());
+                if (invalid > 0 || unavailable)
+                    task.owner.sendMessage(StructureToolText.BuildInstrumentReqUnknown.text());
                 int blocked = task.errors + task.unloaded - invalid;
                 if (blocked > 0) task.owner.sendMessage(StructureToolText.BuilderBlocked.text(blocked));
                 if (unavailable || invalid > 0 && (task.requireMaterials || candidates.isEmpty())
@@ -927,7 +933,8 @@ public final class StructureBuildTasks {
                 long local = request.taken();
                 long remaining = resource.amount() - local;
                 long network = me == null || remaining == 0 ? 0 : me.extract(resource.what(), remaining, Actionable.SIMULATE);
-                if (network < 0 || network > remaining) throw new IllegalStateException("Invalid construction network simulation");
+                if (network < 0 || network > remaining)
+                    throw new IllegalStateException("Invalid construction network simulation");
                 long absent = allocations.reserve(resource, local + network);
                 if (absent > 0) {
                     if (!missing) task.owner.sendMessage(StructureToolText.BuilderMissing.text());
@@ -995,7 +1002,8 @@ public final class StructureBuildTasks {
         private void start() {
             var me = task.me;
             if (!craft.isEmpty() && me != null && task.owner.openContainer == task.builderWindow) {
-                if (me.openCrafting(craft, GuiHostLocators.forInventorySlot(task.confirmationSlot))) task.craftingWindow = task.owner.openContainer;
+                if (me.openCrafting(craft, GuiHostLocators.forInventorySlot(task.confirmationSlot)))
+                    task.craftingWindow = task.owner.openContainer;
                 else task.owner.sendMessage(StructureToolText.BuilderMeUnavailable.text());
             }
             if (missing && task.requireMaterials) {

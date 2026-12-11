@@ -7,18 +7,13 @@ import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.RecipePoolType;
 import com.circulation.prototype_eng.integration.recipeimport.thaumcraft.ThaumcraftInfusionSource;
 import net.minecraft.item.ItemStack;
-import thaumcraft.api.aspects.AspectList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+import thaumcraft.api.aspects.AspectList;
 
 import java.util.List;
 
 public final class InfusionRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, ResourceLocation sourceId, AspectList aspects, int instability, String research, ItemStack mainInput);
-    }
-
     @SuppressWarnings("unused")
     public InfusionRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -35,5 +30,10 @@ public final class InfusionRecipePool extends ImportedRecipePool {
     @Override
     public InfusionRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new InfusionRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, ResourceLocation sourceId, AspectList aspects, int instability, String research, ItemStack mainInput);
     }
 }

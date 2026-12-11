@@ -18,9 +18,9 @@ import java.util.Set;
  */
 public final class ResearchOverviewDisplay {
     private final ResearchRegistry registry;
+    private final Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewPacket.State> states = new Object2ObjectOpenHashMap<>();
     private List<ResearchOverviewPacket.Definition> definitions = List.of();
     private Set<ResourceLocation> visible = Set.of();
-    private final Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewPacket.State> states = new Object2ObjectOpenHashMap<>();
     private List<ResearchOverviewPacket.Queue> queue = List.of();
     private List<ResearchOverviewPacket.Database> databases = List.of();
     private @Nullable ResearchOverviewPacket.Current current;
@@ -37,11 +37,13 @@ public final class ResearchOverviewDisplay {
             var stage = definition.stages().get(stageIndex);
             var prerequisites = new ObjectArrayList<ResearchOverviewPacket.Required>();
             for (var entry : stage.prerequisites().object2IntEntrySet())
-                if (visible.contains(entry.getKey())) prerequisites.add(new ResearchOverviewPacket.Required(entry.getKey(), entry.getIntValue()));
+                if (visible.contains(entry.getKey()))
+                    prerequisites.add(new ResearchOverviewPacket.Required(entry.getKey(), entry.getIntValue()));
             var mutex = new ObjectArrayList<ResearchOverviewPacket.Required>();
             for (int mutexIndex = 0; mutexIndex < stage.mutexRules().size(); mutexIndex++) {
                 var rule = stage.mutexRules().get(mutexIndex);
-                if (visible.contains(rule.researchId())) mutex.add(new ResearchOverviewPacket.Required(rule.researchId(), rule.minLevel()));
+                if (visible.contains(rule.researchId()))
+                    mutex.add(new ResearchOverviewPacket.Required(rule.researchId(), rule.minLevel()));
             }
             if (!detail) {
                 stages.add(new ResearchOverviewPacket.Stage(stage.firstLevel(), stage.lastLevel(), stage.researchTier(), stage.durationTicks(),

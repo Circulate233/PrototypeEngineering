@@ -1,14 +1,14 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
-import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;

@@ -3,10 +3,14 @@ package com.circulation.prototype_eng.integration.top;
 import ae2.api.integrations.theoneprobe.TopBlockContext;
 import ae2.api.integrations.theoneprobe.TopEntityContext;
 import com.circulation.prototype_eng.api.gui.EnergyHatchGuiHost;
-import mcjty.theoneprobe.api.*;
+import mcjty.theoneprobe.api.IProbeConfig;
+import mcjty.theoneprobe.api.IProbeConfigProvider;
+import mcjty.theoneprobe.api.IProbeHitData;
+import mcjty.theoneprobe.api.IProbeHitEntityData;
+import mcjty.theoneprobe.api.ITheOneProbe;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.block.state.IBlockState;
 import net.minecraft.world.World;
 
 public final class TopRegistration implements ae2.api.integrations.theoneprobe.TopIntegration, IProbeConfigProvider {

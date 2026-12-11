@@ -36,8 +36,8 @@ public final class Ic2BlastFurnaceSource {
     }
 
     static List<MachineRecipe> convertAll(ResourceLocation poolId,
-        Iterable<? extends ic2.api.recipe.MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
-        @Nullable BlastFurnaceRecipePool.OnCreate onCreate) {
+                                          Iterable<? extends ic2.api.recipe.MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
+                                          @Nullable BlastFurnaceRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<IRecipeInput, Collection<ItemStack>>>();
         sources.forEach(ordered::add);
         ordered.sort(Comparator.comparing(source -> source.getInput().getInputs().toString() + source.getInput().getAmount()
@@ -49,7 +49,8 @@ public final class Ic2BlastFurnaceSource {
             try {
                 var metadata = Objects.requireNonNull(source.getMetaData(), "IC2 blast furnace metadata");
                 int airPerTick = metadata.getInteger("fluid");
-                if (airPerTick <= 0) throw new IllegalArgumentException("IC2 blast furnace air consumption must be positive");
+                if (airPerTick <= 0)
+                    throw new IllegalArgumentException("IC2 blast furnace air consumption must be positive");
                 var id = RecipeImportSupport.id(poolId, "blast_furnace/" + index);
                 recipe = new RecipeBuilder(id, metadata.getInteger("duration"));
                 var outputs = new ObjectArrayList<GenericStack>();

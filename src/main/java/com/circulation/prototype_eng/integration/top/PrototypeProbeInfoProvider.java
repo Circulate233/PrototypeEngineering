@@ -13,8 +13,8 @@ import com.circulation.prototype_eng.api.gui.ResourceHatchGuiHost;
 import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistry;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.localization.ProbeText;
-import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
 import com.circulation.prototype_eng.storage.MEPatternAssemblyBlockEntity;
+import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
@@ -31,9 +31,26 @@ import java.util.UUID;
 
 public final class PrototypeProbeInfoProvider implements TooltipProvider {
     static final PrototypeProbeInfoProvider INSTANCE = new PrototypeProbeInfoProvider();
-    private static final ResourceLocation ID = new ResourceLocation(Tags.MOD_ID, "machine_information");
     static final String DATA_KEY = Tags.MOD_ID + ":probe";
+    private static final ResourceLocation ID = new ResourceLocation(Tags.MOD_ID, "machine_information");
     private static final Object2ObjectOpenHashMap<UUID, Request> REQUESTS = new Object2ObjectOpenHashMap<>();
+
+    private static boolean supported(TileEntity target) {
+        return target instanceof MachineControllerHost || target instanceof ParallelControllerGuiHost
+            || target instanceof EnergyHatchGuiHost || target instanceof ResourceHatchGuiHost
+            || target instanceof MEResourceHatchBlockEntity || target instanceof MEPatternAssemblyBlockEntity
+            || ProbeInfoRegistry.INSTANCE.hasProviders(target);
+    }
+
+    private static NBTTagCompound capture(TileEntity tile, EntityPlayer player) {
+        var result = new NBTTagCompound();
+        var custom = ProbeInfoRegistry.INSTANCE.capture(tile, player);
+        if (!ProbeInfoRegistry.INSTANCE.replacesDefaults(custom))
+            result.setTag("defaults", DefaultProbeInfo.capture(tile, player));
+        result.setTag("custom", custom);
+        result.setBoolean("ready", true);
+        return result;
+    }
 
     @Override
     public void registerCommon(CommonRegistration registration) {
@@ -45,19 +62,13 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
         registration.addBlockEntityBody(TileEntity.class, Block.class, ID, this::buildTooltip);
     }
 
-    private static boolean supported(TileEntity target) {
-        return target instanceof MachineControllerHost || target instanceof ParallelControllerGuiHost
-            || target instanceof EnergyHatchGuiHost || target instanceof ResourceHatchGuiHost
-            || target instanceof MEResourceHatchBlockEntity || target instanceof MEPatternAssemblyBlockEntity
-            || ProbeInfoRegistry.INSTANCE.hasProviders(target);
-    }
-
     void provideServerData(EntityPlayer player, TileEntity tile, NBTTagCompound serverData) {
         var world = tile.getWorld();
         if (world == null || world.isRemote || player.world != world) return;
         if (!(world instanceof WorldServer server) || !server.isCallingFromMinecraftThread())
             throw new IllegalStateException("Probe information requires the server owner thread");
-        if (tile.isInvalid() || !world.isBlockLoaded(tile.getPos()) || world.getTileEntity(tile.getPos()) != tile) return;
+        if (tile.isInvalid() || !world.isBlockLoaded(tile.getPos()) || world.getTileEntity(tile.getPos()) != tile)
+            return;
         var id = player.getUniqueID();
         if (!supported(tile)) {
             REQUESTS.remove(id);
@@ -105,15 +116,6 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
         serverData.setTag(DATA_KEY, request.captured == null ? new NBTTagCompound() : request.captured.copy());
     }
 
-    private static NBTTagCompound capture(TileEntity tile, EntityPlayer player) {
-        var result = new NBTTagCompound();
-        var custom = ProbeInfoRegistry.INSTANCE.capture(tile, player);
-        if (!ProbeInfoRegistry.INSTANCE.replacesDefaults(custom)) result.setTag("defaults", DefaultProbeInfo.capture(tile, player));
-        result.setTag("custom", custom);
-        result.setBoolean("ready", true);
-        return result;
-    }
-
     private void buildTooltip(TileEntity target, TooltipContext context, TooltipBuilder tooltip) {
         if (!context.serverData().hasKey(DATA_KEY, 10)) return;
         var captured = context.serverData().getCompoundTag(DATA_KEY);
@@ -122,7 +124,8 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
             return;
         }
         try {
-            if (captured.hasKey("defaults", 10)) DefaultProbeInfo.buildTooltip(captured.getCompoundTag("defaults"), tooltip);
+            if (captured.hasKey("defaults", 10))
+                DefaultProbeInfo.buildTooltip(captured.getCompoundTag("defaults"), tooltip);
             var customContext = new TooltipContext(captured.getCompoundTag("custom"), context.hitLocation(), context.player());
             ProbeInfoRegistry.INSTANCE.buildTooltip(target, customContext, tooltip);
         } catch (RuntimeException | Error failure) {
@@ -138,7 +141,8 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
 
     @SubscribeEvent
     public void unload(WorldEvent.Unload event) {
-        if (!event.getWorld().isRemote) REQUESTS.values().removeIf(request -> request.tile.getWorld() == event.getWorld());
+        if (!event.getWorld().isRemote)
+            REQUESTS.values().removeIf(request -> request.tile.getWorld() == event.getWorld());
     }
 
     private static final class Request {

@@ -5,13 +5,14 @@ import ae2.integration.modules.theoneprobe.TopTooltipBuilder;
 import ae2.text.TextComponents;
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenCustomTexts;
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
-import crafttweaker.api.data.DataString;
 import crafttweaker.api.data.DataMap;
-
-import java.util.Map;
-
+import crafttweaker.api.data.DataString;
 import io.netty.buffer.Unpooled;
-import mcjty.theoneprobe.api.*;
+import mcjty.theoneprobe.api.IElementFactory;
+import mcjty.theoneprobe.api.IProbeInfo;
+import mcjty.theoneprobe.api.IProgressStyle;
+import mcjty.theoneprobe.api.ITheOneProbe;
+import mcjty.theoneprobe.api.ProbeMode;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.PacketBuffer;
@@ -22,11 +23,14 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class TopRenderingTest {
     @Test

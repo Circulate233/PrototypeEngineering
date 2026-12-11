@@ -26,8 +26,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Function;
 
 public final class StructurePreviewView {
@@ -107,12 +107,6 @@ public final class StructurePreviewView {
         alternatives.putAll(settings.displayOptions());
     }
 
-    private void updateFixedOrientation() {
-        if (external == null || !external.fixed()) return;
-        var declared = previews.declaredOrientation(id);
-        if (declared != null) settings = settings.withOrientation(declared);
-    }
-
     private static void addCount(Object2LongOpenHashMap<StructureDisplay> counts, @Nullable StructureDisplay display, long delta) {
         long total = Math.addExact(counts.getLong(display), delta);
         if (total < 0) throw new IllegalStateException("Negative observed material count");
@@ -121,6 +115,12 @@ public final class StructurePreviewView {
 
     private static BlockPos add(BlockPos left, BlockPos right) {
         return new BlockPos(Math.addExact(left.getX(), right.getX()), Math.addExact(left.getY(), right.getY()), Math.addExact(left.getZ(), right.getZ()));
+    }
+
+    private void updateFixedOrientation() {
+        if (external == null || !external.fixed()) return;
+        var declared = previews.declaredOrientation(id);
+        if (declared != null) settings = settings.withOrientation(declared);
     }
 
     public StructurePreviews previews() {
@@ -449,7 +449,8 @@ public final class StructurePreviewView {
     }
 
     public boolean visible(StructurePreviewModel.Cell cell) {
-        if (cell == controllerCell) return (threeDimensional || layer == 0) && (!formingModelsVisible() || !rootHideWorldBlocks);
+        if (cell == controllerCell)
+            return (threeDimensional || layer == 0) && (!formingModelsVisible() || !rootHideWorldBlocks);
         if (controllerCell != null && cell.position().equals(BlockPos.ORIGIN)) return false;
         return (threeDimensional || cell.position().getY() == layer)
             && (!formingModelsVisible() || !rootHideWorldBlocks && !cell.hideWorldBlocks());

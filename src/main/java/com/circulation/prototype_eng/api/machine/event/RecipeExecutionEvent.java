@@ -8,10 +8,10 @@ import org.jetbrains.annotations.Nullable;
 
 public record RecipeExecutionEvent(RecipeProcess process, Kind kind, @Nullable RecipeStage stage,
                                    ProcessResult result) implements MachineEvent {
-    public enum Kind { STARTED, TICKED, FINISHED, BLOCKED, FAILED, CANCELLED }
-
     @Override
     public MachineInstance machine() {
         return process.owner();
     }
+
+    public enum Kind {STARTED, TICKED, FINISHED, BLOCKED, FAILED, CANCELLED}
 }

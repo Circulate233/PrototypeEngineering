@@ -269,7 +269,8 @@ public final class StructurePreviewScene implements AutoCloseable {
                     GlStateManager.rotate((float) camera.yaw(), 0, 1, 0);
                     GlStateManager.translate(-center.x, -center.y, -center.z);
                     var ray = camera.ray(viewport, viewport.x() + viewport.width() / 2, viewport.y() + viewport.height() / 2, bounds);
-                    if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) drawMainBlock(mainState);
+                    if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell())))
+                        drawMainBlock(mainState);
                     meshes.renderScene(view, access, ray.origin().x, ray.origin().y, ray.origin().z);
                     tiles.draw(view, partialTicks, 512);
                     if (closed || view.token() != round || view.model() != model || mc.world != world) return;

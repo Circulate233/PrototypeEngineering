@@ -12,7 +12,8 @@ public record PacketContext(PacketDirection direction, EntityPlayer player) {
     }
 
     public EntityPlayerMP serverPlayer() {
-        if (!(player instanceof EntityPlayerMP server)) throw new IllegalStateException("Packet is not being handled on the server");
+        if (!(player instanceof EntityPlayerMP server))
+            throw new IllegalStateException("Packet is not being handled on the server");
         return server;
     }
 

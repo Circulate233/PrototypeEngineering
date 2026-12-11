@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ConstructionFadePlanTest {
+    private static int[] groupIds(ConstructionFadePlan plan, int physicalGroups) {
+        return IntStream.range(0, physicalGroups).map(plan::group).toArray();
+    }
+
     @Test
     void smallRepairsAcrossTheWholeLayoutShareOneFade() {
         int[] counts = new int[ConstructionChunkPlan.MAX_CHUNKS];
@@ -38,9 +42,5 @@ class ConstructionFadePlanTest {
         var split = ConstructionFadePlan.create(counts);
         assertEquals(3, split.size());
         assertArrayEquals(new int[]{0, 1, 2}, IntStream.of(1, 3, 5).map(split::group).toArray());
-    }
-
-    private static int[] groupIds(ConstructionFadePlan plan, int physicalGroups) {
-        return IntStream.range(0, physicalGroups).map(plan::group).toArray();
     }
 }

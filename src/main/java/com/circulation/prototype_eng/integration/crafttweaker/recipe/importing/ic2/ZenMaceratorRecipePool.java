@@ -1,10 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2;
 
 import com.circulation.prototype_eng.api.recipe.importing.ic2.MaceratorRecipePool;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
-import crafttweaker.mc1120.data.NBTConverter;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import crafttweaker.annotations.ZenRegister;
+import crafttweaker.mc1120.data.NBTConverter;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;

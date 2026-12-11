@@ -56,7 +56,9 @@ public final class BufferedResourceHatch implements SlottedResourceHatch {
         this(configuration, Long.MAX_VALUE, onChanged);
     }
 
-    /** Caps new insertions independently of physical capacity retained for saved contents. */
+    /**
+     * Caps new insertions independently of physical capacity retained for saved contents.
+     */
     public BufferedResourceHatch(HatchMode mode, int slotsPerSide, Reference2LongMap<AEKeyType> capacities,
                                  long insertionLimitPerSlot, Runnable onChanged) {
         this(ResourceHatchConfiguration.symmetric(mode, slotsPerSide, capacities), insertionLimitPerSlot, onChanged);

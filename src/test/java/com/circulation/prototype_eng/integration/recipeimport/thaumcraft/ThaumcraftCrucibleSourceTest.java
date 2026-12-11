@@ -39,6 +39,10 @@ class ThaumcraftCrucibleSourceTest {
         Bootstrap.register();
     }
 
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("crucible_import_test", path);
+    }
+
     @Test
     void catalystPredicateAndFullProductAreKeptWithIndependentAspectMetadata() {
         var source = new CrucibleRecipe("CRUCIBLE_RESEARCH", new ItemStack(Items.GOLD_INGOT, 3), new ItemStack(Items.IRON_INGOT),
@@ -99,9 +103,5 @@ class ThaumcraftCrucibleSourceTest {
             () -> ThaumcraftCrucibleSource.convert(id("failure"), id("source"), ordinary, (_, _, _, _) -> {
                 throw failure;
             })));
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("crucible_import_test", path);
     }
 }

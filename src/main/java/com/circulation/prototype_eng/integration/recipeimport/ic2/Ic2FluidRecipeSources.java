@@ -40,7 +40,7 @@ public final class Ic2FluidRecipeSources {
     }
 
     static List<MachineRecipe> electrolyzer(ResourceLocation poolId,
-        Map<String, IElectrolyzerRecipeManager.ElectrolyzerRecipe> sources, @Nullable ElectrolyzerRecipePool.OnCreate onCreate) {
+                                            Map<String, IElectrolyzerRecipeManager.ElectrolyzerRecipe> sources, @Nullable ElectrolyzerRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<>(sources.entrySet());
         ordered.sort(Map.Entry.comparingByKey());
         var result = new ObjectArrayList<MachineRecipe>();
@@ -59,7 +59,8 @@ public final class Ic2FluidRecipeSources {
                 PrototypeEngineering.LOGGER.error("Rejected IC2 electrolyzer fluid {} in pool {}", entry.getKey(), poolId, failure);
                 continue;
             }
-            if (onCreate == null || onCreate.create(recipe, source.EUaTick, directions(source.outputs))) result.add(recipe.build());
+            if (onCreate == null || onCreate.create(recipe, source.EUaTick, directions(source.outputs)))
+                result.add(recipe.build());
         }
         return result;
     }
@@ -71,7 +72,7 @@ public final class Ic2FluidRecipeSources {
     }
 
     static List<MachineRecipe> fermenter(ResourceLocation poolId,
-        Map<String, IFermenterRecipeManager.FermentationProperty> sources, @Nullable FermenterRecipePool.OnCreate onCreate) {
+                                         Map<String, IFermenterRecipeManager.FermentationProperty> sources, @Nullable FermenterRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<>(sources.entrySet());
         ordered.sort(Map.Entry.comparingByKey());
         var result = new ObjectArrayList<MachineRecipe>();

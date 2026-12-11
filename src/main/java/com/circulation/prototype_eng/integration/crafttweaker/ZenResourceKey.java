@@ -1,13 +1,11 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
 import ae2.api.stacks.AEFluidKey;
-
 import ae2.api.stacks.AEItemKey;
-
 import ae2.api.stacks.AEKey;
 import com.circulation.prototype_eng.api.ResourceKeys;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.data.IData;
 import crafttweaker.api.item.IItemStack;
@@ -21,7 +19,9 @@ import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Objects;
 
-/** Immutable AEKey identity, including addon-defined key types and secondary data. */
+/**
+ * Immutable AEKey identity, including addon-defined key types and secondary data.
+ */
 @ZenRegister
 @ZenClass("mods.prototype_eng.ResourceKey")
 @SuppressWarnings("unused") // ZenScript entry points.

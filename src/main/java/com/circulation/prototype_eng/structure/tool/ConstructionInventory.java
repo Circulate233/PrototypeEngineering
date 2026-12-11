@@ -57,7 +57,8 @@ final class ConstructionInventory {
                     int requested = (int) Math.min(Integer.MAX_VALUE, remaining);
                     var drained = handler.drain(fluid.toStack(requested), true);
                     if (drained != null && fluid.equals(AEFluidKey.of(drained)) && drained.amount > 0) {
-                        if (drained.amount > requested) throw new IllegalStateException("Construction container returned too much fluid");
+                        if (drained.amount > requested)
+                            throw new IllegalStateException("Construction container returned too much fluid");
                         remaining -= drained.amount;
                         var returned = handler.getContainer();
                         if (count == 1) {

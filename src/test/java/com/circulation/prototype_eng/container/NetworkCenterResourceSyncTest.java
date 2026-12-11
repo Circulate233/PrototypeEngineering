@@ -17,6 +17,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NetworkCenterResourceSyncTest {
+    private static int transfer(DataSynchronization outgoing, DataSynchronization incoming, NetworkCenterResourceView view, SyncHost client, boolean full) {
+        var data = Unpooled.buffer();
+        try {
+            if (full) outgoing.writeFull(data);
+            else outgoing.writeUpdate(data);
+            int bytes = data.readableBytes();
+            incoming.readUpdate(data);
+            view.receive(client.packet);
+            return bytes;
+        } finally {
+            data.release();
+        }
+    }
+
     @Test
     void aeAppliesIndexedDeltasRemovalsAndFreshFullBaselines() {
         var supply = new Reference2DoubleOpenHashMap<NetworkResourceType>();
@@ -66,20 +80,6 @@ class NetworkCenterResourceSyncTest {
         server.packet = Objects.requireNonNull(display.capture(supply, occupied::getDouble));
         transfer(outgoing, incoming, view, client, false);
         assertTrue(view.rows().isEmpty());
-    }
-
-    private static int transfer(DataSynchronization outgoing, DataSynchronization incoming, NetworkCenterResourceView view, SyncHost client, boolean full) {
-        var data = Unpooled.buffer();
-        try {
-            if (full) outgoing.writeFull(data);
-            else outgoing.writeUpdate(data);
-            int bytes = data.readableBytes();
-            incoming.readUpdate(data);
-            view.receive(client.packet);
-            return bytes;
-        } finally {
-            data.release();
-        }
     }
 
     private static final class SyncHost {

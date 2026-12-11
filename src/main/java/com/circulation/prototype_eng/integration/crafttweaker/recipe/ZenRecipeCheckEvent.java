@@ -15,6 +15,7 @@ public final class ZenRecipeCheckEvent extends ZenRecipeLifecycleEvent {
         super(event);
         typed = event;
     }
+
     @ZenSetter("parallelism")
     public void parallelism(int value) {
         typed.setParallelism(value);

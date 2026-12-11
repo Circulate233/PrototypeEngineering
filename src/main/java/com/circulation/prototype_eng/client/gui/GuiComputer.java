@@ -25,7 +25,28 @@ import org.lwjgl.input.Mouse;
 import java.io.IOException;
 import java.util.List;
 
-import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.*;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.BAD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.GOOD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.HOVER;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE_HEIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.PANEL;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SLOT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SOFT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.TEXT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.Tone;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.bordered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.card;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.centered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.fits;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.panel;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.progress;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.rect;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.right;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.status;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.statusWidth;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.text;
 
 public class GuiComputer extends AEBaseGui<ContainerComputer> {
     private static final ResourceLocation BACKGROUND = GuiAtlas.texture("gui_network_center");
@@ -36,9 +57,9 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
     private final PageTab[] tabs = new PageTab[2];
     private final Scrollbar listScroll = new Scrollbar(Scrollbar.SMALL), demandScroll = new Scrollbar(Scrollbar.SMALL),
         outputScroll = new Scrollbar(Scrollbar.SMALL);
+    private final ObjectArrayList<ComponentText> componentText = new ObjectArrayList<>();
     private int page, selectedComponent, layoutStatsY = -1, statsY, bodyY, listY, resourceY, detailY, componentRows, resourceRows;
     private List<ComputerDetailsPacket.Component> knownComponents;
-    private final ObjectArrayList<ComponentText> componentText = new ObjectArrayList<>();
     private NetworkWorkState knownNetwork;
     private ComputerController.SupplyState knownSupply;
     private boolean knownFormed, stateKnown;
@@ -64,6 +85,15 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
         widgets.add("listScroll", listScroll);
         widgets.add("demandScroll", demandScroll);
         widgets.add("outputScroll", outputScroll);
+    }
+
+    private static void configureScroll(Scrollbar scrollbar, int size, int visible, boolean pageVisible) {
+        scrollbar.setRange(0, Math.max(0, size - visible), 1);
+        scrollbar.setVisible(pageVisible && size > visible);
+    }
+
+    private static double fraction(double available, double required) {
+        return required == 0 ? 1 : available / required;
     }
 
     private void selectPage(int value) {
@@ -193,11 +223,6 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
         }
     }
 
-    private static void configureScroll(Scrollbar scrollbar, int size, int visible, boolean pageVisible) {
-        scrollbar.setRange(0, Math.max(0, size - visible), 1);
-        scrollbar.setVisible(pageVisible && size > visible);
-    }
-
     private String resources(Reference2DoubleMap<NetworkResourceType> values) {
         var labels = new StringBuilder();
         for (var entry : values.reference2DoubleEntrySet()) {
@@ -320,10 +345,6 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
         int amountWidth = Math.min(fontRenderer.getStringWidth(amount), width * 3 / 5);
         text(fontRenderer, name, x, y, width - amountWidth - 6, TEXT);
         right(fontRenderer, amount, x + width, y, amountWidth, color);
-    }
-
-    private static double fraction(double available, double required) {
-        return required == 0 ? 1 : available / required;
     }
 
     private void drawOverview() {

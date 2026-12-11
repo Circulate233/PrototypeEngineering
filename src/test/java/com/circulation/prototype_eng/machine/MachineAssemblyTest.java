@@ -47,8 +47,8 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -63,50 +63,6 @@ class MachineAssemblyTest {
 
     private static MachineType.Builder declaration() {
         return MachineType.builder(id("machine"), RecipeText.Cancelled, id("shape"));
-    }
-
-    @Test
-    void declarationCodecsRestoreStateAndRecreateTransientComponentsWithExplicitOverride() {
-        var state = stateType("declared_state", _ -> new State());
-        var transientState = stateType("declared_transient", _ -> new State());
-        var type = declaration().component(state, new StateCodec()).recreated(transientState).build();
-        var assembly = MachineAssembly.defaults(type);
-        var original = assembly.create(new Host(), new MachineLifecycleRegistry());
-        Objects.requireNonNull(original.components().get(state)).value = 73;
-        Objects.requireNonNull(original.components().get(transientState)).value = 91;
-        var saved = assembly.encode(original);
-        var restored = assembly.restore(new Host(), saved, new MachineLifecycleRegistry());
-        assertEquals(73, Objects.requireNonNull(restored.components().get(state)).value);
-        assertEquals(0, Objects.requireNonNull(restored.components().get(transientState)).value);
-        var override = MachineAssembly.builder(type, type.saveRevision()).component(state, new StateCodec() {
-            @Override
-            public State restore(MachineInstance owner, State fresh, NBTTagCompound tag) {
-                var result = super.restore(owner, fresh, tag);
-                result.value++;
-                return result;
-            }
-        }).build();
-        assertEquals(74, Objects.requireNonNull(override.restore(new Host(), saved, new MachineLifecycleRegistry()).components().get(state)).value);
-    }
-
-    @Test
-    void declaredFactoryCreatesTheCustomControllerForFreshAndRestoredMachines() {
-        var constructed = new ObjectArrayList<MachineInstance>();
-        class Controller extends MultithreadController {
-            Controller(MachineType type) {
-                super(type);
-                constructed.add(this);
-            }
-        }
-        var state = stateType("custom_controller_state", _ -> new State());
-        var type = declaration().instanceFactory(Controller::new).component(state, new StateCodec()).build();
-        var assembly = MachineAssembly.defaults(type);
-        var original = assembly.create(new Host(), new MachineLifecycleRegistry());
-        Objects.requireNonNull(original.components().get(state)).value = 37;
-        var restored = assembly.restore(new Host(), assembly.encode(original), new MachineLifecycleRegistry());
-        assertEquals(List.of(original, restored), constructed);
-        assertEquals(37, Objects.requireNonNull(restored.components().get(state)).value);
-        assertInstanceOf(Controller.class, restored);
     }
 
     private static ComponentType<MachineInstance, State> stateType(String name, Function<MachineInstance, State> factory) {
@@ -176,6 +132,50 @@ class MachineAssemblyTest {
     private static void assertStopped(MachineInstance machine, MachineAssembly assembly) {
         assertThrows(IllegalStateException.class, machine::onSchedule);
         assertThrows(IllegalStateException.class, () -> assembly.encode(machine));
+    }
+
+    @Test
+    void declarationCodecsRestoreStateAndRecreateTransientComponentsWithExplicitOverride() {
+        var state = stateType("declared_state", _ -> new State());
+        var transientState = stateType("declared_transient", _ -> new State());
+        var type = declaration().component(state, new StateCodec()).recreated(transientState).build();
+        var assembly = MachineAssembly.defaults(type);
+        var original = assembly.create(new Host(), new MachineLifecycleRegistry());
+        Objects.requireNonNull(original.components().get(state)).value = 73;
+        Objects.requireNonNull(original.components().get(transientState)).value = 91;
+        var saved = assembly.encode(original);
+        var restored = assembly.restore(new Host(), saved, new MachineLifecycleRegistry());
+        assertEquals(73, Objects.requireNonNull(restored.components().get(state)).value);
+        assertEquals(0, Objects.requireNonNull(restored.components().get(transientState)).value);
+        var override = MachineAssembly.builder(type, type.saveRevision()).component(state, new StateCodec() {
+            @Override
+            public State restore(MachineInstance owner, State fresh, NBTTagCompound tag) {
+                var result = super.restore(owner, fresh, tag);
+                result.value++;
+                return result;
+            }
+        }).build();
+        assertEquals(74, Objects.requireNonNull(override.restore(new Host(), saved, new MachineLifecycleRegistry()).components().get(state)).value);
+    }
+
+    @Test
+    void declaredFactoryCreatesTheCustomControllerForFreshAndRestoredMachines() {
+        var constructed = new ObjectArrayList<MachineInstance>();
+        class Controller extends MultithreadController {
+            Controller(MachineType type) {
+                super(type);
+                constructed.add(this);
+            }
+        }
+        var state = stateType("custom_controller_state", _ -> new State());
+        var type = declaration().instanceFactory(Controller::new).component(state, new StateCodec()).build();
+        var assembly = MachineAssembly.defaults(type);
+        var original = assembly.create(new Host(), new MachineLifecycleRegistry());
+        Objects.requireNonNull(original.components().get(state)).value = 37;
+        var restored = assembly.restore(new Host(), assembly.encode(original), new MachineLifecycleRegistry());
+        assertEquals(List.of(original, restored), constructed);
+        assertEquals(37, Objects.requireNonNull(restored.components().get(state)).value);
+        assertInstanceOf(Controller.class, restored);
     }
 
     @Test

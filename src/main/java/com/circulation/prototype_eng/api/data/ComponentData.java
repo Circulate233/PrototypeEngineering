@@ -16,6 +16,12 @@ public final class ComponentData {
     private long revision;
     private Snapshot captured;
 
+    private static NBTTagCompound copyRoot(NBTTagCompound source) {
+        var result = new NBTTagCompound();
+        for (var key : source.getKeySet()) result.setTag(key, source.getTag(key));
+        return result;
+    }
+
     public synchronized long revision() {
         return revision;
     }
@@ -97,12 +103,6 @@ public final class ComponentData {
     public synchronized Snapshot snapshot() {
         if (captured == null) captured = new Snapshot(revision, copyRoot(storage));
         return captured;
-    }
-
-    private static NBTTagCompound copyRoot(NBTTagCompound source) {
-        var result = new NBTTagCompound();
-        for (var key : source.getKeySet()) result.setTag(key, source.getTag(key));
-        return result;
     }
 
     /**

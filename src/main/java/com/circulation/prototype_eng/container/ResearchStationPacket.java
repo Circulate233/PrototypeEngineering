@@ -17,6 +17,8 @@ import java.util.List;
  */
 @SuppressWarnings("ClassCanBeRecord") // Decodes directly from ByteBuf without constructing an intermediate packet.
 public final class ResearchStationPacket implements PacketWritable {
+    public static final ResearchStationPacket EMPTY = new ResearchStationPacket(true, null, List.of(), List.of(), List.of());
+    public static final int FIRST = 1, SECOND = 2, THIRD = 4;
     private final boolean reset;
     private final @Nullable Definition definition;
     private final @Nullable List<QueueEntry> queue;
@@ -31,29 +33,6 @@ public final class ResearchStationPacket implements PacketWritable {
         this.materials = materials;
         this.resources = resources;
     }
-
-    public boolean reset() {
-        return reset;
-    }
-
-    public @Nullable Definition definition() {
-        return definition;
-    }
-
-    public @Nullable List<QueueEntry> queue() {
-        return queue;
-    }
-
-    public List<MaterialChange> materials() {
-        return materials;
-    }
-
-    public List<ResourceChange> resources() {
-        return resources;
-    }
-
-    public static final ResearchStationPacket EMPTY = new ResearchStationPacket(true, null, List.of(), List.of(), List.of());
-    public static final int FIRST = 1, SECOND = 2, THIRD = 4;
 
     @SuppressWarnings("unused")
     public ResearchStationPacket(ByteBuf buffer) {
@@ -99,6 +78,26 @@ public final class ResearchStationPacket implements PacketWritable {
         this.queue = queue;
         this.materials = materials;
         this.resources = resources;
+    }
+
+    public boolean reset() {
+        return reset;
+    }
+
+    public @Nullable Definition definition() {
+        return definition;
+    }
+
+    public @Nullable List<QueueEntry> queue() {
+        return queue;
+    }
+
+    public List<MaterialChange> materials() {
+        return materials;
+    }
+
+    public List<ResourceChange> resources() {
+        return resources;
     }
 
     @Override

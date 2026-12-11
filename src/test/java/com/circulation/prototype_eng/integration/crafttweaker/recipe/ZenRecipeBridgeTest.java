@@ -1,39 +1,26 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import net.minecraft.util.text.TextFormatting;
-import net.minecraft.util.text.TextComponentTranslation;
-import io.netty.buffer.Unpooled;
-import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
-import com.circulation.prototype_eng.integration.crafttweaker.text.ZenStyle;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPackets;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketWriter;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketType;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketContext;
-import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketBuffer;
-import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
-import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
-import ae2.api.stacks.AEKey;
-import ae2.api.stacks.AEItemKey;
-import ae2.api.stacks.AEKeyType;
-import ae2.api.stacks.AEKey2LongMap;
-import ae2.api.stacks.GenericStack;
 import ae2.api.config.Actionable;
-import com.circulation.prototype_eng.api.component.ComponentType;
+import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.AEKey;
+import ae2.api.stacks.AEKey2LongMap;
+import ae2.api.stacks.AEKeyType;
+import ae2.api.stacks.GenericStack;
+import ae2.text.CustomTextComponents;
+import ae2.text.ICustomTextComponent;
+import ae2.text.TextComponents;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
-import com.circulation.prototype_eng.integration.jei.DefaultRecipeDisplays;
+import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
-import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeExtensions;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.CompositeRecipePool;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
-import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.RecipePoolType;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarationKey;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarations;
@@ -42,28 +29,34 @@ import com.circulation.prototype_eng.api.recipe.RecipeDefinitionUpdates;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.recipe.SimpleRecipePool;
-import com.circulation.prototype_eng.api.recipe.persistence.ProcessComponentCodec;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
-import com.circulation.prototype_eng.api.storage.ResourceHatch;
-import com.circulation.prototype_eng.api.storage.ResourceStorage;
+import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.RecipePoolType;
 import com.circulation.prototype_eng.api.recipe.overlay.RecipeOverlayPipeline;
 import com.circulation.prototype_eng.api.recipe.overlay.RecipeOverlays;
+import com.circulation.prototype_eng.api.recipe.persistence.ProcessComponentCodec;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
+import com.circulation.prototype_eng.api.storage.ResourceHatch;
+import com.circulation.prototype_eng.api.storage.ResourceStorage;
 import com.circulation.prototype_eng.client.recipe.ClientRecipeDefinitions;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentData;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.minecraft.ZenFurnaceImportCallback;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.minecraft.ZenFurnaceRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
+import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenCompressorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenIc2ImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenMaceratorRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.minecraft.ZenFurnaceImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.minecraft.ZenFurnaceRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.nuclearcraft.ZenAlloyFurnaceRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.nuclearcraft.ZenChemicalReactorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.nuclearcraft.ZenInfuserRecipePool;
@@ -73,26 +66,42 @@ import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.t
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.tconstruct.ZenMeltingImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.tconstruct.ZenMeltingRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thaumcraft.ZenInfusionImportCallback;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thaumcraft.ZenInfusionRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thermalexpansion.ZenInsolatorImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thermalexpansion.ZenInsolatorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thermalexpansion.ZenInsolatorTreeRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketBuffer;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketContext;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketType;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPacketWriter;
+import com.circulation.prototype_eng.integration.crafttweaker.sync.ZenPackets;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenCustomTexts;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenStyle;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonReader;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonWriter;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketReader;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketWriter;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextRenderer;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextType;
+import com.circulation.prototype_eng.integration.jei.DefaultRecipeDisplays;
 import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
 import com.circulation.prototype_eng.recipe.RecipeDefinitionManifestCodec;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.storage.SlottedResourceBuffer;
 import crafttweaker.api.data.IData;
+import crafttweaker.api.item.IItemStack;
 import crafttweaker.zenscript.expand.ExpandAnyDict;
 import crafttweaker.zenscript.expand.ExpandBool;
 import crafttweaker.zenscript.expand.ExpandDataStringDict;
 import crafttweaker.zenscript.expand.ExpandInt;
 import crafttweaker.zenscript.expand.ExpandString;
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
-import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -103,6 +112,8 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import org.junit.jupiter.api.Test;
 import stanhebben.zenscript.ZenModule;
 import stanhebben.zenscript.ZenParsedFile;
@@ -124,12 +135,12 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -140,6 +151,153 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZenRecipeBridgeTest {
+    private static final TestKeyType KEY_TYPE = new TestKeyType();
+    private static final AEKey KEY = new TestKey();
+    private static final ComponentType<RecipeProcess, int[]> AUXILIARY_DATA = new ComponentType<>(
+        new ResourceLocation("auxiliary_bridge", "saved_data"), _ -> new int[1], List.of());
+
+    private static long effectiveEnergy(RecipeProcess process, ZenRequirement target) {
+        return RecipeOverlays.getOrCreate(process).resolve(target.energy(), target.value().path(null)).payload().inputPerTick();
+    }
+
+    private static ZenRecipe peerRecipe(String revision, int duration) {
+        var target = ZenRequirement.energy("bridge:energy", 0, 0, 0, 0, false);
+        var candidate = ZenRequirement.energy("bridge:optional_energy", 0, 0, 0, 0, false);
+        var selection = ZenRequirement.selective("bridge:selection", new ZenRequirement[]{candidate},
+            new ZenSelectiveModifier[]{ZenSelectiveModifier.speedMultiplier("bridge:speed", "speed", 3)});
+        return ZenRecipe.create("bridge:recipe", revision, duration, new ZenRequirement[]{target, selection});
+    }
+
+    private static Compiled compile(String script, String name, Class<?>... expansions) throws Exception {
+        var output = new ByteArrayOutputStream();
+        var environment = new GenericCompileEnvironment();
+        var registry = new GenericRegistry(environment, new GenericErrorLogger(new PrintStream(output, true, StandardCharsets.UTF_8)));
+        var dataType = new ZenComponentDataType();
+        registry.getTypes().getTypeMap().put(ZenComponentData.class, dataType);
+        dataType.complete(registry.getTypes());
+        registry.getRoot().put(dataType.getName(), new SymbolType(dataType), registry.getErrorLogger());
+        for (var type : List.of(ZenResource.class, ZenResourceKey.class, ZenResourceMatcher.class, ZenMatcher.class, ZenSelectiveCallback.class,
+            ZenSelectiveModifier.class, ZenSelectiveContext.class, ZenOverlayCallback.class, ZenOverlayModifier.class,
+            ZenOverlayContext.class, ZenRequirement.class, ZenRecipe.class, ZenRecipePool.class, ZenRecipeBindings.class,
+            ZenRecipeUpdates.class, ZenRecipeUpdateTask.class, ZenRecipeUpdateResult.class,
+            ZenRecipeUpdateCallback.class, IData.class, Harness.class)) {
+            registry.registerNativeClass(type);
+        }
+        for (var type : List.of(ZenRecipeBuilder.class, ZenRecipeCreateCallback.class,
+            ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
+            ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
+            ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
+            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class,
+            ZenParallelismSelection.class, ZenParallelismCallback.class))
+            registry.registerNativeClass(type);
+        for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
+            ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
+            ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
+            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class))
+            registry.registerNativeClass(type);
+        for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
+            ZenRecipeCheckEvent.class,
+            ZenRecipeStartEvent.class,
+            ZenRecipeTickEvent.class,
+            ZenRecipeFinishEvent.class,
+            ZenRecipeFailureEvent.class,
+            ZenRecipeCheckHandler.class,
+            ZenRecipeStartHandler.class,
+            ZenRecipeTickHandler.class,
+            ZenRecipeFinishHandler.class,
+            ZenRecipeFailureHandler.class,
+            ZenRecipeOutputEvent.class,
+            ZenRecipeOutputHandler.class,
+            ZenInputList.class,
+            ZenOutputList.class,
+            ZenCustomTexts.class,
+            ZenTextType.class,
+            ZenTextRenderer.class,
+            ZenTextJsonWriter.class,
+            ZenTextJsonReader.class,
+            ZenTextPacketWriter.class,
+            ZenTextPacketReader.class,
+            IItemStack.class,
+            ZenText.class,
+            ZenStyle.class,
+            ZenPackets.class,
+            ZenPacketType.class,
+            ZenPacketBuffer.class,
+            ZenPacketWriter.class,
+            ZenPacketHandler.class,
+            ZenPacketContext.class,
+            ZenControllerContext.class))
+            registry.registerNativeClass(type);
+        for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))
+            registry.registerExpansion(expansion);
+        for (var expansion : expansions) registry.registerExpansion(expansion);
+        var classes = new Object2ObjectOpenHashMap<String, byte[]>();
+        var global = registry.makeGlobalEnvironment(classes);
+        var parsed = new ZenParsedFile(name, "NamedBridgeScript_" + name.replace('.', '_'),
+            new ZenTokener(new StringReader(script), environment, name, false), global);
+        ZenModule.compileScripts(name, List.of(parsed), global, false);
+        // ZenScript 1 caches generated classes globally. Each isolated fixture gets its own module.
+        ZenModule.classes.clear();
+        ZenModule.loadedClasses.clear();
+        return new Compiled(new ZenModule(classes, ZenRecipeBridgeTest.class.getClassLoader()), output.toString(StandardCharsets.UTF_8));
+    }
+
+    private static void assertEditedPaymentAndRestore(ZenRecipe recipe) {
+        var material = assertInstanceOf(ResourceRequirement.class, recipe.recipe().orderedRequirements().stream()
+                                                                         .filter(requirement -> requirement.id().equals(new ResourceLocation("editing", "materials")))
+                                                                         .findFirst().orElseThrow().payload());
+        var energyRequirement = assertInstanceOf(EnergyRequirement.class, recipe.recipe().orderedRequirements().stream()
+                                                                                .filter(requirement -> requirement.id().equals(new ResourceLocation("editing", "energy")))
+                                                                                .findFirst().orElseThrow().payload());
+        var input = material.inputs().getFirst();
+        var output = material.outputs().getFirst();
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(input.what().getType(), Long.MAX_VALUE);
+        var stock = new SlottedResourceBuffer(2, capacities, () -> {
+        });
+        assertEquals(input.amount(), stock.insert(input.what(), input.amount(), Actionable.MODULATE));
+        long totalEnergy = energyRequirement.input() + energyRequirement.inputPerTick();
+        var energy = new EnergyBuffer(totalEnergy, () -> {
+        });
+        long insufficientEnergy = energyRequirement.input() - 1;
+        assertEquals(insufficientEnergy, energy.receiveEnergy(insufficientEnergy, Actionable.MODULATE));
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
+            @Override
+            public ResourceStorage input() {
+                return stock;
+            }
+
+            @Override
+            public ResourceStorage output() {
+                return stock;
+            }
+
+            @Override
+            public boolean isValid() {
+                return true;
+            }
+        }), List.of(energy), List.of()));
+        var process = new RecipeProcess(machine, recipe.recipe(), 29);
+        assertInstanceOf(ProcessResult.Blocked.class, process.tick());
+        assertEquals(input.amount(), stock.availableAmount(input.what()));
+        assertEquals(0, stock.availableAmount(output.what()));
+        assertEquals(insufficientEnergy, energy.storedEnergy());
+        var restored = recipe.codec().decode(machine, recipe.codec().encode(process));
+        assertSame(recipe.recipe(), restored.recipe());
+        long missingEnergy = totalEnergy - energy.storedEnergy();
+        assertEquals(missingEnergy, energy.receiveEnergy(missingEnergy, Actionable.MODULATE));
+        assertSame(ProcessResult.SUCCESS, restored.tick());
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, restored.state().lifecycle());
+        assertEquals(0, stock.availableAmount(input.what()));
+        assertEquals(output.amount(), stock.availableAmount(output.what()));
+        assertEquals(0, energy.storedEnergy());
+        var completed = recipe.codec().decode(machine, recipe.codec().encode(restored));
+        assertSame(ProcessResult.SUCCESS, completed.tick());
+        assertEquals(output.amount(), stock.availableAmount(output.what()));
+        assertEquals(0, energy.storedEnergy());
+    }
+
     @Test
     void astralScriptDeclaresAnIndependentResourceAndDefersTheAltarPool() throws Exception {
         Harness.editedRecipe = null;
@@ -193,100 +351,12 @@ class ZenRecipeBridgeTest {
             && ingredient.willType().serializedName().equals("destructive") && ingredient.amount() == 3.5 && ingredient.limit() == 20));
     }
 
-    private static final TestKeyType KEY_TYPE = new TestKeyType();
-    private static final AEKey KEY = new TestKey();
-    private static final ComponentType<RecipeProcess, int[]> AUXILIARY_DATA = new ComponentType<>(
-        new ResourceLocation("auxiliary_bridge", "saved_data"), _ -> new int[1], List.of());
-
-    private static long effectiveEnergy(RecipeProcess process, ZenRequirement target) {
-        return RecipeOverlays.getOrCreate(process).resolve(target.energy(), target.value().path(null)).payload().inputPerTick();
-    }
-
-    private static ZenRecipe peerRecipe(String revision, int duration) {
-        var target = ZenRequirement.energy("bridge:energy", 0, 0, 0, 0, false);
-        var candidate = ZenRequirement.energy("bridge:optional_energy", 0, 0, 0, 0, false);
-        var selection = ZenRequirement.selective("bridge:selection", new ZenRequirement[]{candidate},
-            new ZenSelectiveModifier[]{ZenSelectiveModifier.speedMultiplier("bridge:speed", "speed", 3)});
-        return ZenRecipe.create("bridge:recipe", revision, duration, new ZenRequirement[]{target, selection});
-    }
-
-    private static Compiled compile(String script, String name, Class<?>... expansions) throws Exception {
-        var output = new ByteArrayOutputStream();
-        var environment = new GenericCompileEnvironment();
-        var registry = new GenericRegistry(environment, new GenericErrorLogger(new PrintStream(output, true, StandardCharsets.UTF_8)));
-        var dataType = new ZenComponentDataType();
-        registry.getTypes().getTypeMap().put(ZenComponentData.class, dataType);
-        dataType.complete(registry.getTypes());
-        registry.getRoot().put(dataType.getName(), new SymbolType(dataType), registry.getErrorLogger());
-        for (var type : List.of(ZenResource.class, ZenResourceKey.class, ZenResourceMatcher.class, ZenMatcher.class, ZenSelectiveCallback.class,
-            ZenSelectiveModifier.class, ZenSelectiveContext.class, ZenOverlayCallback.class, ZenOverlayModifier.class,
-            ZenOverlayContext.class, ZenRequirement.class, ZenRecipe.class, ZenRecipePool.class, ZenRecipeBindings.class,
-            ZenRecipeUpdates.class, ZenRecipeUpdateTask.class, ZenRecipeUpdateResult.class,
-            ZenRecipeUpdateCallback.class, IData.class, Harness.class)) {
-            registry.registerNativeClass(type);
-        }
-        for (var type : List.of(ZenRecipeBuilder.class, ZenRecipeCreateCallback.class,
-            ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
-            ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
-            ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
-            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class,
-            ZenParallelismSelection.class, ZenParallelismCallback.class)) registry.registerNativeClass(type);
-        for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
-            ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
-            ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
-            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class)) registry.registerNativeClass(type);
-        for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
-            ZenRecipeCheckEvent.class,
-            ZenRecipeStartEvent.class,
-            ZenRecipeTickEvent.class,
-            ZenRecipeFinishEvent.class,
-            ZenRecipeFailureEvent.class,
-            ZenRecipeCheckHandler.class,
-            ZenRecipeStartHandler.class,
-            ZenRecipeTickHandler.class,
-            ZenRecipeFinishHandler.class,
-            ZenRecipeFailureHandler.class,
-            ZenRecipeOutputEvent.class,
-            ZenRecipeOutputHandler.class,
-            ZenInputList.class,
-            ZenOutputList.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenCustomTexts.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextType.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextRenderer.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonWriter.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextJsonReader.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketWriter.class,
-            com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacketReader.class,
-            crafttweaker.api.item.IItemStack.class,
-            ZenText.class,
-            ZenStyle.class,
-            ZenPackets.class,
-            ZenPacketType.class,
-            ZenPacketBuffer.class,
-            ZenPacketWriter.class,
-            ZenPacketHandler.class,
-            ZenPacketContext.class,
-            ZenControllerContext.class)) registry.registerNativeClass(type);
-        for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))
-            registry.registerExpansion(expansion);
-        for (var expansion : expansions) registry.registerExpansion(expansion);
-        var classes = new Object2ObjectOpenHashMap<String, byte[]>();
-        var global = registry.makeGlobalEnvironment(classes);
-        var parsed = new ZenParsedFile(name, "NamedBridgeScript_" + name.replace('.', '_'),
-            new ZenTokener(new StringReader(script), environment, name, false), global);
-        ZenModule.compileScripts(name, List.of(parsed), global, false);
-        // ZenScript 1 caches generated classes globally. Each isolated fixture gets its own module.
-        ZenModule.classes.clear();
-        ZenModule.loadedClasses.clear();
-        return new Compiled(new ZenModule(classes, ZenRecipeBridgeTest.class.getClassLoader()), output.toString(StandardCharsets.UTF_8));
-    }
-
     @Test
     void optionalResourceFactoriesCompileAsOrdinaryRecipeResources() throws Exception {
         var compiled = compile("""
             import mods.prototype_eng.ResourceKey;
             import mods.prototype_eng.recipe.Resource;
-
+            
             function manaFromKey() as Resource { return ResourceKey.mana().withAmount(500); }
             function gasFromKey() as Resource { return ResourceKey.mekanismGas("oxygen").withAmount(250); }
             function manaDirect() as Resource { return Resource.mana(500); }
@@ -300,7 +370,7 @@ class ZenRecipeBridgeTest {
     void environmentPresetsCanBeDeclaredAndExecutedByZenScript() throws Exception {
         var compiled = compile("""
             import mods.prototype_eng.recipe.Requirement;
-
+            
             val conditions as Requirement[] = [
                 Requirement.biome("fixture:biome", ["minecraft:desert", "minecraft:mesa"]),
                 Requirement.height("fixture:height", 40, 100),
@@ -323,7 +393,7 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.recipe.SelectiveModifier;
             import mods.prototype_eng.recipe.SelectiveContext;
             import tests.prototype_eng.Harness;
-
+            
             val power = Requirement.energy("bridge:power", 6, 0, 0, 0, false);
             val resources = Requirement.resources("bridge:material", [Harness.resource()], []);
             val discount = SelectiveModifier.create("bridge:discount", function(ctx as SelectiveContext) {
@@ -372,7 +442,7 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.text.Text;
             import crafttweaker.data.IData;
             import tests.prototype_eng.Harness;
-
+            
             var basic = CustomTexts.register("text_bridge:basic", function(data as IData) {
                 return Text.literal("amount=" + data.amount.asInt());
             });
@@ -383,26 +453,26 @@ class ZenRecipeBridgeTest {
                 function(json as string) { return json as IData; },
                 function(buffer, data as IData) { buffer.writeString(data.asString()); },
                 function(buffer) { return buffer.readString(256) as IData; });
-            Harness.captureCustomText(custom.create("{\\\"label\\\":\\\"payload\\\"}" as IData));
+            Harness.captureCustomText(custom.create("{\\"label\\":\\"payload\\"}" as IData));
             """, "custom_ae_text.zs");
         assertEquals("", compiled.diagnostics());
         Objects.requireNonNull(compiled.module().getMain()).run();
         assertEquals("text_bridge:basic", Harness.basicText.customType());
         assertEquals("amount=7!", Harness.basicText.value().getUnformattedText());
         assertEquals(7, Harness.basicText.customData().memberGet("amount").asInt());
-        var custom = assertInstanceOf(ae2.text.ICustomTextComponent.class, Harness.customText.value());
+        var custom = assertInstanceOf(ICustomTextComponent.class, Harness.customText.value());
         assertEquals("payload", custom.writeJson().get("label").getAsString());
         var buffer = new PacketBuffer(Unpooled.buffer());
         try {
-            ae2.text.TextComponents.writeToPacket(buffer, Harness.basicText.value());
-            ae2.text.TextComponents.writeToPacket(buffer, custom);
-            var first = Objects.requireNonNull(ae2.text.TextComponents.readFromPacket(buffer));
-            var second = Objects.requireNonNull(ae2.text.TextComponents.readFromPacket(buffer));
+            TextComponents.writeToPacket(buffer, Harness.basicText.value());
+            TextComponents.writeToPacket(buffer, custom);
+            var first = Objects.requireNonNull(TextComponents.readFromPacket(buffer));
+            var second = Objects.requireNonNull(TextComponents.readFromPacket(buffer));
             assertEquals("amount=7!", first.getUnformattedText());
             assertEquals(TextFormatting.RED, first.getStyle().getColor());
             assertEquals("{\"label\":\"payload\"}", second.getUnformattedText());
             assertEquals(0, buffer.readableBytes());
-            var decodedJson = ae2.text.CustomTextComponents.decodeJson(custom.getTypeId(), custom.writeJson());
+            var decodedJson = CustomTextComponents.decodeJson(custom.getTypeId(), custom.writeJson());
             assertEquals(second.getUnformattedText(), decodedJson.getUnformattedText());
         } finally {
             buffer.release();
@@ -454,7 +524,7 @@ class ZenRecipeBridgeTest {
         assertEquals(TextFormatting.RED, translation.getStyle().getColor());
         var packet = new PacketBuffer(Unpooled.wrappedBuffer(Harness.packetWritten));
         try {
-            var payload = assertInstanceOf(TextComponentTranslation.class, ae2.text.TextComponents.readFromPacket(packet));
+            var payload = assertInstanceOf(TextComponentTranslation.class, TextComponents.readFromPacket(packet));
             assertEquals("typed_zs.packet", payload.getKey());
             assertTrue(payload.getStyle().getBold());
             assertEquals(1234567890123L, packet.readLong());
@@ -483,7 +553,7 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.recipe.Recipe;
             import mods.prototype_eng.recipe.Pool;
             import tests.prototype_eng.Harness;
-
+            
             var names = Bindings.scope("bridge:shared");
             names.defineMatcher(Matcher.create("bridge:matcher", function(candidate, pattern) {
                 return candidate.sameKey(pattern);
@@ -494,7 +564,7 @@ class ZenRecipeBridgeTest {
             }));
             var matcherNew = names.matcher("bridge:matcher");
             var dynamic = Requirement.dynamicInput("bridge:dynamic", matcherOld, Harness.resource(), 1, [], 32);
-
+            
             var target = Requirement.energy("bridge:energy", 0, 0, 0, 0, false);
             var candidate = Requirement.energy("bridge:optional_energy", 0, 0, 0, 0, false);
             names.defineSelective(SelectiveModifier.create("bridge:speed", function(context) {
@@ -507,7 +577,7 @@ class ZenRecipeBridgeTest {
             var newSelection = Requirement.selective("bridge:selection", [candidate], [names.selective("bridge:speed")]);
             var oldRecipe = Recipe.create("bridge:recipe", "v1", 10, [target, oldSelection]);
             var newRecipe = Recipe.create("bridge:recipe", "v2", 10, [target, newSelection]);
-
+            
             names.defineOverlay(OverlayModifier.create("bridge:rates", function(context) {
                 context.putEnergyRates(target, "rates", 2, 0, false);
             }));
@@ -877,7 +947,7 @@ class ZenRecipeBridgeTest {
         for (var recipe : recipes) {
             assertEquals(1, recipe.recipe().durationTicks());
             assertTrue(recipe.recipe().orderedRequirements().stream()
-                .anyMatch(requirement -> requirement.id().equals(new ResourceLocation("direct_parameters", "extra_input"))));
+                             .anyMatch(requirement -> requirement.id().equals(new ResourceLocation("direct_parameters", "extra_input"))));
             assertSame(recipe.recipe(), recipe.codec().recipe());
         }
         int calls = Harness.experiences.size();
@@ -896,7 +966,7 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.recipe.Builder;
             import mods.prototype_eng.recipe.importing.minecraft.FurnaceRecipePool;
             import tests.prototype_eng.Harness;
-
+            
             function configure(recipe as Builder) as bool {
                 recipe.clearInputs().clearOutputs();
                 recipe.addInput("editing:materials", Harness.editInput().withAmount(2));
@@ -923,7 +993,7 @@ class ZenRecipeBridgeTest {
                     && energy.isEnergy && energy.energyInput == 3 && energy.energyInputPerTick == 5
                     && energy.energyOutputPerTick == 0 && energy.energyOutput == 0;
             }
-
+            
             var imported = FurnaceRecipePool.create("editing:furnace", "title", "edited-v1", function(recipe, experience) {
                 Harness.importCalled();
                 return configure(recipe);
@@ -962,145 +1032,57 @@ class ZenRecipeBridgeTest {
         assertEquals(importedRecipes.size(), Harness.importCalls);
     }
 
-    private static void assertEditedPaymentAndRestore(ZenRecipe recipe) {
-        var material = assertInstanceOf(ResourceRequirement.class, recipe.recipe().orderedRequirements().stream()
-            .filter(requirement -> requirement.id().equals(new ResourceLocation("editing", "materials")))
-            .findFirst().orElseThrow().payload());
-        var energyRequirement = assertInstanceOf(EnergyRequirement.class, recipe.recipe().orderedRequirements().stream()
-            .filter(requirement -> requirement.id().equals(new ResourceLocation("editing", "energy")))
-            .findFirst().orElseThrow().payload());
-        var input = material.inputs().getFirst();
-        var output = material.outputs().getFirst();
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(input.what().getType(), Long.MAX_VALUE);
-        var stock = new SlottedResourceBuffer(2, capacities, () -> {
-        });
-        assertEquals(input.amount(), stock.insert(input.what(), input.amount(), Actionable.MODULATE));
-        long totalEnergy = energyRequirement.input() + energyRequirement.inputPerTick();
-        var energy = new EnergyBuffer(totalEnergy, () -> {
-        });
-        long insufficientEnergy = energyRequirement.input() - 1;
-        assertEquals(insufficientEnergy, energy.receiveEnergy(insufficientEnergy, Actionable.MODULATE));
-        var machine = new MachineInstance();
-        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
-            @Override
-            public ResourceStorage input() {
-                return stock;
-            }
-
-            @Override
-            public ResourceStorage output() {
-                return stock;
-            }
-
-            @Override
-            public boolean isValid() {
-                return true;
-            }
-        }), List.of(energy), List.of()));
-        var process = new RecipeProcess(machine, recipe.recipe(), 29);
-        assertInstanceOf(ProcessResult.Blocked.class, process.tick());
-        assertEquals(input.amount(), stock.availableAmount(input.what()));
-        assertEquals(0, stock.availableAmount(output.what()));
-        assertEquals(insufficientEnergy, energy.storedEnergy());
-        var restored = recipe.codec().decode(machine, recipe.codec().encode(process));
-        assertSame(recipe.recipe(), restored.recipe());
-        long missingEnergy = totalEnergy - energy.storedEnergy();
-        assertEquals(missingEnergy, energy.receiveEnergy(missingEnergy, Actionable.MODULATE));
-        assertSame(ProcessResult.SUCCESS, restored.tick());
-        assertEquals(RecipeProcess.Lifecycle.COMPLETED, restored.state().lifecycle());
-        assertEquals(0, stock.availableAmount(input.what()));
-        assertEquals(output.amount(), stock.availableAmount(output.what()));
-        assertEquals(0, energy.storedEnergy());
-        var completed = recipe.codec().decode(machine, recipe.codec().encode(restored));
-        assertSame(ProcessResult.SUCCESS, completed.tick());
-        assertEquals(output.amount(), stock.availableAmount(output.what()));
-        assertEquals(0, energy.storedEnergy());
-    }
-
     @Test
     void realZenDeferredFiltersCommonConfigurationEventsAndBindingRegistrationShareCanonicalRecipes() throws Exception {
         try (var registration = new IsolatedRecipeRegistration()) {
-        Harness.importReads = 0;
-        Harness.importCalls = 0;
-        Harness.eventCommits = 0;
-        Harness.eventRollbacks = 0;
-        var compiled = compile("""
-            import mods.prototype_eng.recipe.Bindings;
-            import mods.prototype_eng.recipe.Pool;
-            import mods.prototype_eng.recipe.EventTransaction;
-            import tests.prototype_eng.Harness;
-            var pool = Harness.imported(function(recipe) {
-                Harness.importCalled();
-                recipe.durationTicks(7);
-                return recipe.id == "deferred_bridge:accepted";
-            }).durationTicks(1).maxThreads(3).groups(["deferred_bridge:group"])
-              .event("deferred_bridge:event", "END", function(context) {
-                  return EventTransaction.create(function() { Harness.commitEvent(); }, function() { Harness.rollbackEvent(); });
-              });
-            var combined = Pool.combine("deferred_bridge:combined", "title", [pool]);
-            var names = Bindings.create();
-            Harness.captureDeferred(names, combined);
-            names.registerPools([combined], []);
-            """, "deferred_import.zs");
-        assertEquals("", compiled.diagnostics());
-        Objects.requireNonNull(compiled.module().getMain()).run();
-        assertEquals(0, Harness.importReads);
-        assertEquals(0, Harness.importCalls);
-        var registry = new RecipeRegistry();
-        registration.dispatch(registry);
-        registry.freeze();
-        assertEquals(1, Harness.importReads);
-        assertEquals(2, Harness.importCalls);
-        var recipe = registry.catalog().recipes().getFirst();
-        assertEquals(1, registry.catalog().recipes().size());
-        assertEquals(1, recipe.durationTicks());
-        assertEquals(3, recipe.maxConcurrentThreads());
-        assertEquals(Set.of(new ResourceLocation("deferred_bridge", "group")), recipe.recipeGroups());
-        var codec = Objects.requireNonNull(registry.processCodecs()).snapshot().require(recipe);
-        assertSame(recipe, codec.recipe());
-        var owner = new MachineInstance();
-        var process = new RecipeProcess(owner, recipe, 13);
-        assertSame(ProcessResult.SUCCESS, process.tick());
-        assertEquals(1, Harness.eventCommits);
-        assertEquals(0, Harness.eventRollbacks);
-        var restored = codec.decode(owner, codec.encode(process));
-        assertEquals(RecipeProcess.Lifecycle.COMPLETED, restored.state().lifecycle());
-        restored.tick();
-        assertEquals(1, Harness.eventCommits);
-        assertSame(recipe, Objects.requireNonNull(Harness.deferredPool).recipes().getFirst().recipe());
-        }
-    }
-
-    private static final class IsolatedRecipeRegistration implements AutoCloseable {
-        private final Object phase;
-        private final Field declarations;
-        private final Field sealed;
-        private final Object previousDeclarations;
-        private final boolean previousSealed;
-
-        private IsolatedRecipeRegistration() throws ReflectiveOperationException {
-            var field = DefinitionRegistrations.class.getDeclaredField("RECIPES");
-            field.setAccessible(true);
-            phase = field.get(null);
-            declarations = phase.getClass().getDeclaredField("declarations");
-            sealed = phase.getClass().getDeclaredField("sealed");
-            declarations.setAccessible(true);
-            sealed.setAccessible(true);
-            previousDeclarations = declarations.get(phase);
-            previousSealed = sealed.getBoolean(phase);
-            declarations.set(phase, new ObjectArrayList<>());
-            sealed.setBoolean(phase, false);
-        }
-
-        private void dispatch(RecipeRegistry registry) {
-            DefinitionRegistrations.dispatch(new RecipeRegistrationEvent(registry, new NetworkRecipeExtensions()));
-        }
-
-        @Override
-        public void close() throws IllegalAccessException {
-            declarations.set(phase, previousDeclarations);
-            sealed.setBoolean(phase, previousSealed);
+            Harness.importReads = 0;
+            Harness.importCalls = 0;
+            Harness.eventCommits = 0;
+            Harness.eventRollbacks = 0;
+            var compiled = compile("""
+                import mods.prototype_eng.recipe.Bindings;
+                import mods.prototype_eng.recipe.Pool;
+                import mods.prototype_eng.recipe.EventTransaction;
+                import tests.prototype_eng.Harness;
+                var pool = Harness.imported(function(recipe) {
+                    Harness.importCalled();
+                    recipe.durationTicks(7);
+                    return recipe.id == "deferred_bridge:accepted";
+                }).durationTicks(1).maxThreads(3).groups(["deferred_bridge:group"])
+                  .event("deferred_bridge:event", "END", function(context) {
+                      return EventTransaction.create(function() { Harness.commitEvent(); }, function() { Harness.rollbackEvent(); });
+                  });
+                var combined = Pool.combine("deferred_bridge:combined", "title", [pool]);
+                var names = Bindings.create();
+                Harness.captureDeferred(names, combined);
+                names.registerPools([combined], []);
+                """, "deferred_import.zs");
+            assertEquals("", compiled.diagnostics());
+            Objects.requireNonNull(compiled.module().getMain()).run();
+            assertEquals(0, Harness.importReads);
+            assertEquals(0, Harness.importCalls);
+            var registry = new RecipeRegistry();
+            registration.dispatch(registry);
+            registry.freeze();
+            assertEquals(1, Harness.importReads);
+            assertEquals(2, Harness.importCalls);
+            var recipe = registry.catalog().recipes().getFirst();
+            assertEquals(1, registry.catalog().recipes().size());
+            assertEquals(1, recipe.durationTicks());
+            assertEquals(3, recipe.maxConcurrentThreads());
+            assertEquals(Set.of(new ResourceLocation("deferred_bridge", "group")), recipe.recipeGroups());
+            var codec = Objects.requireNonNull(registry.processCodecs()).snapshot().require(recipe);
+            assertSame(recipe, codec.recipe());
+            var owner = new MachineInstance();
+            var process = new RecipeProcess(owner, recipe, 13);
+            assertSame(ProcessResult.SUCCESS, process.tick());
+            assertEquals(1, Harness.eventCommits);
+            assertEquals(0, Harness.eventRollbacks);
+            var restored = codec.decode(owner, codec.encode(process));
+            assertEquals(RecipeProcess.Lifecycle.COMPLETED, restored.state().lifecycle());
+            restored.tick();
+            assertEquals(1, Harness.eventCommits);
+            assertSame(recipe, Objects.requireNonNull(Harness.deferredPool).recipes().getFirst().recipe());
         }
     }
 
@@ -1291,6 +1273,38 @@ class ZenRecipeBridgeTest {
         }
     }
 
+    private static final class IsolatedRecipeRegistration implements AutoCloseable {
+        private final Object phase;
+        private final Field declarations;
+        private final Field sealed;
+        private final Object previousDeclarations;
+        private final boolean previousSealed;
+
+        private IsolatedRecipeRegistration() throws ReflectiveOperationException {
+            var field = DefinitionRegistrations.class.getDeclaredField("RECIPES");
+            field.setAccessible(true);
+            phase = field.get(null);
+            declarations = phase.getClass().getDeclaredField("declarations");
+            sealed = phase.getClass().getDeclaredField("sealed");
+            declarations.setAccessible(true);
+            sealed.setAccessible(true);
+            previousDeclarations = declarations.get(phase);
+            previousSealed = sealed.getBoolean(phase);
+            declarations.set(phase, new ObjectArrayList<>());
+            sealed.setBoolean(phase, false);
+        }
+
+        private void dispatch(RecipeRegistry registry) {
+            DefinitionRegistrations.dispatch(new RecipeRegistrationEvent(registry, new NetworkRecipeExtensions()));
+        }
+
+        @Override
+        public void close() throws IllegalAccessException {
+            declarations.set(phase, previousDeclarations);
+            sealed.setBoolean(phase, previousSealed);
+        }
+    }
+
     private record Compiled(ZenModule module, String diagnostics) {
     }
 
@@ -1346,6 +1360,8 @@ class ZenRecipeBridgeTest {
     @ZenClass("tests.prototype_eng.Harness")
     public static final class Harness {
         private static final ObjectArrayList<ZenRecipeUpdateResult> results = new ObjectArrayList<>();
+        private static final ObjectArrayList<ZenRecipePool> importedFactories = new ObjectArrayList<>();
+        private static final FloatArrayList experiences = new FloatArrayList();
         private static Captured captured;
         private static ZenRecipeBindings earlyNames;
         private static ZenComponentData data;
@@ -1364,12 +1380,13 @@ class ZenRecipeBridgeTest {
         private static int eventCommits;
         private static int eventRollbacks;
         private static ZenRecipePool deferredPool;
-        private static final ObjectArrayList<ZenRecipePool> importedFactories = new ObjectArrayList<>();
         private static ZenRecipePool configuredFactory;
         private static ZenRecipePool secondImportedFactory;
-        private static final FloatArrayList experiences = new FloatArrayList();
         private static ZenRecipe editedRecipe;
         private static boolean editQueriesPassed;
+        private static ZenText basicText;
+        private static ZenText customText;
+        private static byte[] packetWritten;
 
         @ZenMethod
         public static ZenResource editInput() {
@@ -1381,9 +1398,6 @@ class ZenRecipeBridgeTest {
             return new ZenResource(Objects.requireNonNull(AEItemKey.of(new ItemStack(Items.GOLD_INGOT))), 1);
         }
 
-        private static ZenText basicText;
-        private static ZenText customText;
-
         @ZenMethod
         public static void captureBasicText(ZenText text) {
             basicText = text;
@@ -1393,8 +1407,6 @@ class ZenRecipeBridgeTest {
         public static void captureCustomText(ZenText text) {
             customText = text;
         }
-
-        private static byte[] packetWritten;
 
         @ZenMethod
         public static void capturePacket(ZenPacketType packet,

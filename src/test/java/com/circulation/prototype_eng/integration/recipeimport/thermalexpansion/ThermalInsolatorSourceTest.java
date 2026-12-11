@@ -44,6 +44,57 @@ class ThermalInsolatorSourceTest {
         }
     }
 
+    private static void verify(InsolatorManager.Type type, ItemStack plant, ItemStack fertilizer) {
+        var source = InsolatorManager.addRecipe(101, 37, plant, fertilizer,
+            new ItemStack(Items.WHEAT, 4), new ItemStack(Items.STICK, 2), 35, type);
+        assertNotNull(source);
+        try {
+            var id = new ResourceLocation("thermal_import_test", type.name().toLowerCase(Locale.ROOT));
+            var recipe = ThermalInsolatorSource.convertAll(id, type == InsolatorManager.Type.TREE, List.of(source),
+                (_, sourceEnergy, water, chance, hasFertilizer) -> {
+                    assertEquals(source.getEnergy(), sourceEnergy);
+                    assertEquals(source.getWater(), water);
+                    assertEquals(source.getSecondaryOutputChance(), chance);
+                    assertEquals(source.hasFertilizer(), hasFertilizer);
+                    return true;
+                }).getFirst();
+            ResourceRequirement ordinary = null;
+            ResourceRequirement secondary = null;
+            EnergyRequirement energy = null;
+            for (var requirement : recipe.orderedRequirements()) {
+                if (requirement.type() == RecipeRequirements.RESOURCES) {
+                    var resources = (ResourceRequirement) requirement.payload();
+                    if (resources.dynamicInputs().isEmpty()) secondary = resources;
+                    else ordinary = resources;
+                } else if (requirement.type() == RecipeRequirements.ENERGY) {
+                    energy = (EnergyRequirement) requirement.payload();
+                }
+            }
+            assertNotNull(ordinary);
+            assertNotNull(secondary);
+            assertNotNull(energy);
+            assertTrue(source.hasFertilizer());
+            assertEquals(2, ordinary.dynamicInputs().size());
+            var primaryInput = ordinary.dynamicInputs().getFirst();
+            var secondaryInput = ordinary.dynamicInputs().getLast();
+            assertTrue(primaryInput.matcher().matches(AEItemKey.of(source.getPrimaryInput()), primaryInput.pattern()));
+            assertTrue(secondaryInput.matcher().matches(AEItemKey.of(source.getSecondaryInput()), secondaryInput.pattern()));
+            assertFalse(primaryInput.matcher().matches(AEItemKey.of(new ItemStack(Items.DIAMOND)), primaryInput.pattern()));
+            assertEquals(source.getPrimaryInput().getCount(), primaryInput.amount());
+            assertEquals(source.getSecondaryInput().getCount(), secondaryInput.amount());
+            assertSame(FluidRegistry.WATER, ((AEFluidKey) ordinary.inputs().getFirst().what()).getFluid());
+            assertEquals(source.getWater(), ordinary.inputs().getFirst().amount());
+            assertSame(source.getPrimaryOutput().getItem(), ((AEItemKey) ordinary.outputs().getFirst().what()).getItem());
+            assertEquals(source.getPrimaryOutput().getCount(), ordinary.outputs().getFirst().amount());
+            assertSame(source.getSecondaryOutput().getItem(), ((AEItemKey) secondary.outputs().getFirst().what()).getItem());
+            assertEquals(source.getSecondaryOutputChance(), secondary.chance().percent());
+            assertEquals(source.getEnergy(), energy.input());
+            assertEquals(0, energy.inputPerTick());
+        } finally {
+            InsolatorManager.removeRecipe(plant, fertilizer);
+        }
+    }
+
     @Test
     void plantRecipeConsumesFertilizerAndWaterWhileKeepingIndependentSecondaryChance() {
         verify(InsolatorManager.Type.STANDARD, new ItemStack(Items.WHEAT_SEEDS), new ItemStack(Items.DYE, 2, 15));
@@ -119,57 +170,6 @@ class ThermalInsolatorSourceTest {
                 () -> ThermalInsolatorSource.convertAll(id, false, List.of(source), (_, _, _, _, _) -> {
                     throw failure;
                 })));
-        } finally {
-            InsolatorManager.removeRecipe(plant, fertilizer);
-        }
-    }
-
-    private static void verify(InsolatorManager.Type type, ItemStack plant, ItemStack fertilizer) {
-        var source = InsolatorManager.addRecipe(101, 37, plant, fertilizer,
-            new ItemStack(Items.WHEAT, 4), new ItemStack(Items.STICK, 2), 35, type);
-        assertNotNull(source);
-        try {
-            var id = new ResourceLocation("thermal_import_test", type.name().toLowerCase(Locale.ROOT));
-            var recipe = ThermalInsolatorSource.convertAll(id, type == InsolatorManager.Type.TREE, List.of(source),
-                (_, sourceEnergy, water, chance, hasFertilizer) -> {
-                    assertEquals(source.getEnergy(), sourceEnergy);
-                    assertEquals(source.getWater(), water);
-                    assertEquals(source.getSecondaryOutputChance(), chance);
-                    assertEquals(source.hasFertilizer(), hasFertilizer);
-                    return true;
-                }).getFirst();
-            ResourceRequirement ordinary = null;
-            ResourceRequirement secondary = null;
-            EnergyRequirement energy = null;
-            for (var requirement : recipe.orderedRequirements()) {
-                if (requirement.type() == RecipeRequirements.RESOURCES) {
-                    var resources = (ResourceRequirement) requirement.payload();
-                    if (resources.dynamicInputs().isEmpty()) secondary = resources;
-                    else ordinary = resources;
-                } else if (requirement.type() == RecipeRequirements.ENERGY) {
-                    energy = (EnergyRequirement) requirement.payload();
-                }
-            }
-            assertNotNull(ordinary);
-            assertNotNull(secondary);
-            assertNotNull(energy);
-            assertTrue(source.hasFertilizer());
-            assertEquals(2, ordinary.dynamicInputs().size());
-            var primaryInput = ordinary.dynamicInputs().getFirst();
-            var secondaryInput = ordinary.dynamicInputs().getLast();
-            assertTrue(primaryInput.matcher().matches(AEItemKey.of(source.getPrimaryInput()), primaryInput.pattern()));
-            assertTrue(secondaryInput.matcher().matches(AEItemKey.of(source.getSecondaryInput()), secondaryInput.pattern()));
-            assertFalse(primaryInput.matcher().matches(AEItemKey.of(new ItemStack(Items.DIAMOND)), primaryInput.pattern()));
-            assertEquals(source.getPrimaryInput().getCount(), primaryInput.amount());
-            assertEquals(source.getSecondaryInput().getCount(), secondaryInput.amount());
-            assertSame(FluidRegistry.WATER, ((AEFluidKey) ordinary.inputs().getFirst().what()).getFluid());
-            assertEquals(source.getWater(), ordinary.inputs().getFirst().amount());
-            assertSame(source.getPrimaryOutput().getItem(), ((AEItemKey) ordinary.outputs().getFirst().what()).getItem());
-            assertEquals(source.getPrimaryOutput().getCount(), ordinary.outputs().getFirst().amount());
-            assertSame(source.getSecondaryOutput().getItem(), ((AEItemKey) secondary.outputs().getFirst().what()).getItem());
-            assertEquals(source.getSecondaryOutputChance(), secondary.chance().percent());
-            assertEquals(source.getEnergy(), energy.input());
-            assertEquals(0, energy.inputPerTick());
         } finally {
             InsolatorManager.removeRecipe(plant, fertilizer);
         }

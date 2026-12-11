@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.api.research.reward;
 
-import org.jetbrains.annotations.Nullable;
-
 import com.circulation.prototype_eng.api.research.PlayerResearchState;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.delivery.ItemDelivery;
@@ -12,6 +10,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 import java.util.function.BooleanSupplier;

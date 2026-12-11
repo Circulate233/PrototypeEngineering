@@ -1,10 +1,9 @@
 package com.circulation.prototype_eng.machine;
 
-import com.circulation.prototype_eng.api.machine.ControllerInventory;
-
-import ae2.helpers.externalstorage.GenericStackInv;
 import ae2.api.orientation.BlockOrientation;
+import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.api.HatchCapabilities;
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;

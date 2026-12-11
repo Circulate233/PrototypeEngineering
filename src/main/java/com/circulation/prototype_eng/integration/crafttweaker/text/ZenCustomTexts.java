@@ -1,14 +1,14 @@
 package com.circulation.prototype_eng.integration.crafttweaker.text;
 
-import net.minecraft.nbt.NBTException;
 import ae2.text.CustomTextComponents;
-import com.google.gson.JsonObject;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.data.IData;
 import crafttweaker.mc1120.data.NBTConverter;
 import net.minecraft.nbt.JsonToNBT;
+import net.minecraft.nbt.NBTException;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import stanhebben.zenscript.annotations.ZenClass;
@@ -25,7 +25,8 @@ public final class ZenCustomTexts {
     private static final Gson JSON = new Gson();
     private static final Map<String, ZenTextType> TYPES = new LinkedHashMap<>();
 
-    private ZenCustomTexts() {}
+    private ZenCustomTexts() {
+    }
 
     @ZenMethod
     public static ZenTextType register(String id, ZenTextRenderer renderer) {
@@ -44,8 +45,8 @@ public final class ZenCustomTexts {
 
     @ZenMethod
     public static synchronized ZenTextType register(String id, ZenTextRenderer renderer,
-            ZenTextJsonWriter jsonWriter, ZenTextJsonReader jsonReader,
-            ZenTextPacketWriter packetWriter, ZenTextPacketReader packetReader) {
+                                                    ZenTextJsonWriter jsonWriter, ZenTextJsonReader jsonReader,
+                                                    ZenTextPacketWriter packetWriter, ZenTextPacketReader packetReader) {
         var key = new ResourceLocation(id).toString();
         var type = new ZenTextType(key, renderer, jsonWriter, jsonReader, packetWriter, packetReader);
         CustomTextComponents.register(key, type::decodeJson, type::decodePacket);
@@ -65,13 +66,15 @@ public final class ZenCustomTexts {
 
     static JsonObject object(String json) {
         var value = JSON.fromJson(Objects.requireNonNull(json, "Text JSON"), JsonElement.class);
-        if (value == null || !value.isJsonObject()) throw new IllegalArgumentException("Custom text data must be a JSON object");
+        if (value == null || !value.isJsonObject())
+            throw new IllegalArgumentException("Custom text data must be a JSON object");
         return value.getAsJsonObject();
     }
 
     private static NBTTagCompound compound(IData data) {
         var tag = NBTConverter.from(data);
-        if (!(tag instanceof NBTTagCompound compound)) throw new IllegalArgumentException("Default custom text codec requires compound IData");
+        if (!(tag instanceof NBTTagCompound compound))
+            throw new IllegalArgumentException("Default custom text codec requires compound IData");
         return compound;
     }
 }

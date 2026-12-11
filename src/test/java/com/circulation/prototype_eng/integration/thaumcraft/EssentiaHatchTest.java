@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.thaumcraft;
 
-import ae2.api.config.Actionable;
 import ae2.api.AECapabilities;
+import ae2.api.config.Actionable;
 import ae2.api.networking.security.IActionSource;
 import ae2.api.stacks.AEKeyTypes;
 import ae2.api.stacks.GenericStack;
@@ -24,12 +24,12 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.SaveHandlerMP;
 import net.minecraft.world.storage.WorldInfo;
-import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.fml.common.Loader;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import thaumcraft.api.aspects.Aspect;
 import thaumcraft.common.tiles.essentia.TileTube;
@@ -41,7 +41,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EssentiaHatchTest {
     private static @Nullable Field installedModList;
@@ -61,6 +65,13 @@ class EssentiaHatchTest {
     @AfterAll
     static void undoFixture() throws IllegalAccessException {
         if (installedModList != null) installedModList.set(Loader.instance(), null);
+    }
+
+    private static void fillTube(TileTube tube, Aspect aspect) {
+        var tag = new NBTTagCompound();
+        tag.setString("type", aspect.getTag());
+        tag.setInteger("amount", 1);
+        tube.readSyncNBT(tag);
     }
 
     @Test
@@ -104,8 +115,13 @@ class EssentiaHatchTest {
         var input = direct.createHatch(null, direct.getDefaultState());
         var from = BlockPos.ORIGIN.offset(input.getForward());
         var tube = new TileTube() {
-            @Override public void syncTile(boolean rerender) { }
-            @Override public void markDirty() { }
+            @Override
+            public void syncTile(boolean rerender) {
+            }
+
+            @Override
+            public void markDirty() {
+            }
         };
         var world = new TubeWorld(Map.of(BlockPos.ORIGIN, input, from, tube));
         input.setWorld(world);
@@ -124,13 +140,6 @@ class EssentiaHatchTest {
         assertEquals(1, tube.getEssentiaAmount(input.getForward().getOpposite()));
         assertEquals(1, storage.amount(ThaumcraftIntegration.key(Aspect.FIRE)));
         assertSame(Aspect.AIR, input.getSuctionType(input.getForward()));
-    }
-
-    private static void fillTube(TileTube tube, Aspect aspect) {
-        var tag = new NBTTagCompound();
-        tag.setString("type", aspect.getTag());
-        tag.setInteger("amount", 1);
-        tube.readSyncNBT(tag);
     }
 
     @Test
@@ -237,10 +246,29 @@ class EssentiaHatchTest {
             this.tiles = tiles;
         }
 
-        @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
-        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
-        @Override public long getTotalWorldTime() { return 0; }
-        @Override public boolean isBlockLoaded(@NotNull BlockPos pos) { return true; }
-        @Override public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) { return tiles.get(pos); }
+        @Override
+        protected @NotNull IChunkProvider createChunkProvider() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
+            return true;
+        }
+
+        @Override
+        public long getTotalWorldTime() {
+            return 0;
+        }
+
+        @Override
+        public boolean isBlockLoaded(@NotNull BlockPos pos) {
+            return true;
+        }
+
+        @Override
+        public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) {
+            return tiles.get(pos);
+        }
     }
 }

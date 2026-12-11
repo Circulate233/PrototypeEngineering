@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.bloodmagic;
 
-import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.PrototypeEngineering;
+import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.block.HatchBlock;
 import net.minecraft.block.properties.PropertyEnum;
 import net.minecraft.block.state.BlockStateContainer;
@@ -36,15 +36,19 @@ public class BloodMagicHatchBlock extends HatchBlock<BloodMagicHatchTile> {
     }
 
     @Override
-    protected NBTTagCompound itemDropData(BloodMagicHatchTile tile) { return new NBTTagCompound(); }
+    protected NBTTagCompound itemDropData(BloodMagicHatchTile tile) {
+        return new NBTTagCompound();
+    }
 
     @Override
     public boolean onBlockActivated(@NotNull World world, @NotNull BlockPos pos, @NotNull IBlockState state, EntityPlayer player,
                                     @NotNull EnumHand hand, @NotNull EnumFacing side, float hitX, float hitY, float hitZ) {
-        if (kind != BloodMagicHatchTile.Kind.LIFE_ESSENCE || player.isSneaking() || !world.isBlockModifiable(player, pos)) return false;
+        if (kind != BloodMagicHatchTile.Kind.LIFE_ESSENCE || player.isSneaking() || !world.isBlockModifiable(player, pos))
+            return false;
         var tile = getTileEntity(world, pos);
         if (tile == null || tile.isInvalid()) return false;
-        if (!world.isRemote) player.openGui(PrototypeEngineering.instance, 0, world, pos.getX(), pos.getY(), pos.getZ());
+        if (!world.isRemote)
+            player.openGui(PrototypeEngineering.instance, 0, world, pos.getX(), pos.getY(), pos.getZ());
         return true;
     }
 

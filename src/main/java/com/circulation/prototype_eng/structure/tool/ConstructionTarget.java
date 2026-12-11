@@ -14,7 +14,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 
 public record ConstructionTarget(World world, BlockPos position, ResourceLocation binding, ResourceLocation structure,
-                                 LocalizationEnum name, BlockOrientation orientation, @Nullable MachineControllerHost controller,
+                                 LocalizationEnum name, BlockOrientation orientation,
+                                 @Nullable MachineControllerHost controller,
                                  IBlockState anchorState, StructureConstructionRegistry.@Nullable Entry external) {
     public static @Nullable ConstructionTarget resolve(World world, BlockPos position) {
         if (!world.isBlockLoaded(position, false)) return null;
@@ -54,7 +55,8 @@ public record ConstructionTarget(World world, BlockPos position, ResourceLocatio
         var state = world.getBlockState(position);
         if (state.getBlock() != anchorState.getBlock()) return false;
         var entry = state.equals(anchorState) ? external : StructureConstructionRegistry.INSTANCE.find(state);
-        if (entry == null || !entry.structure().equals(structure) || entry.fixed() != Objects.requireNonNull(external).fixed()) return false;
+        if (entry == null || !entry.structure().equals(structure) || entry.fixed() != Objects.requireNonNull(external).fixed())
+            return false;
         return entry.fixed() || entry.orientation(state, world.getTileEntity(position)) == orientation;
     }
 }

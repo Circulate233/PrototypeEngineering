@@ -27,7 +27,9 @@ public final class FtbOwnerTeamResolver implements OwnerTeamResolver {
         this.server = server;
     }
 
-    /** The built-in integrated-server team is a personal team for each member. */
+    /**
+     * The built-in integrated-server team is a personal team for each member.
+     */
     public static boolean personalTeam(ForgeTeam team) {
         return team.universe.server.isSinglePlayer() && team.type == TeamType.SERVER
             && SINGLEPLAYER_TEAM_NAME.equals(team.getId());
@@ -43,7 +45,9 @@ public final class FtbOwnerTeamResolver implements OwnerTeamResolver {
         return personal ? member.toString() : ftbId;
     }
 
-    /** Resolves a personal ID only while its owner still belongs to the default FTB team. */
+    /**
+     * Resolves a personal ID only while its owner still belongs to the default FTB team.
+     */
     public static @Nullable ForgePlayer personalOwner(Universe universe, String id) {
         final UUID owner;
         try {

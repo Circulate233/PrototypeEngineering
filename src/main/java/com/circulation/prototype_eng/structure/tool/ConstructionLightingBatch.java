@@ -27,6 +27,25 @@ final class ConstructionLightingBatch {
         return (int) (properties >> 32);
     }
 
+    private static void settleLight(Chunk chunk, BlockPos pos, long before) {
+        var world = chunk.getWorld();
+        try {
+            long after = lightProperties(chunk.getBlockState(pos), world, pos);
+            if (before == after) return;
+            int opacity = opacity(after);
+            // Vanilla only propagates a light change when the source differs from its computed brightness.
+            if (opacity(before) != opacity && world.provider.hasSkyLight()) {
+                int fixed = chunk.canSeeSky(pos) ? 15 : opacity >= 15 ? 0 : -1;
+                if (fixed < 0 || fixed != chunk.getLightFor(EnumSkyBlock.SKY, pos))
+                    world.checkLightFor(EnumSkyBlock.SKY, pos);
+            }
+            if (opacity >= 15 && (int) after == 0 && chunk.getLightFor(EnumSkyBlock.BLOCK, pos) == 0) return;
+            world.checkLightFor(EnumSkyBlock.BLOCK, pos);
+        } catch (RuntimeException failure) {
+            PrototypeEngineering.LOGGER.error("Construction lighting failed at {} in dimension {}", pos, world.provider.getDimension(), failure);
+        }
+    }
+
     void light(Chunk chunk, BlockPos pos, long before, long after) {
         if (before == after) return;
         var checks = lighting.get(chunk);
@@ -99,24 +118,6 @@ final class ConstructionLightingBatch {
             }
             checks.clear();
             freeLights.addLast(checks);
-        }
-    }
-
-    private static void settleLight(Chunk chunk, BlockPos pos, long before) {
-        var world = chunk.getWorld();
-        try {
-            long after = lightProperties(chunk.getBlockState(pos), world, pos);
-            if (before == after) return;
-            int opacity = opacity(after);
-            // Vanilla only propagates a light change when the source differs from its computed brightness.
-            if (opacity(before) != opacity && world.provider.hasSkyLight()) {
-                int fixed = chunk.canSeeSky(pos) ? 15 : opacity >= 15 ? 0 : -1;
-                if (fixed < 0 || fixed != chunk.getLightFor(EnumSkyBlock.SKY, pos)) world.checkLightFor(EnumSkyBlock.SKY, pos);
-            }
-            if (opacity >= 15 && (int) after == 0 && chunk.getLightFor(EnumSkyBlock.BLOCK, pos) == 0) return;
-            world.checkLightFor(EnumSkyBlock.BLOCK, pos);
-        } catch (RuntimeException failure) {
-            PrototypeEngineering.LOGGER.error("Construction lighting failed at {} in dimension {}", pos, world.provider.getDimension(), failure);
         }
     }
 

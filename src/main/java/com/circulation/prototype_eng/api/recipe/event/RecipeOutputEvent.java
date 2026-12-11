@@ -7,7 +7,8 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 
 import java.util.List;
 
-public record RecipeOutputEvent(RecipeProcess process, List<GenericStack> inputs, List<GenericStack> outputs) implements MachineEvent {
+public record RecipeOutputEvent(RecipeProcess process, List<GenericStack> inputs,
+                                List<GenericStack> outputs) implements MachineEvent {
     public RecipeOutputEvent {
         inputs = List.copyOf(inputs);
     }

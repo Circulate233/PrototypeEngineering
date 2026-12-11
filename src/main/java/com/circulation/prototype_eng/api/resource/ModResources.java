@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
-/** Scans only explicitly declared mod resource roots. */
+/**
+ * Scans only explicitly declared mod resource roots.
+ */
 public final class ModResources {
     public static final String ROOT = "prototype_eng/";
     public static final ModResources EMPTY = new ModResources(List.of());
@@ -26,25 +28,11 @@ public final class ModResources {
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/resources");
     private final List<Path> roots;
 
-    /** The completed root list is borrowed read-only. */
+    /**
+     * The completed root list is borrowed read-only.
+     */
     public ModResources(List<Path> roots) {
         this.roots = roots;
-    }
-
-    /** Readers are valid during the callback only and are closed by the scanner. */
-    public void visit(String directory, Visitor visitor) {
-        String prefix = ROOT + directory + "/";
-        for (int i = 0; i < roots.size(); i++) {
-            var root = roots.get(i);
-            try {
-                if (Files.isDirectory(root)) visitDirectory(root, prefix, visitor);
-                else visitJar(root, prefix, visitor);
-            } catch (IOException | RuntimeException failure) {
-                String message = "Cannot discover mod resources at " + root + " / " + prefix + ": " + failure.getMessage();
-                LOGGER.log(System.Logger.Level.ERROR, message, failure);
-                throw new IllegalStateException(message, failure);
-            }
-        }
     }
 
     private static void visitDirectory(Path root, String prefix, Visitor visitor) throws IOException {
@@ -106,6 +94,24 @@ public final class ModResources {
             if (segment.equals(".") || segment.equals(".."))
                 throw new IllegalArgumentException("Invalid mod resource path: " + name);
         return new ResourceLocation(namespace, path);
+    }
+
+    /**
+     * Readers are valid during the callback only and are closed by the scanner.
+     */
+    public void visit(String directory, Visitor visitor) {
+        String prefix = ROOT + directory + "/";
+        for (int i = 0; i < roots.size(); i++) {
+            var root = roots.get(i);
+            try {
+                if (Files.isDirectory(root)) visitDirectory(root, prefix, visitor);
+                else visitJar(root, prefix, visitor);
+            } catch (IOException | RuntimeException failure) {
+                String message = "Cannot discover mod resources at " + root + " / " + prefix + ": " + failure.getMessage();
+                LOGGER.log(System.Logger.Level.ERROR, message, failure);
+                throw new IllegalStateException(message, failure);
+            }
+        }
     }
 
     @FunctionalInterface

@@ -19,19 +19,36 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class CirculationFlowNetworksEnergyTest {
     private static final HandlerInvalidationSink SINK = new HandlerInvalidationSink() {
-        @Override public void invalidate() {}
-        @Override public void backendChanged() {}
-        @Override public void suspendUntilRebind() {}
+        @Override
+        public void invalidate() {
+        }
+
+        @Override
+        public void backendChanged() {
+        }
+
+        @Override
+        public void suspendUntilRebind() {
+        }
     };
 
     @BeforeAll
     static void registerHandlers() {
         RegistryEnergyHandler.registerEnergyHandler(new FEHandlerManager());
         CirculationFlowNetworksEnergy.register();
+    }
+
+    private static long read(EnergyAmount amount) {
+        try {
+            return amount.asLongExact();
+        } finally {
+            amount.recycle();
+        }
     }
 
     @Test
@@ -107,14 +124,6 @@ class CirculationFlowNetworksEnergyTest {
             assertEquals(10, read(handler.extractEnergy(amount, null)));
         } finally {
             handler.unbindBlockEntity();
-            amount.recycle();
-        }
-    }
-
-    private static long read(EnergyAmount amount) {
-        try {
-            return amount.asLongExact();
-        } finally {
             amount.recycle();
         }
     }

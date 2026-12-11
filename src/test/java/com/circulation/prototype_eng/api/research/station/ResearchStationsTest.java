@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.api.research.station;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import ae2.api.config.Actionable;
 import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.testsupport.TestResources;
@@ -10,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Objects;
 
 import static com.circulation.prototype_eng.api.research.station.StationFixtures.TYPE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ResearchStationsTest {
     @Test

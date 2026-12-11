@@ -60,6 +60,34 @@ public final class ResearchNodeIconRenderer {
     private int effectsLocation;
     private int textureLocation;
 
+    private static int compile(int type, String source) {
+        int shader = OpenGlHelper.glCreateShader(type);
+        byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer buffer = BufferUtils.createByteBuffer(bytes.length);
+        buffer.put(bytes).flip();
+        OpenGlHelper.glShaderSource(shader, buffer);
+        OpenGlHelper.glCompileShader(shader);
+        if (OpenGlHelper.glGetShaderi(shader, OpenGlHelper.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+            String log = OpenGlHelper.glGetShaderInfoLog(shader, 32768);
+            OpenGlHelper.glDeleteShader(shader);
+            throw new IllegalStateException(log);
+        }
+        return shader;
+    }
+
+    private static void drawDirect(Minecraft minecraft, ResearchIcon icon, float x, float y, float size) {
+        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        GlStateManager.pushMatrix();
+        try {
+            GlStateManager.translate(x, y, 0);
+            GlStateManager.scale(size / 16, size / 16, 1);
+            icon.draw(minecraft, 0, 0);
+        } finally {
+            GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+            GlStateManager.popMatrix();
+        }
+    }
+
     public void beginBatch() {
         state.capture();
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -121,21 +149,6 @@ public final class ResearchNodeIconRenderer {
             framebuffer.setFramebufferColor(0, 0, 0, 0);
             framebuffer.setFramebufferFilter(GL11.GL_NEAREST);
         }
-    }
-
-    private static int compile(int type, String source) {
-        int shader = OpenGlHelper.glCreateShader(type);
-        byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
-        ByteBuffer buffer = BufferUtils.createByteBuffer(bytes.length);
-        buffer.put(bytes).flip();
-        OpenGlHelper.glShaderSource(shader, buffer);
-        OpenGlHelper.glCompileShader(shader);
-        if (OpenGlHelper.glGetShaderi(shader, OpenGlHelper.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            String log = OpenGlHelper.glGetShaderInfoLog(shader, 32768);
-            OpenGlHelper.glDeleteShader(shader);
-            throw new IllegalStateException(log);
-        }
-        return shader;
     }
 
     private void captureIcon(Minecraft minecraft, ResearchIcon icon) {
@@ -210,19 +223,6 @@ public final class ResearchNodeIconRenderer {
         buffer.pos(x + size, y, 0).tex(1, 1).endVertex();
         buffer.pos(x, y, 0).tex(0, 1).endVertex();
         tessellator.draw();
-    }
-
-    private static void drawDirect(Minecraft minecraft, ResearchIcon icon, float x, float y, float size) {
-        GlStateManager.matrixMode(GL11.GL_MODELVIEW);
-        GlStateManager.pushMatrix();
-        try {
-            GlStateManager.translate(x, y, 0);
-            GlStateManager.scale(size / 16, size / 16, 1);
-            icon.draw(minecraft, 0, 0);
-        } finally {
-            GlStateManager.matrixMode(GL11.GL_MODELVIEW);
-            GlStateManager.popMatrix();
-        }
     }
 
     public void delete() {

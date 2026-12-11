@@ -1,14 +1,15 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
-import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
+import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.minecraft.CraftTweakerMC;
 import crafttweaker.api.player.IPlayer;
 import crafttweaker.api.world.IWorld;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenGetter;
 
 import java.util.Objects;
 

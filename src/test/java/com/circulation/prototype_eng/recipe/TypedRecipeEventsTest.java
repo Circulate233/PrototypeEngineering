@@ -5,23 +5,22 @@ import ae2.api.stacks.AEKeyType;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
+import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
+import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
-import java.util.Set;
-import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
-import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
@@ -43,10 +42,16 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TypedRecipeEventsTest {
     private static final KeyType TYPE = new KeyType("typed_event");
@@ -56,7 +61,8 @@ class TypedRecipeEventsTest {
     private static BufferedResourceHatch hatch(HatchMode mode) {
         var capacities = new Reference2LongArrayMap<AEKeyType>();
         capacities.put(TYPE, 100);
-        return new BufferedResourceHatch(mode, 2, capacities, () -> {});
+        return new BufferedResourceHatch(mode, 2, capacities, () -> {
+        });
     }
 
     private static ResourceLocation id(String path) {
@@ -67,19 +73,19 @@ class TypedRecipeEventsTest {
     void machineRejectionStopsLaterCallbacksAndFailureSuccessDoesNotCompleteRolledBackWork() {
         var callbacks = new ArrayList<String>();
         var type = MachineType.builder(id("ordered_machine"), RecipeText.Cancelled, id("shape"))
-            .onEvent(RecipeTickEvent.class, _ -> {
-                callbacks.add("reject");
-                return ProcessResult.failure(true, new TextComponentString("Rejected"));
-            })
-            .onEvent(RecipeTickEvent.class, _ -> {
-                callbacks.add("later-machine");
-                return ProcessResult.SUCCESS;
-            })
-            .onEvent(RecipeFailureEvent.class, event -> {
-                callbacks.add("failure");
-                assertEquals("Rejected", event.cause().getUnformattedText());
-                return ProcessResult.SUCCESS;
-            }).build();
+                              .onEvent(RecipeTickEvent.class, _ -> {
+                                  callbacks.add("reject");
+                                  return ProcessResult.failure(true, new TextComponentString("Rejected"));
+                              })
+                              .onEvent(RecipeTickEvent.class, _ -> {
+                                  callbacks.add("later-machine");
+                                  return ProcessResult.SUCCESS;
+                              })
+                              .onEvent(RecipeFailureEvent.class, event -> {
+                                  callbacks.add("failure");
+                                  assertEquals("Rejected", event.cause().getUnformattedText());
+                                  return ProcessResult.SUCCESS;
+                              }).build();
         var recipe = new RecipeBuilder(id("ordered_recipe"), 1)
             .onEvent(RecipeTickEvent.class, _ -> {
                 callbacks.add("later-recipe");
@@ -105,10 +111,23 @@ class TypedRecipeEventsTest {
             try {
                 var token = Objects.requireNonNull(stock.reserveExtract(stock.snapshot(), RAW, 2).reservation());
                 event.addTransaction(new RequirementTransaction() {
-                    @Override public ProcessResult result() { return ProcessResult.SUCCESS; }
-                    @Override public List<? extends ResourceReservation> reservations() { return List.of(token); }
-                    @Override public void commit() {}
-                    @Override public void rollback() {}
+                    @Override
+                    public ProcessResult result() {
+                        return ProcessResult.SUCCESS;
+                    }
+
+                    @Override
+                    public List<? extends ResourceReservation> reservations() {
+                        return List.of(token);
+                    }
+
+                    @Override
+                    public void commit() {
+                    }
+
+                    @Override
+                    public void rollback() {
+                    }
                 });
             } finally {
                 stock.context().unlock();
@@ -262,7 +281,7 @@ class TypedRecipeEventsTest {
                 return ProcessResult.SUCCESS;
             }).build();
         var codec = RecipeProcessNbt.builder(recipe, "rewind")
-            .resources(new ResourceKeyNbt(location -> location.equals(TYPE.getId()) ? TYPE : null)).build();
+                                    .resources(new ResourceKeyNbt(location -> location.equals(TYPE.getId()) ? TYPE : null)).build();
         var process = new RecipeProcess(machine, recipe, 33);
         assertSame(ProcessResult.SUCCESS, process.tick());
         assertSame(ProcessResult.SUCCESS, process.tick());
@@ -292,11 +311,11 @@ class TypedRecipeEventsTest {
         var machine = new MachineInstance();
         machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(output), List.of(), List.of()));
         var recipe = new RecipeBuilder(id("output"), 0).randomOutput(id("roll"), RESULT, 1, 3)
-            .onEvent(RecipeOutputEvent.class, event -> {
-                assertThrows(UnsupportedOperationException.class, () -> event.inputs().add(new GenericStack(RAW, 1)));
-                event.outputs().clear();
-                event.outputs().add(new GenericStack(RAW, 2));
-            }).build();
+                                                       .onEvent(RecipeOutputEvent.class, event -> {
+                                                           assertThrows(UnsupportedOperationException.class, () -> event.inputs().add(new GenericStack(RAW, 1)));
+                                                           event.outputs().clear();
+                                                           event.outputs().add(new GenericStack(RAW, 2));
+                                                       }).build();
         var copy = RecipeBuilder.from(recipe).build();
         assertEquals(recipe.events(), copy.events());
         assertSame(ProcessResult.SUCCESS, new RecipeProcess(machine, copy, 7).tick());

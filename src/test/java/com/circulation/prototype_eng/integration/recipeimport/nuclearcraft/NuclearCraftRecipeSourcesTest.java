@@ -53,6 +53,42 @@ class NuclearCraftRecipeSourcesTest {
         Bootstrap.register();
     }
 
+    private static List<DynamicInputGroup> inputs(MachineRecipe recipe) {
+        var result = new ObjectArrayList<DynamicInputGroup>();
+        for (var requirement : recipe.orderedRequirements()) {
+            if (requirement.type() == RecipeRequirements.RESOURCES)
+                result.addAll(((ResourceRequirement) requirement.payload()).dynamicInputs());
+        }
+        return result;
+    }
+
+    private static RecipeBuilder materialOnly(MachineRecipe source) {
+        var result = new RecipeBuilder(source.id(), 0);
+        for (var requirement : source.orderedRequirements())
+            if (requirement.type() == RecipeRequirements.RESOURCES) result.addRequirement(requirement);
+        return result;
+    }
+
+    private static RecipeProcess process(MachineRecipe recipe,
+                                         BufferedResourceHatch input, BufferedResourceHatch output, long seed) {
+        var owner = new MachineInstance();
+        owner.components().put(MachineHatches.TYPE, new MachineHatches(
+            input == null ? List.of(output) : List.of(input, output), List.of(), List.of()));
+        return new RecipeProcess(owner, recipe, seed);
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode, int slots) {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(AEKeyType.items(), 1000);
+        capacities.put(AEKeyType.fluids(), 1000);
+        return new BufferedResourceHatch(mode, slots, capacities, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("nc_import_test", path);
+    }
+
     @Test
     void expandsDifferentQuantityAlternativesAndRetainsBothItemAndFluidInputs() {
         var items = new ItemArrayIngredient(new ItemIngredient(new ItemStack(Items.IRON_INGOT, 2)),
@@ -177,41 +213,5 @@ class NuclearCraftRecipeSourcesTest {
             () -> NuclearCraftRecipeSources.convert(id("failed"), "infuser", 0, ordinary, 8, 4, (_, _, _, _, _) -> {
                 throw failure;
             })));
-    }
-
-    private static List<DynamicInputGroup> inputs(MachineRecipe recipe) {
-        var result = new ObjectArrayList<DynamicInputGroup>();
-        for (var requirement : recipe.orderedRequirements()) {
-            if (requirement.type() == RecipeRequirements.RESOURCES)
-                result.addAll(((ResourceRequirement) requirement.payload()).dynamicInputs());
-        }
-        return result;
-    }
-
-    private static RecipeBuilder materialOnly(MachineRecipe source) {
-        var result = new RecipeBuilder(source.id(), 0);
-        for (var requirement : source.orderedRequirements())
-            if (requirement.type() == RecipeRequirements.RESOURCES) result.addRequirement(requirement);
-        return result;
-    }
-
-    private static RecipeProcess process(MachineRecipe recipe,
-                                         BufferedResourceHatch input, BufferedResourceHatch output, long seed) {
-        var owner = new MachineInstance();
-        owner.components().put(MachineHatches.TYPE, new MachineHatches(
-            input == null ? List.of(output) : List.of(input, output), List.of(), List.of()));
-        return new RecipeProcess(owner, recipe, seed);
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode, int slots) {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(AEKeyType.items(), 1000);
-        capacities.put(AEKeyType.fluids(), 1000);
-        return new BufferedResourceHatch(mode, slots, capacities, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("nc_import_test", path);
     }
 }

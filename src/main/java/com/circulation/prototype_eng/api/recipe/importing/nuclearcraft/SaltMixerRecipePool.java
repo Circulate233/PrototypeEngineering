@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class SaltMixerRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras);
-    }
-
     @SuppressWarnings("unused")
     public SaltMixerRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class SaltMixerRecipePool extends ImportedRecipePool {
     @Override
     public SaltMixerRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new SaltMixerRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras);
     }
 }

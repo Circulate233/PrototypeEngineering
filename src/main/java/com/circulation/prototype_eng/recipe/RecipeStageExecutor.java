@@ -1,11 +1,10 @@
 package com.circulation.prototype_eng.recipe;
 
-import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
-
 import com.circulation.prototype_eng.api.machine.attribute.MachineAttributes;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
@@ -730,6 +729,15 @@ public final class RecipeStageExecutor {
             eventsStarted = eventsFinished = !RecipeEvents.present(process);
         }
 
+        private static boolean applyReservedSources(ResourceBatch batch) {
+            var sources = batch.sources();
+            for (int index = 0; index < sources.size(); index++) {
+                var source = sources.get(index);
+                if (source.state() == ResourceBatch.SourceState.RESERVED && !source.apply()) return false;
+            }
+            return true;
+        }
+
         public boolean rejectCleanupCandidatesWithinBudget(RecipeWorkBudget budget) {
             requireOwner();
             if (cleanupRejectionComplete) return true;
@@ -1007,7 +1015,10 @@ public final class RecipeStageExecutor {
                         break;
                     }
                     if (!eventsStarted) {
-                        if (!takeWork()) { workPending = true; break; }
+                        if (!takeWork()) {
+                            workPending = true;
+                            break;
+                        }
                         eventsStarted = true;
                         capture(RecipeEvents.before(process, stage));
                         if (capturing != null) workPending = true;
@@ -1021,7 +1032,10 @@ public final class RecipeStageExecutor {
                             if (capturing != null) workPending = true;
                         }
                         if (capturing == null && !eventsFinished) {
-                            if (!takeWork()) { workPending = true; break; }
+                            if (!takeWork()) {
+                                workPending = true;
+                                break;
+                            }
                             eventsFinished = true;
                             capture(RecipeEvents.tail(process, stage));
                             if (capturing != null) workPending = true;
@@ -1434,15 +1448,6 @@ public final class RecipeStageExecutor {
             } finally {
                 executing = false;
             }
-        }
-
-        private static boolean applyReservedSources(ResourceBatch batch) {
-            var sources = batch.sources();
-            for (int index = 0; index < sources.size(); index++) {
-                var source = sources.get(index);
-                if (source.state() == ResourceBatch.SourceState.RESERVED && !source.apply()) return false;
-            }
-            return true;
         }
 
         private ProcessResult settleSequentially(boolean probe) {

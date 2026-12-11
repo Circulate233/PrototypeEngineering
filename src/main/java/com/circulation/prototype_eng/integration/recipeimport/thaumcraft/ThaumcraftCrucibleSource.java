@@ -39,13 +39,14 @@ public final class ThaumcraftCrucibleSource {
                 PrototypeEngineering.LOGGER.error("Rejected Thaumcraft crucible recipe {} in pool {}", entry.getKey(), poolId, failure);
                 continue;
             }
-            if (onCreate == null || onCreate.create(recipe, entry.getKey(), source.getAspects().copy(), source.getResearch())) result.add(recipe.build());
+            if (onCreate == null || onCreate.create(recipe, entry.getKey(), source.getAspects().copy(), source.getResearch()))
+                result.add(recipe.build());
         }
         return result;
     }
 
     static List<MachineRecipe> convert(ResourceLocation id, ResourceLocation sourceId, CrucibleRecipe source,
-        @Nullable CrucibleRecipePool.OnCreate onCreate) {
+                                       @Nullable CrucibleRecipePool.OnCreate onCreate) {
         var recipe = draft(id, source);
         return onCreate == null || onCreate.create(recipe, sourceId, source.getAspects().copy(), source.getResearch())
             ? List.of(recipe.build()) : List.of();

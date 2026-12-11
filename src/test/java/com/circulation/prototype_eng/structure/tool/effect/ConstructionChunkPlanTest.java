@@ -12,6 +12,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConstructionChunkPlanTest {
+    private static ConstructionChunkPlan plan(LongArrayList positions) {
+        var builder = new ConstructionChunkPlan.Builder(positions);
+        boolean done;
+        do {
+            done = builder.step();
+        } while (!done);
+        return builder.result();
+    }
+
+    private static LongArrayList row(int count) {
+        var positions = new LongArrayList(count);
+        for (int x = 0; x < count; x++) positions.add(new BlockPos(x, 64, 0).toLong());
+        return positions;
+    }
+
     @Test
     void emptyPlacementPlanContainsNoAnimationChunks() {
         assertEquals(0, plan(new LongArrayList()).size());
@@ -62,8 +77,10 @@ class ConstructionChunkPlanTest {
     void eachChunkInAConnectedStructureIsFaceConnected() {
         int width = 30, depth = 25, height = 3;
         var positions = new LongArrayList(width * depth * height);
-        for (int y = 0; y < height; y++) for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++)
-            positions.add(new BlockPos(x, y + 64, z).toLong());
+        for (int y = 0; y < height; y++)
+            for (int z = 0; z < depth; z++)
+                for (int x = 0; x < width; x++)
+                    positions.add(new BlockPos(x, y + 64, z).toLong());
         var plan = plan(positions);
         assertTrue(plan.size() >= (positions.size() + ConstructionChunkPlan.TARGET_BLOCKS - 1) / ConstructionChunkPlan.TARGET_BLOCKS);
         assertTrue(plan.size() <= ConstructionChunkPlan.MAX_CHUNKS);
@@ -91,8 +108,9 @@ class ConstructionChunkPlanTest {
     @Test
     void moreThanThirtyTwoDetachedPartsShareGroupsWithoutAnOversizedLastGroup() {
         var positions = new LongArrayList();
-        for (int x = 0; x < 450; x++) for (int z = 0; z < 40; z++)
-            positions.add(new BlockPos(-800 + x * 2, 64, -64 + z * 2).toLong());
+        for (int x = 0; x < 450; x++)
+            for (int z = 0; z < 40; z++)
+                positions.add(new BlockPos(-800 + x * 2, 64, -64 + z * 2).toLong());
         var plan = plan(positions);
         int minimumCapacity = positions.size() / ConstructionChunkPlan.MAX_CHUNKS;
         int[] counts = new int[plan.size()];
@@ -105,26 +123,13 @@ class ConstructionChunkPlanTest {
         int width = 29, depth = 23, height = 4;
         int layer = width * depth;
         var positions = new LongArrayList();
-        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) for (int z = 0; z < depth; z++)
-            positions.add(new BlockPos(x - 20, 70 + y, z - 20).toLong());
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                for (int z = 0; z < depth; z++)
+                    positions.add(new BlockPos(x - 20, 70 + y, z - 20).toLong());
         var plan = plan(positions);
         for (int i = layer; i < positions.size(); i++)
             assertTrue(plan.chunkAt(i - layer) <= plan.chunkAt(i));
-    }
-
-    private static ConstructionChunkPlan plan(LongArrayList positions) {
-        var builder = new ConstructionChunkPlan.Builder(positions);
-        boolean done;
-        do {
-            done = builder.step();
-        } while (!done);
-        return builder.result();
-    }
-
-    private static LongArrayList row(int count) {
-        var positions = new LongArrayList(count);
-        for (int x = 0; x < count; x++) positions.add(new BlockPos(x, 64, 0).toLong());
-        return positions;
     }
 
 }

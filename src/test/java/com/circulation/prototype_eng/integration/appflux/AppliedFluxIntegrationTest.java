@@ -60,7 +60,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AppliedFluxIntegrationTest {
     private static final KeyType MATERIALS = new KeyType("appflux_materials");
@@ -105,7 +111,8 @@ class AppliedFluxIntegrationTest {
         var capacities = new Reference2LongArrayMap<AEKeyType>();
         capacities.put(FluxKeyType.TYPE, Long.MAX_VALUE);
         capacities.put(MATERIALS, 100);
-        return new BufferedResourceHatch(mode, 2, capacities, () -> {});
+        return new BufferedResourceHatch(mode, 2, capacities, () -> {
+        });
     }
 
     private static EnergyInput energy(ResourceHatch hatch) {
@@ -130,7 +137,8 @@ class AppliedFluxIntegrationTest {
         assertEquals(79, output.amount(AppliedFluxIntegration.FE));
         assertNull(HatchCapabilities.findEnergyInput(tile, EnumFacing.SOUTH));
         assertNull(AppliedFluxIntegration.energyInput(hatch(HatchMode.OUTPUT)));
-        var nativeEnergy = new EnergyBuffer(50, () -> {});
+        var nativeEnergy = new EnergyBuffer(50, () -> {
+        });
         assertSame(nativeEnergy, HatchCapabilities.findEnergyInput(new ExternalTile(resource, nativeEnergy), null));
         tile.invalidate();
         assertNull(HatchCapabilities.findEnergyInput(tile, null));
@@ -165,7 +173,8 @@ class AppliedFluxIntegrationTest {
         storage.insert(MATERIAL, 3, Actionable.MODULATE);
         storage.insert(AppliedFluxIntegration.FE, 15, Actionable.MODULATE);
         Objects.requireNonNull(resource.output()).insert(AppliedFluxIntegration.FE, 400, Actionable.MODULATE);
-        var nativeEnergy = new EnergyBuffer(100, () -> {});
+        var nativeEnergy = new EnergyBuffer(100, () -> {
+        });
         nativeEnergy.receiveEnergy(2, Actionable.MODULATE);
         var view = energy(resource);
         var owner = new MachineInstance();
@@ -192,7 +201,7 @@ class AppliedFluxIntegrationTest {
     void formedMachineScansAndCompletesEnergyRecipeWithoutAnIndependentEnergyHatch() {
         var source = new RecipeRegistry();
         var type = MachineType.builder(id("machine"), RecipeText.Cancelled, id("shape"))
-            .recipePool(id("pool")).processing(source, new ScanLimits(4, 4)).build();
+                              .recipePool(id("pool")).processing(source, new ScanLimits(4, 4)).build();
         var recipe = new MachineRecipe(id("powered"), 3, List.of(
             RecipeRequirements.ENERGY.requirement(id("power"), new EnergyRequirement(5, 2, 0, 0, false))));
         source.register(new DefaultRecipePool(id("pool"), "pool", List.of(recipe)));
@@ -254,30 +263,58 @@ class AppliedFluxIntegrationTest {
 
     private static final class MutableHatch implements ResourceHatch {
         private ResourceStorage storage;
-        private MutableHatch(ResourceStorage storage) { this.storage = storage; }
-        @Override public ResourceStorage input() { return storage; }
-        @Override public @Nullable ResourceStorage output() { return null; }
-        @Override public boolean isValid() { return true; }
+
+        private MutableHatch(ResourceStorage storage) {
+            this.storage = storage;
+        }
+
+        @Override
+        public ResourceStorage input() {
+            return storage;
+        }
+
+        @Override
+        public @Nullable ResourceStorage output() {
+            return null;
+        }
+
+        @Override
+        public boolean isValid() {
+            return true;
+        }
     }
 
     private static final class ExternalTile extends TileEntity {
         private final ResourceHatch resource;
         private final @Nullable EnergyInput nativeEnergy;
+
         private ExternalTile(ResourceHatch resource, @Nullable EnergyInput nativeEnergy) {
             this.resource = resource;
             this.nativeEnergy = nativeEnergy;
         }
+
         @Override
         public <T> @Nullable T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing side) {
             if (capability == HatchCapabilities.ENERGY_INPUT) return HatchCapabilities.ENERGY_INPUT.cast(nativeEnergy);
-            if (capability == HatchCapabilities.RESOURCE && side != EnumFacing.SOUTH) return HatchCapabilities.RESOURCE.cast(resource);
+            if (capability == HatchCapabilities.RESOURCE && side != EnumFacing.SOUTH)
+                return HatchCapabilities.RESOURCE.cast(resource);
             return null;
         }
     }
 
     private static final class Host implements MachineLifecycleHost {
-        @Override public MachineIdentity identity() { return new MachineIdentity(id("machine"), 0, BlockPos.ORIGIN); }
-        @Override public World world() { throw new AssertionError("Logical assembly does not access World"); }
-        @Override public void requireServerThread() { }
+        @Override
+        public MachineIdentity identity() {
+            return new MachineIdentity(id("machine"), 0, BlockPos.ORIGIN);
+        }
+
+        @Override
+        public World world() {
+            throw new AssertionError("Logical assembly does not access World");
+        }
+
+        @Override
+        public void requireServerThread() {
+        }
     }
 }

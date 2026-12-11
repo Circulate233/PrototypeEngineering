@@ -16,7 +16,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/** Client-thread cache shared by node names, details and the language editor. */
+/**
+ * Client-thread cache shared by node names, details and the language editor.
+ */
 public final class ClientResearchTranslations implements ResearchContentLoader.TranslationSource {
     private static final Gson GSON = new Gson();
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/research_content");

@@ -33,7 +33,8 @@ public final class ConstructionConfig {
         var config = read();
         var budget = property(config);
         int requested = budget.getInt(0);
-        if (requested < 1) throw new IllegalArgumentException(CATEGORY + "." + KEY + " must be a positive integer: " + budget.getString());
+        if (requested < 1)
+            throw new IllegalArgumentException(CATEGORY + "." + KEY + " must be a positive integer: " + budget.getString());
         return apply(config, requested);
     }
 
@@ -62,9 +63,11 @@ public final class ConstructionConfig {
     }
 
     private static Configuration read() throws IOException {
-        if (configurationFile == null) throw new IllegalStateException("Construction configuration has not been loaded");
+        if (configurationFile == null)
+            throw new IllegalStateException("Construction configuration has not been loaded");
         var config = new Configuration(configurationFile);
-        if (!configurationFile.isFile() || !configurationFile.canRead()) throw new IOException("Could not read " + configurationFile);
+        if (!configurationFile.isFile() || !configurationFile.canRead())
+            throw new IOException("Could not read " + configurationFile);
         return config;
     }
 

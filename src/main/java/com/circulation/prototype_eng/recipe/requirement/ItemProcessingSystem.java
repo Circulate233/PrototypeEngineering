@@ -56,7 +56,8 @@ public final class ItemProcessingSystem implements RecipeRequirementSystem<ItemP
                     remaining = count > remaining / burn ? 0 : remaining - count * burn;
                     if (stack.getItem().hasContainerItem(stack)) {
                         var remainder = stack.getItem().getContainerItem(stack);
-                        if (!remainder.isEmpty()) ResourceRequirementSystem.addChecked(returns, AEItemKey.of(remainder), Math.multiplyExact(count, remainder.getCount()));
+                        if (!remainder.isEmpty())
+                            ResourceRequirementSystem.addChecked(returns, AEItemKey.of(remainder), Math.multiplyExact(count, remainder.getCount()));
                     }
                 }
                 case ItemProcessingRequirement.Tool tool -> {
@@ -73,7 +74,8 @@ public final class ItemProcessingSystem implements RecipeRequirementSystem<ItemP
             consumption.addTo(item, count);
             if (remaining == 0) break;
         }
-        if (remaining != 0) return new ReservedRequirement(RecipeText.ResourcesMissing.blocked(id, Long.toString(remaining)), List.of());
+        if (remaining != 0)
+            return new ReservedRequirement(RecipeText.ResourcesMissing.blocked(id, Long.toString(remaining)), List.of());
         var tokens = new ObjectArrayList<ResourceReservation>();
         try {
             var result = ResourceRequirementSystem.reserve(hatches, consumption, true, true, false, id, tokens);

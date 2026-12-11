@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.machine;
 
-import net.minecraft.world.World;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineController;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
@@ -20,6 +19,7 @@ import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
 import com.circulation.prototype_eng.structure.StructureRefresh;
 import com.circulation.prototype_eng.structure.reload.ServerStructureReloads;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;

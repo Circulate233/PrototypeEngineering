@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.nuclearcraft;
 
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.RockCrusherRecipePool;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ZenImportData;
 import crafttweaker.annotations.ZenRegister;
 import net.minecraft.util.ResourceLocation;

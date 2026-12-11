@@ -42,6 +42,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProbeInfoRegistryTest {
+    private static NBTTagCompound roundTrip(NBTTagCompound source) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new DataOutputStream(bytes)) {
+            CompressedStreamTools.write(source, output);
+        }
+        try (var input = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            return CompressedStreamTools.read(input);
+        }
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("top_registry_test", path);
+    }
+
     @Test
     void independentProviderScopesSurviveSerializationAndRenderCapturedValuesInRegistrationOrder() throws IOException {
         var registry = new ProbeInfoRegistry();
@@ -95,9 +109,12 @@ class ProbeInfoRegistryTest {
     void replacementPreservesEveryOtherMatchingProviderAndDoesNotAffectUnmatchedEntities() {
         var registry = new ProbeInfoRegistry();
         var tooltip = new RecordingTooltip();
-        registry.registerBlockEntity(BaseTile.class, APPEND, (_, _, _) -> {}, (_, _, builder) -> builder.addLine("before"));
-        registry.registerBlockEntity(ChildTile.class, REPLACE, (_, _, _) -> {}, (_, _, builder) -> builder.addLine("replacement"));
-        registry.registerBlockEntity(TileEntity.class, APPEND, (_, _, _) -> {}, (_, _, builder) -> builder.addLine("after"));
+        registry.registerBlockEntity(BaseTile.class, APPEND, (_, _, _) -> {
+        }, (_, _, builder) -> builder.addLine("before"));
+        registry.registerBlockEntity(ChildTile.class, REPLACE, (_, _, _) -> {
+        }, (_, _, builder) -> builder.addLine("replacement"));
+        registry.registerBlockEntity(TileEntity.class, APPEND, (_, _, _) -> {
+        }, (_, _, builder) -> builder.addLine("after"));
         registry.freeze();
         var tile = new ChildTile();
         var result = registry.capture(tile, null);
@@ -168,8 +185,12 @@ class ProbeInfoRegistryTest {
         var registry = new ProbeInfoRegistry();
         var registered = MachineType.builder(id("registered"), MachineGuiText.MainPage, id("structure")).build();
         var other = MachineType.builder(id("other"), MachineGuiText.MainPage, id("structure")).build();
-        registry.registerMachine(registered.id(), APPEND, (_, _, _) -> {}, (_, _, _) -> {});
-        registry.registerBlockEntity(BaseTile.class, APPEND, (_, _, _) -> {}, (_, _, _) -> {});
+        registry.registerMachine(registered.id(), APPEND, (_, _, _) -> {
+        }, (_, _, _) -> {
+        });
+        registry.registerBlockEntity(BaseTile.class, APPEND, (_, _, _) -> {
+        }, (_, _, _) -> {
+        });
         registry.freeze();
         assertTrue(registry.hasProviders(new ControllerTile(registered)));
         assertFalse(registry.hasProviders(new ControllerTile(other)));
@@ -180,8 +201,10 @@ class ProbeInfoRegistryTest {
     @Test
     void registrationFreezesBeforeUseAndRejectsDuplicateTargets() {
         var registry = new ProbeInfoRegistry();
-        ServerDataProvider<Object> dataProvider = (_, _, _) -> {};
-        BodyProvider<Object> bodyProvider = (_, _, _) -> {};
+        ServerDataProvider<Object> dataProvider = (_, _, _) -> {
+        };
+        BodyProvider<Object> bodyProvider = (_, _, _) -> {
+        };
         var tile = new OtherTile();
         var context = new TooltipContext(new NBTTagCompound(), Vec3d.ZERO, null);
         var tooltip = new RecordingTooltip();
@@ -202,8 +225,10 @@ class ProbeInfoRegistryTest {
     @Test
     void nullRegistrationInputsAndNullRequestInputsFailExplicitly() {
         var registry = new ProbeInfoRegistry();
-        ServerDataProvider<Object> dataProvider = (_, _, _) -> {};
-        BodyProvider<Object> bodyProvider = (_, _, _) -> {};
+        ServerDataProvider<Object> dataProvider = (_, _, _) -> {
+        };
+        BodyProvider<Object> bodyProvider = (_, _, _) -> {
+        };
         assertThrows(NullPointerException.class, () -> registry.registerMachine(null, APPEND, dataProvider, bodyProvider));
         assertThrows(NullPointerException.class, () -> registry.registerMachine(id("mode"), null, dataProvider, bodyProvider));
         assertThrows(NullPointerException.class, () -> registry.registerMachine(id("data"), APPEND, null, bodyProvider));
@@ -238,20 +263,6 @@ class ProbeInfoRegistryTest {
         var tooltip = new RecordingTooltip();
         registry.buildTooltip(tile, new TooltipContext(captured, Vec3d.ZERO, null), tooltip);
         assertTrue(tooltip.lines.isEmpty());
-    }
-
-    private static NBTTagCompound roundTrip(NBTTagCompound source) throws IOException {
-        var bytes = new ByteArrayOutputStream();
-        try (var output = new DataOutputStream(bytes)) {
-            CompressedStreamTools.write(source, output);
-        }
-        try (var input = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-            return CompressedStreamTools.read(input);
-        }
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("top_registry_test", path);
     }
 
     private static final class RecordingTooltip implements TooltipBuilder {

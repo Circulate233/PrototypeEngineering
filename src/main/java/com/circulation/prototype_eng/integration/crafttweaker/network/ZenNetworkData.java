@@ -1,9 +1,11 @@
 package com.circulation.prototype_eng.integration.crafttweaker.network;
 
 import com.circulation.prototype_eng.api.network.NetworkData;
-import net.minecraft.util.ResourceLocation;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
+import net.minecraft.util.ResourceLocation;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenGetter;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.network.Data")

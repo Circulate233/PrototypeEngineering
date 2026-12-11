@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class CompactorCoinRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int energy);
-    }
-
     @SuppressWarnings("unused")
     public CompactorCoinRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class CompactorCoinRecipePool extends ImportedRecipePool {
     @Override
     public CompactorCoinRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new CompactorCoinRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int energy);
     }
 }

@@ -1,8 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
+import ae2.api.integrations.igtooltip.styles.Alignment;
+import ae2.api.integrations.igtooltip.styles.LayoutStyle;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
-import ae2.api.integrations.igtooltip.styles.*;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Locale;
 
@@ -12,13 +14,13 @@ import java.util.Locale;
 public final class ZenProbeLayoutStyle {
     private final LayoutStyle value = new LayoutStyle();
 
-    public LayoutStyle value() {
-        return value;
-    }
-
     @ZenMethod
     public static ZenProbeLayoutStyle create() {
         return new ZenProbeLayoutStyle();
+    }
+
+    public LayoutStyle value() {
+        return value;
     }
 
     @ZenMethod

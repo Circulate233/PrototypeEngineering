@@ -28,6 +28,31 @@ class ServerResearchCatalogTest {
     @TempDir
     Path config;
 
+    private static List<String> pageIds(ResearchOverviewLayout layout) {
+        return layout.pages().stream().map(ResearchOverviewLayout.Page::id).toList();
+    }
+
+    private static ResourceLocation id(String namespace, String path) {
+        return new ResourceLocation(namespace, path);
+    }
+
+    private static ResearchLevelStage.Builder stage(int max) {
+        return ResearchLevelStage.builder(1, max).durationTicks(10).researchTier(0)
+                                 .resourceFormula(ResearchResourceFormula.builder().build());
+    }
+
+    private static ResearchDefinition definition(ResourceLocation id, ResearchVisibility visibility, ResearchLevelStage.Builder stage) {
+        var value = stage.build();
+        return ResearchDefinition.builder(id).maxLevel(value.lastLevel()).visibility(visibility).stage(value).build();
+    }
+
+    private static ResearchRegistry registry(ResearchDefinition... definitions) {
+        var registry = new ResearchRegistry();
+        for (var definition : definitions) registry.register(definition);
+        registry.freeze();
+        return registry;
+    }
+
     @Test
     void filtersEveryHiddenDependencyIncludingAcrossPagesAndEvaluatesEachTeamSeparately() {
         var basic = id("start", "basic");
@@ -198,31 +223,6 @@ class ServerResearchCatalogTest {
         assertEquals(revision, catalog.revision());
         assertEquals(before, catalog.layout(Set.of(first, second), true));
         assertTrue(new ResearchContentLoader(config).pageIds().isEmpty());
-    }
-
-    private static List<String> pageIds(ResearchOverviewLayout layout) {
-        return layout.pages().stream().map(ResearchOverviewLayout.Page::id).toList();
-    }
-
-    private static ResourceLocation id(String namespace, String path) {
-        return new ResourceLocation(namespace, path);
-    }
-
-    private static ResearchLevelStage.Builder stage(int max) {
-        return ResearchLevelStage.builder(1, max).durationTicks(10).researchTier(0)
-                                 .resourceFormula(ResearchResourceFormula.builder().build());
-    }
-
-    private static ResearchDefinition definition(ResourceLocation id, ResearchVisibility visibility, ResearchLevelStage.Builder stage) {
-        var value = stage.build();
-        return ResearchDefinition.builder(id).maxLevel(value.lastLevel()).visibility(visibility).stage(value).build();
-    }
-
-    private static ResearchRegistry registry(ResearchDefinition... definitions) {
-        var registry = new ResearchRegistry();
-        for (var definition : definitions) registry.register(definition);
-        registry.freeze();
-        return registry;
     }
 
 }

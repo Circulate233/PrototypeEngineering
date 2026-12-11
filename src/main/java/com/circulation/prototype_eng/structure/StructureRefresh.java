@@ -4,8 +4,8 @@ import com.circulation.prototype_eng.api.energy.EnergyInput;
 import com.circulation.prototype_eng.api.energy.EnergyOutput;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.structure.MachineStructureHost;
 import com.circulation.prototype_eng.api.structure.StructureAssembly;
@@ -18,8 +18,8 @@ import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
 import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.api.structure.StructureOperation;
 import com.circulation.prototype_eng.api.structure.StructurePlan;
-import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructurePredicateResult;
+import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -57,11 +57,6 @@ public final class StructureRefresh {
     private StructurePlan cachedPlan;
     private @Nullable StructureReadPlan observedReads;
     private @Nullable StructureConfiguration observedConfiguration;
-
-    public boolean affected(BlockPos position) {
-        host.requireServerThread();
-        return observedReads != null && observedConfiguration == host.structureConfiguration() && observedReads.affects(position);
-    }
 
     public StructureRefresh(MachineLifecycle lifecycle, MachineStructureHost host) {
         this(lifecycle, host, () -> true);
@@ -134,6 +129,11 @@ public final class StructureRefresh {
                 }
             }
         };
+    }
+
+    public boolean affected(BlockPos position) {
+        host.requireServerThread();
+        return observedReads != null && observedConfiguration == host.structureConfiguration() && observedReads.affects(position);
     }
 
     /**

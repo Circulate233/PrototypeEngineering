@@ -60,7 +60,8 @@ public final class ProcessResultNbt implements NbtCodec<ProcessResult> {
         }
         var reason = tag.getString("Reason");
         return switch (kind) {
-            case "BLOCKED" -> new ProcessResult.Blocked(reason, arguments, tag.getString("Message"), tag.getBoolean("Failed"));
+            case "BLOCKED" ->
+                new ProcessResult.Blocked(reason, arguments, tag.getString("Message"), tag.getBoolean("Failed"));
             case "FAILURE" -> new ProcessResult.Failure(reason, arguments, tag.getString("Message"));
             default -> throw new IllegalArgumentException("Unknown saved process result");
         };

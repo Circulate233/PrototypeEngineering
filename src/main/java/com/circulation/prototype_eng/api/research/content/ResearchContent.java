@@ -6,7 +6,9 @@ import it.unimi.dsi.fastutil.objects.ObjectList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-/** Loaded collections and icon JSON are borrowed read-only. */
+/**
+ * Loaded collections and icon JSON are borrowed read-only.
+ */
 public record ResearchContent(String title, String summary, ObjectList<String> description,
                               @Nullable JsonObject icon, Object2ObjectMap<ResourceLocation, Reward> rewards) {
     public Reward reward(ResourceLocation groupId) {

@@ -14,20 +14,6 @@ final class DeviceGuiDraw {
     static final int LINE_HEIGHT = 10;
     private static final String ELLIPSIS = "...";
 
-    enum Tone {
-        GOOD(DeviceGuiDraw.GOOD, 0xc2d4c5, 0x8fb095),
-        WAIT(DeviceGuiDraw.WAIT, 0xddd2b6, 0xb9a77a),
-        BAD(DeviceGuiDraw.BAD, 0xdcc3c6, 0xc09398);
-
-        final int text, background, border;
-
-        Tone(int text, int background, int border) {
-            this.text = text;
-            this.background = background;
-            this.border = border;
-        }
-    }
-
     private DeviceGuiDraw() {
     }
 
@@ -104,5 +90,19 @@ final class DeviceGuiDraw {
         rect(x, y, 1, size, LINE);
         rect(x, y + size - 1, size, 1, LIGHT);
         rect(x + size - 1, y, 1, size, LIGHT);
+    }
+
+    enum Tone {
+        GOOD(DeviceGuiDraw.GOOD, 0xc2d4c5, 0x8fb095),
+        WAIT(DeviceGuiDraw.WAIT, 0xddd2b6, 0xb9a77a),
+        BAD(DeviceGuiDraw.BAD, 0xdcc3c6, 0xc09398);
+
+        final int text, background, border;
+
+        Tone(int text, int background, int border) {
+            this.text = text;
+            this.background = background;
+            this.border = border;
+        }
     }
 }

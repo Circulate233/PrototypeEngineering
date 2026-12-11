@@ -19,11 +19,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AstralSourcesTest {
     private static final ResourceLocation ID = new ResourceLocation("astral_test", "recipe");
-    @BeforeAll static void bootstrap() { Bootstrap.register(); }
+
+    @BeforeAll
+    static void bootstrap() {
+        Bootstrap.register();
+    }
+
+    private static AEItemKey item(ItemStack stack) {
+        return Objects.requireNonNull(AEItemKey.of(stack));
+    }
 
     @Test
     void transmutationUsesNativeBlockMetadataAndIndependentStarlight() {
@@ -50,6 +61,4 @@ class AstralSourcesTest {
         recipe.resultEvents().getFirst().prepare(process, List.of(new GenericStack(input, 1)), outputs);
         assertEquals(List.of(new GenericStack(result, 6)), outputs);
     }
-
-    private static AEItemKey item(ItemStack stack) { return Objects.requireNonNull(AEItemKey.of(stack)); }
 }

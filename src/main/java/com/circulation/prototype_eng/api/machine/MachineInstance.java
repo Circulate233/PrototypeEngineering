@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.machine;
 
-import com.circulation.prototype_eng.api.network.NetworkDeviceEvent;
 import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.api.component.ComponentMap;
@@ -11,8 +10,9 @@ import com.circulation.prototype_eng.api.machine.component.MachineScheduling;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
-import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.network.MachineNetworkDevice;
+import com.circulation.prototype_eng.api.network.NetworkDeviceEvent;
+import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
@@ -53,11 +53,6 @@ public class MachineInstance implements PlannedMachineTask {
     private final ComponentMap<MachineInstance> components = new ComponentMap<>();
     private final MachineAttributes attributes = new MachineAttributes();
     private final MachineTiming timing = new MachineTiming();
-
-    public MachineTiming timing() {
-        return timing;
-    }
-
     @Nullable
     private final MachineType type;
     private List<MachineWorkSlots> recipeHostView = ObjectLists.emptyList();
@@ -72,7 +67,6 @@ public class MachineInstance implements PlannedMachineTask {
     private MachineNetworkDevice networkDevice;
     @Nullable
     private ControllerEnergy controllerEnergy;
-
     /**
      * Standalone execution has no declared machine type or world authority.
      */
@@ -86,6 +80,10 @@ public class MachineInstance implements PlannedMachineTask {
      */
     public MachineInstance(@NotNull MachineType type) {
         this.type = type;
+    }
+
+    public MachineTiming timing() {
+        return timing;
     }
 
     /**

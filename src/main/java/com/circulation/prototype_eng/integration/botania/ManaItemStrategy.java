@@ -53,8 +53,15 @@ final class ManaItemStrategy implements ContainerItemStrategy<ManaKey, ManaItemS
         return target.item.getMana(target.stack) - before;
     }
 
-    @Override public void playFillSound(EntityPlayer player, ManaKey key) { player.playSound(ModSounds.manaPoolCraft, 1, 1); }
-    @Override public void playEmptySound(EntityPlayer player, ManaKey key) { player.playSound(ModSounds.manaPoolCraft, 1, 1); }
+    @Override
+    public void playFillSound(EntityPlayer player, ManaKey key) {
+        player.playSound(ModSounds.manaPoolCraft, 1, 1);
+    }
+
+    @Override
+    public void playEmptySound(EntityPlayer player, ManaKey key) {
+        player.playSound(ModSounds.manaPoolCraft, 1, 1);
+    }
 
     @Override
     public @Nullable GenericStack getExtractableContent(ManaItem target) {

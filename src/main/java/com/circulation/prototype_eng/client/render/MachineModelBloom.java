@@ -11,9 +11,9 @@ import java.util.List;
  * The two native post-processing draws share forks; retirement cannot return their buffers between phases.
  */
 public final class MachineModelBloom {
+    private static final MachineModelPasses.Workspace PASS_WORKSPACE = new MachineModelPasses.Workspace();
     private static ObjectArrayList<Batch> pending = new ObjectArrayList<>();
     private static ObjectArrayList<Batch> reusable;
-    private static final MachineModelPasses.Workspace PASS_WORKSPACE = new MachineModelPasses.Workspace();
     private static boolean secondPhase;
 
     private MachineModelBloom() {

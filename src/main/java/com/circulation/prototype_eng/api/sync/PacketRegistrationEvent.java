@@ -8,6 +8,7 @@ public final class PacketRegistrationEvent extends Event {
     public PacketRegistrationEvent(PacketRegistry registry) {
         this.registry = registry;
     }
+
     public PacketRegistry registry() {
         return registry;
     }

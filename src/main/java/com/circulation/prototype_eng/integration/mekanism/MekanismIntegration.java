@@ -22,6 +22,7 @@ import java.util.Objects;
 
 public final class MekanismIntegration {
     static final ResourceLocation GAS_TYPE = new ResourceLocation("mekeng", "gas");
+
     private MekanismIntegration() {
     }
 

@@ -10,7 +10,9 @@ import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.unpackX;
 import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.unpackY;
 import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.unpackZ;
 
-/** Groups nearby face-connected construction positions into shared animation stages. */
+/**
+ * Groups nearby face-connected construction positions into shared animation stages.
+ */
 public final class ConstructionChunkPlan {
     public static final int TARGET_BLOCKS = 500;
     public static final int MAX_CHUNKS = 32;

@@ -12,7 +12,8 @@ class EnergyBufferTest {
     @Test
     void nativeLongTransferSharesBalanceWithOrdinaryFeAndReservation() {
         long limit = 3L * Integer.MAX_VALUE;
-        var buffer = new EnergyBuffer(2 * limit, limit, limit, () -> {});
+        var buffer = new EnergyBuffer(2 * limit, limit, limit, () -> {
+        });
         var forge = new ForgeEnergyPort(buffer, HatchMode.MIXED);
         assertEquals(limit, NativeEnergyPort.transfer(buffer, Long.MAX_VALUE, true, true));
         assertEquals(0, buffer.savedEnergy());
@@ -35,7 +36,8 @@ class EnergyBufferTest {
 
     @Test
     void externalOfferKeepsUnspentEnergyInSavedBalanceUntilDraw() {
-        var buffer = new EnergyBuffer(1_000, 1_000, 750, () -> {});
+        var buffer = new EnergyBuffer(1_000, 1_000, 750, () -> {
+        });
         buffer.restore(1_000);
         var context = buffer.context();
         context.lock();

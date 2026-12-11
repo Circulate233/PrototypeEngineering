@@ -10,9 +10,9 @@ import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPay
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Section;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Status;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Visibility;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -68,7 +68,8 @@ public final class ServerConstructionEffects {
     }
 
     private static Session session(MinecraftServer server) {
-        if (!server.isCallingFromMinecraftThread()) throw new IllegalStateException("Construction effects require the server thread");
+        if (!server.isCallingFromMinecraftThread())
+            throw new IllegalStateException("Construction effects require the server thread");
         var active = current;
         if (active == null) current = active = new Session(server);
         if (active.server != server) throw new IllegalStateException("Another server owns the construction effects");
@@ -220,13 +221,13 @@ public final class ServerConstructionEffects {
         private final ConstructionArea.Builder areaBuilder = new ConstructionArea.Builder();
         private final LongArrayList positions = new LongArrayList();
         private final Region[] regions = new Region[ConstructionEffectPayload.REGION_COUNT];
+        private final Long2ObjectLinkedOpenHashMap<Sector> sectors = new Long2ObjectLinkedOpenHashMap<>();
+        private final Reference2ObjectOpenHashMap<EntityPlayerMP, Audience> audience = new Reference2ObjectOpenHashMap<>();
+        private final ObjectOpenHashSet<Region> unsettled = new ObjectOpenHashSet<>();
         private @Nullable ConstructionChunkPlan.Builder chunkPlanBuilder;
         private @Nullable ConstructionChunkPlan chunkPlan;
         private @Nullable ConstructionFadePlan fadePlan;
         private @Nullable Layout layout;
-        private final Long2ObjectLinkedOpenHashMap<Sector> sectors = new Long2ObjectLinkedOpenHashMap<>();
-        private final Reference2ObjectOpenHashMap<EntityPlayerMP, Audience> audience = new Reference2ObjectOpenHashMap<>();
-        private final ObjectOpenHashSet<Region> unsettled = new ObjectOpenHashSet<>();
         private boolean publishing;
         private long startTick = -1;
         private int cellCount;
@@ -248,6 +249,11 @@ public final class ServerConstructionEffects {
             this.anchor = anchor;
             this.dismantle = dismantle;
             dimension = index.world.provider.getDimension();
+        }
+
+        private static boolean inBounds(BlockPos pos) {
+            return pos.getY() >= 0 && pos.getY() < 256 && pos.getX() >= -30000000 && pos.getX() < 30000000
+                && pos.getZ() >= -30000000 && pos.getZ() < 30000000;
         }
 
         public void includeInArea(BlockPos position) {
@@ -340,7 +346,8 @@ public final class ServerConstructionEffects {
             if (!sector.cells.get(cell)) return false;
             int index = regionIndex(sector.group(cell), fluid);
             var region = Objects.requireNonNull(regions[index]);
-            if (region.remaining <= 0) throw new IllegalStateException("Construction group already resolved at " + position);
+            if (region.remaining <= 0)
+                throw new IllegalStateException("Construction group already resolved at " + position);
             if (!changed) {
                 sector.pendingExclude.set(cell);
                 sector.queueDelta();
@@ -350,7 +357,9 @@ public final class ServerConstructionEffects {
             return true;
         }
 
-        /** Called after this task's lighting and neighbor notifications have been processed. */
+        /**
+         * Called after this task's lighting and neighbor notifications have been processed.
+         */
         public void flushSettled() {
             long tick = currentTick();
             for (var region : unsettled) {
@@ -454,11 +463,6 @@ public final class ServerConstructionEffects {
             int ticks = dismantle ? ConstructionEffectPayload.FINAL_WIRE_TICKS : ConstructionEffectPayload.REGION_FADE_TICKS;
             return end != null && session.tick - end.serverTick() >= ticks;
         }
-
-        private static boolean inBounds(BlockPos pos) {
-            return pos.getY() >= 0 && pos.getY() < 256 && pos.getX() >= -30000000 && pos.getX() < 30000000
-                && pos.getZ() >= -30000000 && pos.getZ() < 30000000;
-        }
     }
 
     private record PublishEffect(Effect effect, Iterator<Sector> sectors) implements Work {
@@ -528,9 +532,9 @@ public final class ServerConstructionEffects {
         private final BitSet fluids = new BitSet();
         private final BitSet excluded = new BitSet();
         private final BitSet pendingExclude = new BitSet();
+        private final Reference2ObjectOpenHashMap<EntityPlayerMP, Viewer> viewers = new Reference2ObjectOpenHashMap<>();
         private byte firstGroup = -1;
         private @Nullable Short2ByteOpenHashMap otherGroups;
-        private final Reference2ObjectOpenHashMap<EntityPlayerMP, Viewer> viewers = new Reference2ObjectOpenHashMap<>();
         private long regionMask;
         private long sentSettlement;
         private int revision;
@@ -666,7 +670,8 @@ public final class ServerConstructionEffects {
         }
 
         void queueReplay() {
-            if (replayQueued || !recipient.near || revision == sector.revision && !sector.hasMissingTimes(recipient)) return;
+            if (replayQueued || !recipient.near || revision == sector.revision && !sector.hasMissingTimes(recipient))
+                return;
             replayQueued = true;
             recipient.pendingReplays++;
             recipient.effect.session.work.addLast(this);
@@ -675,7 +680,8 @@ public final class ServerConstructionEffects {
         @Override
         public WorkResult advance() {
             var effect = recipient.effect;
-            if (!effect.live() || effect.retiring || effect.cancelled() || effect.replayExpired() || !sector.watching(this)) return done();
+            if (!effect.live() || effect.retiring || effect.cancelled() || effect.replayExpired() || !sector.watching(this))
+                return done();
             var end = effect.endReady ? effect.ending : null;
             var after = recipient.endSent ? null : end;
             if (effect.session.remainingPackets < (after == null ? 1 : 2)) return WorkResult.WAIT;
@@ -745,7 +751,8 @@ public final class ServerConstructionEffects {
             if (effect.live() && !effect.cancelled() && !effect.retiring && effect.audience.get(player) == this
                 && (near ? hidden && !effect.replayExpired() : !hidden && sentSectors != 0)) {
                 if (near && pendingReplays != 0) return WorkResult.WAIT;
-                if (!effect.session.send(player, new Visibility(effect.dimension, effect.id, near))) return WorkResult.WAIT;
+                if (!effect.session.send(player, new Visibility(effect.dimension, effect.id, near)))
+                    return WorkResult.WAIT;
                 hidden = !near;
             }
             visibilityQueued = false;

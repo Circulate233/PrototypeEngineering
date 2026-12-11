@@ -11,9 +11,22 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ComputerDetailsSyncTest {
+    private static void transfer(DataSynchronization outgoing, DataSynchronization incoming, boolean full) {
+        var data = Unpooled.buffer();
+        try {
+            if (full) outgoing.writeFull(data);
+            else outgoing.writeUpdate(data);
+            incoming.readUpdate(data);
+        } finally {
+            data.release();
+        }
+    }
+
     @Test
     void aeTransfersComponentDefinitionsAndCompositionChanges() {
         var type = new TestResources.KeyType("computer_gui_inputs");
@@ -41,17 +54,6 @@ class ComputerDetailsSyncTest {
         server.packet = new ComputerDetailsPacket(List.of());
         transfer(outgoing, incoming, false);
         assertTrue(client.packet.components().isEmpty());
-    }
-
-    private static void transfer(DataSynchronization outgoing, DataSynchronization incoming, boolean full) {
-        var data = Unpooled.buffer();
-        try {
-            if (full) outgoing.writeFull(data);
-            else outgoing.writeUpdate(data);
-            incoming.readUpdate(data);
-        } finally {
-            data.release();
-        }
     }
 
     private static final class Host {

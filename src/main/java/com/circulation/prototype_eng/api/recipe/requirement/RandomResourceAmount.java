@@ -8,7 +8,8 @@ import java.util.random.RandomGenerator;
 public record RandomResourceAmount(AEKey key, long minimum, long maximum, boolean input) {
     public RandomResourceAmount {
         Objects.requireNonNull(key);
-        if (minimum < 0 || maximum < minimum) throw new IllegalArgumentException("Invalid inclusive resource amount range");
+        if (minimum < 0 || maximum < minimum)
+            throw new IllegalArgumentException("Invalid inclusive resource amount range");
     }
 
     public long sample(RandomGenerator random, int parallelism) {

@@ -58,7 +58,7 @@ class ZenStructureHatchBridgeTest {
             import mods.prototype_eng.hatch.EnergySide;
             import mods.prototype_eng.hatch.Configuration;
             import tests.prototype_eng.StructureHatchHarness;
-
+            
             var pattern = Pattern.create().put(1, 0, 0, Predicate.dimension(12));
             var slice = Structure.slice("bridge:slice", "NORTH_UP", 0, 0, 0, false,
                 pattern, 1, 2, 1, 0, 0, [], []);

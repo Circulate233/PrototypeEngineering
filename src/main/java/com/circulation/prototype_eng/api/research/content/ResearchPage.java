@@ -6,7 +6,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** A null member list groups unassigned research in the page's namespace. */
+/**
+ * A null member list groups unassigned research in the page's namespace.
+ */
 public record ResearchPage(int order, boolean manual, @Nullable String title,
                            @Nullable List<ResourceLocation> researches, Object2ObjectMap<String, Position> positions) {
     public ResearchPage(int order, boolean manual, Object2ObjectMap<String, Position> positions) {

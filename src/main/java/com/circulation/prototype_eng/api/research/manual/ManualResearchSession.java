@@ -20,6 +20,36 @@ public record ManualResearchSession(UUID id, String teamId, TeamResearchQueue.Ke
                                     @Nullable PauseReason pauseReason, Object2LongMap<ManualMaterialKey> work,
                                     @Nullable MaterialIntent materialIntent,
                                     @Nullable CompletionIntent completionIntent) {
+    public static ManualResearchSession newActive(UUID id, String teamId, TeamResearchQueue.Key key, UUID contributor, long time) {
+        return new ManualResearchSession(id, teamId, key, contributor, time, Status.ACTIVE,
+            null, Object2LongMaps.emptyMap(), null, null);
+    }
+
+    private static boolean isAbortReason(@Nullable PauseReason reason) {
+        return reason == PauseReason.CONTRIBUTOR_TEAM_CHANGED || reason == PauseReason.RESEARCH_INVALIDATED;
+    }
+
+    private static void requireExpected(Object2LongMap<ManualMaterialKey> work, MaterialIntent intent) {
+        var delta = intent.pendingWork();
+        var expected = intent.expectedWork();
+        long keys = work.size();
+        for (var entry : work.object2LongEntrySet()) {
+            var key = entry.getKey();
+            long addition = delta.getOrDefault(key, 0L);
+            if (addition > Long.MAX_VALUE - entry.getLongValue())
+                throw new IllegalArgumentException("Manual work overflows long");
+            if (!expected.containsKey(key) || expected.getLong(key) != entry.getLongValue() + addition)
+                throw new IllegalArgumentException("Manual expected work differs from accumulated work plus its pending delta");
+        }
+        for (var entry : delta.object2LongEntrySet()) {
+            if (work.containsKey(entry.getKey())) continue;
+            keys++;
+            if (!expected.containsKey(entry.getKey()) || expected.getLong(entry.getKey()) != entry.getLongValue())
+                throw new IllegalArgumentException("Manual expected work differs from accumulated work plus its pending delta");
+        }
+        if (keys != expected.size()) throw new IllegalArgumentException("Manual expected work has unrelated entries");
+    }
+
     /**
      * Checks a decoded checkpoint before it is published to the session owner.
      */
@@ -71,36 +101,6 @@ public record ManualResearchSession(UUID id, String teamId, TeamResearchQueue.Ke
                 }
             }
         }
-    }
-
-    public static ManualResearchSession newActive(UUID id, String teamId, TeamResearchQueue.Key key, UUID contributor, long time) {
-        return new ManualResearchSession(id, teamId, key, contributor, time, Status.ACTIVE,
-            null, Object2LongMaps.emptyMap(), null, null);
-    }
-
-    private static boolean isAbortReason(@Nullable PauseReason reason) {
-        return reason == PauseReason.CONTRIBUTOR_TEAM_CHANGED || reason == PauseReason.RESEARCH_INVALIDATED;
-    }
-
-    private static void requireExpected(Object2LongMap<ManualMaterialKey> work, MaterialIntent intent) {
-        var delta = intent.pendingWork();
-        var expected = intent.expectedWork();
-        long keys = work.size();
-        for (var entry : work.object2LongEntrySet()) {
-            var key = entry.getKey();
-            long addition = delta.getOrDefault(key, 0L);
-            if (addition > Long.MAX_VALUE - entry.getLongValue())
-                throw new IllegalArgumentException("Manual work overflows long");
-            if (!expected.containsKey(key) || expected.getLong(key) != entry.getLongValue() + addition)
-                throw new IllegalArgumentException("Manual expected work differs from accumulated work plus its pending delta");
-        }
-        for (var entry : delta.object2LongEntrySet()) {
-            if (work.containsKey(entry.getKey())) continue;
-            keys++;
-            if (!expected.containsKey(entry.getKey()) || expected.getLong(entry.getKey()) != entry.getLongValue())
-                throw new IllegalArgumentException("Manual expected work differs from accumulated work plus its pending delta");
-        }
-        if (keys != expected.size()) throw new IllegalArgumentException("Manual expected work has unrelated entries");
     }
 
     /**

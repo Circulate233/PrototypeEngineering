@@ -5,16 +5,15 @@ import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
-import com.circulation.prototype_eng.api.recipe.importing.ic2.CompressorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.ic2.MaceratorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.ic2.ExtractorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.ic2.CentrifugeRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.BlockCutterRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.ic2.MetalFormerExtrudingRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.ic2.CentrifugeRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.ic2.CompressorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.ic2.ExtractorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.ic2.MaceratorRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.MetalFormerCuttingRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.ic2.MetalFormerExtrudingRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.MetalFormerRollingRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.OreWashingRecipePool;
-import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
@@ -26,11 +25,12 @@ import ic2.api.recipe.IRecipeInput;
 import ic2.api.recipe.MachineRecipe;
 import ic2.api.recipe.Recipes;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.Comparator;
@@ -48,7 +48,7 @@ public final class Ic2RecipeSources {
     }
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readCompressor(ResourceLocation poolId,
-        @Nullable CompressorRecipePool.OnCreate onCreate) {
+                                                                                              @Nullable CompressorRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "compressor", Objects.requireNonNull(Recipes.compressor, "IC2 compressor recipes are not initialized"),
             onCreate == null ? null : onCreate::create);
@@ -60,14 +60,14 @@ public final class Ic2RecipeSources {
     }
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readMacerator(ResourceLocation poolId,
-        @Nullable MaceratorRecipePool.OnCreate onCreate) {
+                                                                                             @Nullable MaceratorRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "macerator", Objects.requireNonNull(Recipes.macerator, "IC2 macerator recipes are not initialized"),
             onCreate == null ? null : onCreate::create);
     }
 
-public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readExtractor(ResourceLocation poolId,
-        @Nullable ExtractorRecipePool.OnCreate onCreate) {
+    public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readExtractor(ResourceLocation poolId,
+                                                                                             @Nullable ExtractorRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "extractor", Objects.requireNonNull(Recipes.extractor, "IC2 extractor recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 300, 8, false);
@@ -75,7 +75,7 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readCentrifuge(ResourceLocation poolId,
-        @Nullable CentrifugeRecipePool.OnCreate onCreate) {
+                                                                                              @Nullable CentrifugeRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "centrifuge", Objects.requireNonNull(Recipes.centrifuge, "IC2 centrifuge recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 500, 192, false);
@@ -83,7 +83,7 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readBlockCutter(ResourceLocation poolId,
-        @Nullable BlockCutterRecipePool.OnCreate onCreate) {
+                                                                                               @Nullable BlockCutterRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "blockcutter", Objects.requireNonNull(Recipes.blockcutter, "IC2 blockcutter recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 450, 16, false);
@@ -91,7 +91,7 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readMetalFormerExtruding(ResourceLocation poolId,
-        @Nullable MetalFormerExtrudingRecipePool.OnCreate onCreate) {
+                                                                                                        @Nullable MetalFormerExtrudingRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "metalformerExtruding", Objects.requireNonNull(Recipes.metalformerExtruding, "IC2 metalformerExtruding recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 200, 40, false);
@@ -99,7 +99,7 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readMetalFormerCutting(ResourceLocation poolId,
-        @Nullable MetalFormerCuttingRecipePool.OnCreate onCreate) {
+                                                                                                      @Nullable MetalFormerCuttingRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "metalformerCutting", Objects.requireNonNull(Recipes.metalformerCutting, "IC2 metalformerCutting recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 200, 40, false);
@@ -107,7 +107,7 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readMetalFormerRolling(ResourceLocation poolId,
-        @Nullable MetalFormerRollingRecipePool.OnCreate onCreate) {
+                                                                                                      @Nullable MetalFormerRollingRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "metalformerRolling", Objects.requireNonNull(Recipes.metalformerRolling, "IC2 metalformerRolling recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 200, 40, false);
@@ -115,20 +115,20 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
 
     public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readOreWashing(ResourceLocation poolId,
-        @Nullable OreWashingRecipePool.OnCreate onCreate) {
+                                                                                              @Nullable OreWashingRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("ic2");
         return read(poolId, "oreWashing", Objects.requireNonNull(Recipes.oreWashing, "IC2 oreWashing recipes are not initialized"),
             onCreate == null ? null : onCreate::create, 500, 64, true);
     }
 
     private static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> read(ResourceLocation poolId, String group,
-                                                               IBasicMachineRecipeManager manager, @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate) {
+                                                                                     IBasicMachineRecipeManager manager, @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate) {
         return read(poolId, group, manager, onCreate, 300, 8, false);
     }
 
     private static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> read(ResourceLocation poolId, String group,
-        IBasicMachineRecipeManager manager, @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate,
-        int durationTicks, long energyPerTick, boolean needsWater) {
+                                                                                     IBasicMachineRecipeManager manager, @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate,
+                                                                                     int durationTicks, long energyPerTick, boolean needsWater) {
         if (!manager.isIterable())
             throw new IllegalStateException("IC2 " + group + " recipe manager does not expose its recipes");
         return convertAll(poolId, group, manager.getRecipes(), onCreate, durationTicks, energyPerTick, needsWater);
@@ -136,19 +136,19 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
 
     @SuppressWarnings("SameParameterValue")
     static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> convertAll(ResourceLocation poolId, String group,
-                                                              Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources) {
+                                                                                   Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources) {
         return convertAll(poolId, group, sources, null);
     }
 
     static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> convertAll(ResourceLocation poolId, String group,
-        Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
-        @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate) {
+                                                                                   Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
+                                                                                   @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate) {
         return convertAll(poolId, group, sources, onCreate, 300, 8, false);
     }
 
     static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> convertAll(ResourceLocation poolId, String group,
-        Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
-        @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate, int durationTicks, long energyPerTick, boolean needsWater) {
+                                                                                   Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
+                                                                                   @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate, int durationTicks, long energyPerTick, boolean needsWater) {
         var ordered = new ObjectArrayList<OrderedSource>();
         for (var source : sources) {
             try {
@@ -194,17 +194,14 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
         key.append(value.length()).append(':').append(value);
     }
 
-    private record OrderedSource(String key, MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
-    }
-
     @SuppressWarnings("SameParameterValue")
     static com.circulation.prototype_eng.api.recipe.MachineRecipe convert(ResourceLocation poolId, String group, int index,
-        MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
+                                                                          MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
         return draft(poolId, group, index, source, 300, 8, false).build();
     }
 
     private static RecipeBuilder draft(ResourceLocation poolId, String group, int index,
-        MachineRecipe<IRecipeInput, Collection<ItemStack>> source, int durationTicks, long energyPerTick, boolean needsWater) {
+                                       MachineRecipe<IRecipeInput, Collection<ItemStack>> source, int durationTicks, long energyPerTick, boolean needsWater) {
         var input = source.getInput();
         var recipeId = RecipeImportSupport.id(poolId, "ic2/" + group + "/" + index);
         var recipe = new RecipeBuilder(recipeId, durationTicks);
@@ -242,8 +239,12 @@ public static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> readE
         return new DynamicInputGroup(matcher, displayed.getFirst(), amount,
             List.copyOf(displayed), Integer.MAX_VALUE);
     }
+
     private static NBTTagCompound metadata(MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
         var metadata = source.getMetaData();
         return metadata == null ? new NBTTagCompound() : metadata.copy();
+    }
+
+    private record OrderedSource(String key, MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
     }
 }

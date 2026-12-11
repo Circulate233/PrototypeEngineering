@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
-import crafttweaker.annotations.ZenRegister;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
+import crafttweaker.annotations.ZenRegister;
 import stanhebben.zenscript.annotations.ZenClass;
 
 /**

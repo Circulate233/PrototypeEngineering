@@ -25,6 +25,45 @@ class ServerResearchVisibilityTest {
     @TempDir
     Path configRoot;
 
+    private static void assertProjection(ServerResearchCatalog catalog, Object2IntOpenHashMap<ResourceLocation> completed,
+                                         Set<ResourceLocation> expected, List<String> pages) {
+        var visible = catalog.visible(completed);
+        assertEquals(expected, visible);
+        var layout = catalog.layout(visible, false);
+        assertEquals(expected, layout.nodes().keySet());
+        assertEquals(pages, layout.pages().stream().map(ResearchOverviewLayout.Page::id).toList());
+    }
+
+    private static ResearchDefinition.Builder research(ResourceLocation id, int maxLevel) {
+        return ResearchDefinition.builder(id).maxLevel(maxLevel).deliveryPolicy(ResearchDownloadDeliveryPolicy.DATABASE_AND_ITEM);
+    }
+
+    private static ResearchLevelStage.Builder stage(int level) {
+        return stage(level, level);
+    }
+
+    private static ResearchLevelStage.Builder stage(int first, int last) {
+        return ResearchLevelStage.builder(first, last).durationTicks(20).researchTier(0)
+                                 .resourceFormula(ResearchResourceFormula.builder().build());
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("visibility_test", path);
+    }
+
+    private static void writeResearch(Path data, ResourceLocation id, String json) throws IOException {
+        Files.writeString(Files.createDirectories(data.resolve(id.getNamespace())).resolve(id.getPath() + ".json"), json);
+    }
+
+    private static void writePage(Path data, String page, int priority, ResourceLocation... members) throws IOException {
+        var entries = new JsonArray();
+        for (var member : members) entries.add(member.toString());
+        var json = new JsonObject();
+        json.addProperty("priority", priority);
+        json.add("researches", entries);
+        Files.writeString(data.resolve(page + ".json"), json.toString());
+    }
+
     @Test
     void anUnrevealedPrerequisiteHidesItsDependantsAndTheirPagesUntilTheTeamMakesProgress() throws IOException {
         var foundation = id("foundation");
@@ -34,8 +73,8 @@ class ServerResearchVisibilityTest {
         var registry = new ResearchRegistry();
         registry.register(research(dependant, 1).stage(stage(1).prerequisite(stageGated, 1).build()).build());
         registry.register(research(stageGated, 2).visibility(ResearchVisibility.AFTER_PREREQUISITES)
-            .stage(stage(1).prerequisite(foundation, 1).build())
-            .stage(stage(2).prerequisite(foundation, 2).prerequisite(revealedOnCompletion, 1).build()).build());
+                                                 .stage(stage(1).prerequisite(foundation, 1).build())
+                                                 .stage(stage(2).prerequisite(foundation, 2).prerequisite(revealedOnCompletion, 1).build()).build());
         registry.register(research(revealedOnCompletion, 1).stage(stage(1).build()).build());
         registry.register(research(foundation, 2).stage(stage(1, 2).build()).build());
         registry.freeze();
@@ -59,44 +98,5 @@ class ServerResearchVisibilityTest {
         completed.put(foundation, 1);
         assertProjection(catalog, completed, Set.of(foundation, revealedOnCompletion), List.of("discovery", "intro"));
         assertEquals(Set.of(foundation, revealedOnCompletion, stageGated, dependant), catalog.layout(Set.of(), true).nodes().keySet());
-    }
-
-    private static void assertProjection(ServerResearchCatalog catalog, Object2IntOpenHashMap<ResourceLocation> completed,
-                                         Set<ResourceLocation> expected, List<String> pages) {
-        var visible = catalog.visible(completed);
-        assertEquals(expected, visible);
-        var layout = catalog.layout(visible, false);
-        assertEquals(expected, layout.nodes().keySet());
-        assertEquals(pages, layout.pages().stream().map(ResearchOverviewLayout.Page::id).toList());
-    }
-
-    private static ResearchDefinition.Builder research(ResourceLocation id, int maxLevel) {
-        return ResearchDefinition.builder(id).maxLevel(maxLevel).deliveryPolicy(ResearchDownloadDeliveryPolicy.DATABASE_AND_ITEM);
-    }
-
-    private static ResearchLevelStage.Builder stage(int level) {
-        return stage(level, level);
-    }
-
-    private static ResearchLevelStage.Builder stage(int first, int last) {
-        return ResearchLevelStage.builder(first, last).durationTicks(20).researchTier(0)
-            .resourceFormula(ResearchResourceFormula.builder().build());
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("visibility_test", path);
-    }
-
-    private static void writeResearch(Path data, ResourceLocation id, String json) throws IOException {
-        Files.writeString(Files.createDirectories(data.resolve(id.getNamespace())).resolve(id.getPath() + ".json"), json);
-    }
-
-    private static void writePage(Path data, String page, int priority, ResourceLocation... members) throws IOException {
-        var entries = new JsonArray();
-        for (var member : members) entries.add(member.toString());
-        var json = new JsonObject();
-        json.addProperty("priority", priority);
-        json.add("researches", entries);
-        Files.writeString(data.resolve(page + ".json"), json.toString());
     }
 }

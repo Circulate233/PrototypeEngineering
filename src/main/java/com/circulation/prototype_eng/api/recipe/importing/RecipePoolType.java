@@ -20,11 +20,6 @@ public final class RecipePoolType {
     private final ResourceLocation id;
     private final Factory factory;
 
-    @FunctionalInterface
-    public interface Factory {
-        RecipePool create(ResourceLocation id, String translationKey, List<MachineRecipe> recipes);
-    }
-
     private RecipePoolType(ResourceLocation id, Factory factory) {
         this.id = id;
         this.factory = factory;
@@ -67,5 +62,10 @@ public final class RecipePoolType {
                 throw new IllegalArgumentException("Recipe pool factory changed recipe identity or order: " + id);
         }
         return pool;
+    }
+
+    @FunctionalInterface
+    public interface Factory {
+        RecipePool create(ResourceLocation id, String translationKey, List<MachineRecipe> recipes);
     }
 }

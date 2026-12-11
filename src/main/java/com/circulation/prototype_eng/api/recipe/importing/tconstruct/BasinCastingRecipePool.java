@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class BasinCastingRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, boolean consumesCast, boolean switchOutputs);
-    }
-
     @SuppressWarnings("unused")
     public BasinCastingRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class BasinCastingRecipePool extends ImportedRecipePool {
     @Override
     public BasinCastingRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new BasinCastingRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, boolean consumesCast, boolean switchOutputs);
     }
 }

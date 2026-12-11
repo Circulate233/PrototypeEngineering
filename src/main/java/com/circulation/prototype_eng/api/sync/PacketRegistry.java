@@ -13,7 +13,7 @@ public final class PacketRegistry {
     private boolean frozen;
 
     public synchronized <T> PacketType<T> register(ResourceLocation id, Class<T> type, PacketDirection direction,
-                                                  PacketCodec<T> codec, BiConsumer<T, PacketContext> handler) {
+                                                   PacketCodec<T> codec, BiConsumer<T, PacketContext> handler) {
         if (frozen) throw new IllegalStateException("Packet registration is closed");
         var entry = new PacketType<>(id, type, direction, codec, handler);
         if (types.putIfAbsent(id, entry) != null) throw new IllegalArgumentException("Duplicate packet " + id);
@@ -38,6 +38,7 @@ public final class PacketRegistry {
     }
 
     public synchronized void requireRegistered(PacketType<?> type) {
-        if (require(type.id(), type.direction()) != type) throw new IllegalArgumentException("Packet belongs to another registry");
+        if (require(type.id(), type.direction()) != type)
+            throw new IllegalArgumentException("Packet belongs to another registry");
     }
 }

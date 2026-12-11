@@ -22,7 +22,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class StarlightRequirements {
-    private StarlightRequirements() {}
+    private StarlightRequirements() {
+    }
 
     public static RecipeCondition constellation(String name) {
         String key = constellationKey(name);
@@ -67,46 +68,18 @@ public final class StarlightRequirements {
         return ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.starlight." + key, args));
     }
 
-    private record Transfer(ProcessResult result, List<ResourceReservation> reservations) implements RequirementTransaction {
-        @Override public void commit() {}
-        @Override public void rollback() {}
-    }
-
-    public static final class TransferSystem implements RecipeRequirementSystem<Starlight> {
-        @Override public boolean requiresOwnerThread() { return true; }
-        @Override public @Nullable Object crossRecipeTickIo(Starlight value) {
-            return value.inputPerTick() == 0 && value.outputPerTick() == 0 ? null : value;
+    private record Transfer(ProcessResult result,
+                            List<ResourceReservation> reservations) implements RequirementTransaction {
+        @Override
+        public void commit() {
         }
 
         @Override
-        public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
-            var value = requirement.payload();
-            boolean input = value.input() > 0 || value.inputPerTick() > 0;
-            boolean output = value.output() > 0 || value.outputPerTick() > 0;
-            ObjectArrayList<StorageContext> contexts = null;
-            var bindings = ports(process);
-            for (int i = 0; i < bindings.size(); i++) {
-                var port = bindings.get(i).entry().component();
-                if (port.output() ? output : input) {
-                    if (contexts == null) contexts = new ObjectArrayList<>();
-                    contexts.add(port.buffer().context());
-                }
-            }
-            return contexts == null ? List.of() : contexts;
+        public void rollback() {
         }
+    }
 
-        @Override public RequirementTransaction start(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
-            return transfer(process, requirement.payload().input(), 0);
-        }
-
-        @Override public RequirementTransaction tick(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
-            return transfer(process, requirement.payload().inputPerTick(), requirement.payload().outputPerTick());
-        }
-
-        @Override public RequirementTransaction end(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
-            return transfer(process, 0, requirement.payload().output());
-        }
-
+    public static final class TransferSystem implements RecipeRequirementSystem<Starlight> {
         private static RequirementTransaction transfer(RecipeProcess process, int input, int output) {
             if (input == 0 && output == 0) return RequirementTransaction.SUCCESS;
             long parallel = RecipeParallelism.effective(process);
@@ -130,10 +103,53 @@ public final class StarlightRequirements {
                 reservations.add(token);
                 if (insert) remainingOutput -= amount;
                 else remainingInput -= amount;
-                if (remainingInput == 0 && remainingOutput == 0) return new Transfer(ProcessResult.SUCCESS, reservations);
+                if (remainingInput == 0 && remainingOutput == 0)
+                    return new Transfer(ProcessResult.SUCCESS, reservations);
             }
             var result = remainingInput > 0 ? blocked("insufficient", remainingInput) : blocked("full", remainingOutput);
             return new Transfer(result, reservations == null ? List.of() : reservations);
+        }
+
+        @Override
+        public boolean requiresOwnerThread() {
+            return true;
+        }
+
+        @Override
+        public @Nullable Object crossRecipeTickIo(Starlight value) {
+            return value.inputPerTick() == 0 && value.outputPerTick() == 0 ? null : value;
+        }
+
+        @Override
+        public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
+            var value = requirement.payload();
+            boolean input = value.input() > 0 || value.inputPerTick() > 0;
+            boolean output = value.output() > 0 || value.outputPerTick() > 0;
+            ObjectArrayList<StorageContext> contexts = null;
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var port = bindings.get(i).entry().component();
+                if (port.output() ? output : input) {
+                    if (contexts == null) contexts = new ObjectArrayList<>();
+                    contexts.add(port.buffer().context());
+                }
+            }
+            return contexts == null ? List.of() : contexts;
+        }
+
+        @Override
+        public RequirementTransaction start(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
+            return transfer(process, requirement.payload().input(), 0);
+        }
+
+        @Override
+        public RequirementTransaction tick(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
+            return transfer(process, requirement.payload().inputPerTick(), requirement.payload().outputPerTick());
+        }
+
+        @Override
+        public RequirementTransaction end(RecipeProcess process, RecipeRequirement<Starlight> requirement) {
+            return transfer(process, 0, requirement.payload().output());
         }
     }
 }

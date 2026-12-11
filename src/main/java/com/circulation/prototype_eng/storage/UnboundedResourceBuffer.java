@@ -53,27 +53,6 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         });
     }
 
-    private static final class SharedCapacity {
-        private final AEKeyType type;
-        private final long limit;
-        private long restoredLimit;
-        private long stored;
-        private long heldInsert;
-        private long heldExtract;
-        private volatile @Nullable AEKey filter;
-
-        private SharedCapacity(AEKeyType type, long limit) {
-            if (limit <= 0) throw new IllegalArgumentException("Shared capacity must be positive");
-            this.type = Objects.requireNonNull(type);
-            this.limit = limit;
-            restoredLimit = limit;
-        }
-
-        private long room(long capacity) {
-            return Math.max(0, Math.max(0, capacity - stored) - heldInsert);
-        }
-    }
-
     private void add(AEKey2LongMap map, AEKey key, long delta) {
         long next = Math.addExact(map.getLong(key), delta);
         if (next < 0) throw new IllegalStateException("Negative output resource balance");
@@ -183,7 +162,8 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
 
     public boolean setInsertionFilter(@Nullable AEKey key) {
         var capacity = Objects.requireNonNull(sharedCapacity);
-        if (key != null && key.getType() != capacity.type) throw new IllegalArgumentException("Filter key type must match the buffer");
+        if (key != null && key.getType() != capacity.type)
+            throw new IllegalArgumentException("Filter key type must match the buffer");
         if (!context.tryOrdinaryLock()) return false;
         try {
             if (!context.isValid() || reservations != 0) return false;
@@ -275,7 +255,9 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         };
     }
 
-    /** The caller holds the storage context lock. A null result means insufficient balance or capacity. */
+    /**
+     * The caller holds the storage context lock. A null result means insufficient balance or capacity.
+     */
     private @Nullable Reservation reserveCurrent(AEKey key, long amount, boolean insert) {
         if (amount > (insert ? insertionRoom(key) : totals.getLong(key) - extractHolds.getLong(key))) return null;
         if (reservations == Integer.MAX_VALUE) throw new IllegalStateException("Too many output reservations");
@@ -386,6 +368,27 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
     }
 
     private enum State {RESERVED, APPLIED, EXPOSED, COMPLETED, ROLLED_BACK}
+
+    private static final class SharedCapacity {
+        private final AEKeyType type;
+        private final long limit;
+        private long restoredLimit;
+        private long stored;
+        private long heldInsert;
+        private long heldExtract;
+        private volatile @Nullable AEKey filter;
+
+        private SharedCapacity(AEKeyType type, long limit) {
+            if (limit <= 0) throw new IllegalArgumentException("Shared capacity must be positive");
+            this.type = Objects.requireNonNull(type);
+            this.limit = limit;
+            restoredLimit = limit;
+        }
+
+        private long room(long capacity) {
+            return Math.max(0, Math.max(0, capacity - stored) - heldInsert);
+        }
+    }
 
     private final class Reservation implements ResourceReservation {
         private final AEKey key;

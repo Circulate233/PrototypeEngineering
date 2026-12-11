@@ -53,6 +53,75 @@ class RecipeBuilderEditingTest {
     private static final Key PRODUCT = new Key(TYPE, "product");
     private static final Key BYPRODUCT = new Key(TYPE, "byproduct");
 
+    private static ResourceRequirement complexResources() {
+        var matcher = new NamedResourceMatcher(id("input_matcher"),
+            (candidate, pattern) -> candidate.equals(pattern) || candidate.equals(ALTERNATE));
+        var order = Comparator.comparing((AEKey candidate) -> Objects.requireNonNull(candidate.getId())).reversed();
+        var dynamic = List.of(new DynamicInputGroup(matcher, MATERIAL, 29, List.of(MATERIAL, ALTERNATE), 16, order),
+            new DynamicInputGroup(matcher, ALTERNATE, 31, List.of(ALTERNATE), 8, order));
+        var random = new RandomOutputPool(List.of(new WeightedSampling.Weighted<>(stack(PRODUCT, 17), 2),
+            new WeightedSampling.Weighted<>(stack(BYPRODUCT, 19), 5)), 2);
+        return new ResourceRequirement(List.of(stack(MATERIAL, 2), stack(ALTERNATE, 3)), List.of(stack(MATERIAL, 5)),
+            List.of(stack(PRODUCT, 7)), List.of(stack(PRODUCT, 11), stack(BYPRODUCT, 13)), true,
+            new ResourceChance(37, id("yield")), random, List.of(new FuzzyInputGroup(List.of(MATERIAL, ALTERNATE), 23)),
+            dynamic, InputAllocation.SINGLE_SOURCE);
+    }
+
+    private static void assertPolicies(ResourceRequirement source, ResourceRequirement edited) {
+        assertEquals(source.voidExcessOutputs(), edited.voidExcessOutputs());
+        assertSame(source.chance(), edited.chance());
+        assertSame(source.inputAllocation(), edited.inputAllocation());
+    }
+
+    private static void assertInputsEmpty(ResourceRequirement payload) {
+        assertTrue(payload.inputs().isEmpty());
+        assertTrue(payload.inputsPerTick().isEmpty());
+        assertTrue(payload.fuzzyInputs().isEmpty());
+        assertTrue(payload.dynamicInputs().isEmpty());
+    }
+
+    private static void assertOutputsEmpty(ResourceRequirement payload) {
+        assertTrue(payload.outputs().isEmpty());
+        assertTrue(payload.outputsPerTick().isEmpty());
+        assertNull(payload.randomOutputs());
+    }
+
+    private static void assertCanonical(RecipeBuilder builder, ResourceLocation binding) {
+        var requirement = builder.requirement(binding);
+        assertSame(requirement, requirement.definition());
+        assertEquals(binding, requirement.id());
+    }
+
+    private static void assertRejected(Class<? extends Throwable> failure, RecipeBuilder builder, Runnable action) {
+        var previous = List.copyOf(builder.requirements());
+        assertThrows(failure, action::run);
+        assertEquals(previous, builder.requirements());
+    }
+
+    private static RecipeRequirement<?> requirement(MachineRecipe recipe, ResourceLocation binding) {
+        for (var requirement : recipe.orderedRequirements()) if (requirement.id().equals(binding)) return requirement;
+        throw new AssertionError("Missing requirement " + binding);
+    }
+
+    private static ResourceRequirement resources(MachineRecipe recipe, ResourceLocation binding) {
+        return (ResourceRequirement) requirement(recipe, binding).payload();
+    }
+
+    private static GenericStack stack(Key key, long amount) {
+        return new GenericStack(key, amount);
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode) {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(TYPE, 1000);
+        return new BufferedResourceHatch(mode, 2, capacities, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("recipe_editing_test", path);
+    }
+
     @Test
     void appendingResourcesPreservesComplexPayloadPoliciesAndIndependentSnapshots() {
         var binding = id("source/resources");
@@ -262,10 +331,10 @@ class RecipeBuilderEditingTest {
             .energy(energyId, 99, 0, 0, 0);
         var unedited = builder.build();
         builder.removeInput(startId, 0).addInput(startId, stack(MATERIAL, 2))
-            .removeOutput(endId, 0).addOutput(endId, stack(PRODUCT, 5))
-            .removeInputPerTick(tickInputId, 0).addInputPerTick(tickInputId, stack(MATERIAL, 3))
-            .removeOutputPerTick(tickOutputId, 0).addOutputPerTick(tickOutputId, stack(PRODUCT, 1))
-            .energy(energyId, 7, 11, 13, 17);
+               .removeOutput(endId, 0).addOutput(endId, stack(PRODUCT, 5))
+               .removeInputPerTick(tickInputId, 0).addInputPerTick(tickInputId, stack(MATERIAL, 3))
+               .removeOutputPerTick(tickOutputId, 0).addOutputPerTick(tickOutputId, stack(PRODUCT, 1))
+               .energy(energyId, 7, 11, 13, 17);
         var recipe = builder.build();
         for (var binding : recipe.orderedRequirements()) assertSame(binding, binding.definition());
         assertEquals(99, resources(unedited, startId).inputs().getFirst().amount());
@@ -317,74 +386,5 @@ class RecipeBuilderEditingTest {
         assertSame(ProcessResult.SUCCESS, restored.tick());
         assertEquals(7, products.amount(PRODUCT));
         assertEquals(43, generated.storedEnergy());
-    }
-
-    private static ResourceRequirement complexResources() {
-        var matcher = new NamedResourceMatcher(id("input_matcher"),
-            (candidate, pattern) -> candidate.equals(pattern) || candidate.equals(ALTERNATE));
-        var order = Comparator.comparing((AEKey candidate) -> Objects.requireNonNull(candidate.getId())).reversed();
-        var dynamic = List.of(new DynamicInputGroup(matcher, MATERIAL, 29, List.of(MATERIAL, ALTERNATE), 16, order),
-            new DynamicInputGroup(matcher, ALTERNATE, 31, List.of(ALTERNATE), 8, order));
-        var random = new RandomOutputPool(List.of(new WeightedSampling.Weighted<>(stack(PRODUCT, 17), 2),
-            new WeightedSampling.Weighted<>(stack(BYPRODUCT, 19), 5)), 2);
-        return new ResourceRequirement(List.of(stack(MATERIAL, 2), stack(ALTERNATE, 3)), List.of(stack(MATERIAL, 5)),
-            List.of(stack(PRODUCT, 7)), List.of(stack(PRODUCT, 11), stack(BYPRODUCT, 13)), true,
-            new ResourceChance(37, id("yield")), random, List.of(new FuzzyInputGroup(List.of(MATERIAL, ALTERNATE), 23)),
-            dynamic, InputAllocation.SINGLE_SOURCE);
-    }
-
-    private static void assertPolicies(ResourceRequirement source, ResourceRequirement edited) {
-        assertEquals(source.voidExcessOutputs(), edited.voidExcessOutputs());
-        assertSame(source.chance(), edited.chance());
-        assertSame(source.inputAllocation(), edited.inputAllocation());
-    }
-
-    private static void assertInputsEmpty(ResourceRequirement payload) {
-        assertTrue(payload.inputs().isEmpty());
-        assertTrue(payload.inputsPerTick().isEmpty());
-        assertTrue(payload.fuzzyInputs().isEmpty());
-        assertTrue(payload.dynamicInputs().isEmpty());
-    }
-
-    private static void assertOutputsEmpty(ResourceRequirement payload) {
-        assertTrue(payload.outputs().isEmpty());
-        assertTrue(payload.outputsPerTick().isEmpty());
-        assertNull(payload.randomOutputs());
-    }
-
-    private static void assertCanonical(RecipeBuilder builder, ResourceLocation binding) {
-        var requirement = builder.requirement(binding);
-        assertSame(requirement, requirement.definition());
-        assertEquals(binding, requirement.id());
-    }
-
-    private static void assertRejected(Class<? extends Throwable> failure, RecipeBuilder builder, Runnable action) {
-        var previous = List.copyOf(builder.requirements());
-        assertThrows(failure, action::run);
-        assertEquals(previous, builder.requirements());
-    }
-
-    private static RecipeRequirement<?> requirement(MachineRecipe recipe, ResourceLocation binding) {
-        for (var requirement : recipe.orderedRequirements()) if (requirement.id().equals(binding)) return requirement;
-        throw new AssertionError("Missing requirement " + binding);
-    }
-
-    private static ResourceRequirement resources(MachineRecipe recipe, ResourceLocation binding) {
-        return (ResourceRequirement) requirement(recipe, binding).payload();
-    }
-
-    private static GenericStack stack(Key key, long amount) {
-        return new GenericStack(key, amount);
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode) {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(TYPE, 1000);
-        return new BufferedResourceHatch(mode, 2, capacities, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("recipe_editing_test", path);
     }
 }

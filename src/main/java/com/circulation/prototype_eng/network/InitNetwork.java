@@ -1,10 +1,8 @@
 package com.circulation.prototype_eng.network;
 
-import net.minecraft.util.ResourceLocation;
-import net.minecraft.entity.Entity;
-import com.circulation.prototype_eng.network.clientbound.CustomClientPacket;
 import com.circulation.prototype_eng.api.recipe.RecipeDefinitionManifest;
 import com.circulation.prototype_eng.network.clientbound.ConstructionEffectPacket;
+import com.circulation.prototype_eng.network.clientbound.CustomClientPacket;
 import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacket;
 import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
@@ -13,7 +11,9 @@ import com.circulation.prototype_eng.storage.HatchConfigurationSnapshot;
 import com.circulation.prototype_eng.structure.reload.StructureReloadCoordinator;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import net.minecraftforge.fml.relauncher.Side;

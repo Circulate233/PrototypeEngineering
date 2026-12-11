@@ -6,13 +6,13 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.process.RequirementAttributeState;
 import com.circulation.prototype_eng.api.recipe.process.RequirementPath;
 import com.circulation.prototype_eng.api.recipe.process.ResourceInputLocks;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveState;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 

@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.IntUnaryOperator;
 
-/** Geometry is a set of unit cells. The receiver emits their boundary vertices, omitting internal faces. */
+/**
+ * Geometry is a set of unit cells. The receiver emits their boundary vertices, omitting internal faces.
+ */
 public sealed interface ConstructionEffectPayload {
     int MAX_BYTES = 16 * 1024 - 1; // Forge also writes the one-byte message discriminator.
     int WHITE_TRANSITION_TICKS = 3;
@@ -31,10 +33,6 @@ public sealed interface ConstructionEffectPayload {
     int LAYERS_PER_SECTION = 32 / LAYER_HEIGHT;
     int HEADER_BYTES = 1 + Integer.BYTES + Long.BYTES;
     int AREA_BYTES = 2 * Long.BYTES;
-
-    int dimension();
-
-    long taskId();
 
     static int wireTicks(int cells) {
         int log = Integer.SIZE - 1 - Integer.numberOfLeadingZeros(Math.max(1, cells));
@@ -114,7 +112,8 @@ public sealed interface ConstructionEffectPayload {
             while (offset < encoded.length && next < count) {
                 int value = 0, shift = 0, part;
                 do {
-                    if (offset == encoded.length || shift == 21) throw new IllegalArgumentException("Invalid construction group run");
+                    if (offset == encoded.length || shift == 21)
+                        throw new IllegalArgumentException("Invalid construction group run");
                     part = Byte.toUnsignedInt(encoded[offset++]);
                     value |= (part & 127) << shift;
                     shift += 7;
@@ -124,16 +123,10 @@ public sealed interface ConstructionEffectPayload {
                 Arrays.fill(result, next, end, (byte) (value & (MAX_LOGICAL_CHUNKS - 1)));
                 next = end;
             }
-            if (next != count || offset != encoded.length) throw new IllegalArgumentException("Invalid construction group coverage");
+            if (next != count || offset != encoded.length)
+                throw new IllegalArgumentException("Invalid construction group coverage");
         } else throw new IllegalArgumentException("Invalid construction group encoding");
         return result;
-    }
-
-    record RegionTime(int region, long settledTick) {
-        public RegionTime {
-            if (region < 0 || region >= REGION_COUNT || settledTick < 0)
-                throw new IllegalArgumentException("Invalid construction region time");
-        }
     }
 
     static void write(ByteBuf buffer, ConstructionEffectPayload payload) {
@@ -154,7 +147,8 @@ public sealed interface ConstructionEffectPayload {
                     if (layout != null) writeLayout(buffer, layout);
                     writeCells(buffer, geometry.cells);
                     writeCells(buffer, geometry.fluids);
-                    if (!geometry.cells.isEmpty()) buffer.writeShort(geometry.groups.length).writeBytes(geometry.groups);
+                    if (!geometry.cells.isEmpty())
+                        buffer.writeShort(geometry.groups.length).writeBytes(geometry.groups);
                 } else writeCells(buffer, geometry.excluded);
                 buffer.writeByte(geometry.regions.size());
                 for (var time : geometry.regions) buffer.writeByte(time.region()).writeLong(time.settledTick());
@@ -168,12 +162,14 @@ public sealed interface ConstructionEffectPayload {
             }
             case End end -> buffer.writeLong(end.serverTick).writeBoolean(end.cancelled).writeBoolean(end.successful);
         }
-        if (buffer.writerIndex() - start > MAX_BYTES) throw new IllegalArgumentException("Construction geometry exceeds packet limit");
+        if (buffer.writerIndex() - start > MAX_BYTES)
+            throw new IllegalArgumentException("Construction geometry exceeds packet limit");
     }
 
     static ConstructionEffectPayload read(ByteBuf buffer) {
         int bytes = buffer.readableBytes();
-        if (bytes < HEADER_BYTES || bytes > MAX_BYTES) throw new IllegalArgumentException("Invalid construction message length");
+        if (bytes < HEADER_BYTES || bytes > MAX_BYTES)
+            throw new IllegalArgumentException("Invalid construction message length");
         int kind = buffer.readUnsignedByte();
         int dimension = buffer.readInt();
         long task = buffer.readLong();
@@ -198,7 +194,8 @@ public sealed interface ConstructionEffectPayload {
                 int count = buffer.readUnsignedByte();
                 if (count > REGION_COUNT) throw new IllegalArgumentException("Invalid construction region count");
                 var regions = new ArrayList<RegionTime>(count);
-                for (int i = 0; i < count; i++) regions.add(new RegionTime(buffer.readUnsignedByte(), buffer.readLong()));
+                for (int i = 0; i < count; i++)
+                    regions.add(new RegionTime(buffer.readUnsignedByte(), buffer.readLong()));
                 yield new Geometry(dimension, task, serverTick, section, quadrant, snapshot, layout, cells, fluids, groups, excluded, regions);
             }
             case 2, 7 -> new Visibility(dimension, task, kind == 7);
@@ -232,11 +229,88 @@ public sealed interface ConstructionEffectPayload {
             new ConstructionArea(BlockPos.fromLong(buffer.readLong()), BlockPos.fromLong(buffer.readLong())));
     }
 
+    private static void writeLayout(ByteBuf buffer, Layout layout) {
+        buffer.writeLong(layout.anchor).writeBoolean(layout.dismantle).writeLong(layout.startTick).writeByte(layout.wireTicks).writeByte(layout.chunks);
+        buffer.writeLong(layout.area.min().toLong()).writeLong(layout.area.max().toLong());
+    }
+
+    private static void requireTask(long taskId) {
+        if (taskId <= 0) throw new IllegalArgumentException("Invalid construction task id");
+    }
+
+    private static boolean readBoolean(ByteBuf buffer) {
+        int value = buffer.readUnsignedByte();
+        if (value > 1) throw new IllegalArgumentException("Invalid construction message flag");
+        return value != 0;
+    }
+
+    private static Section readSection(ByteBuf buffer) {
+        return new Section(buffer.readInt(), buffer.readUnsignedByte(), buffer.readInt());
+    }
+
+    private static void writeSection(ByteBuf buffer, Section section, int quadrant) {
+        buffer.writeInt(section.x).writeByte(section.y).writeInt(section.z).writeByte(quadrant);
+    }
+
+    private static int cellBytes(BitSet cells) {
+        return 2 + Math.min(cells.cardinality() * Short.BYTES, CHUNK_CELL_COUNT / Byte.SIZE);
+    }
+
+    private static void writeCells(ByteBuf buffer, BitSet cells) {
+        int count = cells.cardinality();
+        int bitmapBytes = CHUNK_CELL_COUNT / Byte.SIZE;
+        if (count * Short.BYTES <= bitmapBytes) {
+            buffer.writeShort(count);
+            for (int index = cells.nextSetBit(0); index >= 0; index = cells.nextSetBit(index + 1))
+                buffer.writeShort(index);
+        } else {
+            buffer.writeShort(0xffff);
+            byte[] values = cells.toByteArray();
+            buffer.writeBytes(values).writeZero(bitmapBytes - values.length);
+        }
+    }
+
+    private static BitSet readCells(ByteBuf buffer) {
+        int count = buffer.readUnsignedShort();
+        int bitmapBytes = CHUNK_CELL_COUNT / Byte.SIZE;
+        if (count == 0xffff) {
+            byte[] values = new byte[bitmapBytes];
+            buffer.readBytes(values);
+            var cells = BitSet.valueOf(values);
+            if (cells.cardinality() * Short.BYTES <= bitmapBytes)
+                throw new IllegalArgumentException("Noncanonical construction geometry bitmap");
+            return cells;
+        }
+        if (count * Short.BYTES > bitmapBytes || buffer.readableBytes() < count * Short.BYTES)
+            throw new IllegalArgumentException("Invalid construction geometry cell count");
+        var cells = new BitSet();
+        for (int i = 0, previous = -1; i < count; i++) {
+            int index = buffer.readUnsignedShort();
+            if (index <= previous || index >= CHUNK_CELL_COUNT)
+                throw new IllegalArgumentException("Invalid construction geometry cell index");
+            previous = index;
+            cells.set(index);
+        }
+        return cells;
+    }
+
+    int dimension();
+
+    long taskId();
+
+    record RegionTime(int region, long settledTick) {
+        public RegionTime {
+            if (region < 0 || region >= REGION_COUNT || settledTick < 0)
+                throw new IllegalArgumentException("Invalid construction region time");
+        }
+    }
+
     record End(int dimension, long taskId, long serverTick, boolean cancelled,
                boolean successful) implements ConstructionEffectPayload {
         public End {
             requireTask(taskId);
-            if (serverTick < 0 || cancelled && successful) throw new IllegalArgumentException("Invalid construction end status");
+            if (serverTick < 0 || cancelled && successful)
+                throw new IllegalArgumentException("Invalid construction end status");
         }
     }
 
@@ -265,11 +339,6 @@ public sealed interface ConstructionEffectPayload {
         public int chunkZ(int quadrant) {
             return z * 2 + (quadrant >>> 1);
         }
-    }
-
-    private static void writeLayout(ByteBuf buffer, Layout layout) {
-        buffer.writeLong(layout.anchor).writeBoolean(layout.dismantle).writeLong(layout.startTick).writeByte(layout.wireTicks).writeByte(layout.chunks);
-        buffer.writeLong(layout.area.min().toLong()).writeLong(layout.area.max().toLong());
     }
 
     record Layout(long anchor, boolean dismantle, long startTick, int wireTicks, int chunks, ConstructionArea area) {
@@ -316,6 +385,13 @@ public sealed interface ConstructionEffectPayload {
             regions = List.copyOf(regions);
         }
 
+        public static int sectionIndex(int quadrant, int index) {
+            int x = (index & 15) | ((quadrant & 1) << 4);
+            int y = index >>> 8;
+            int z = ((index >>> 4) & 15) | ((quadrant & 2) << 3);
+            return x | (z << 5) | (y << 10);
+        }
+
         public byte[] cellGroups() {
             return unpackGroups(groups, cells.cardinality());
         }
@@ -323,8 +399,11 @@ public sealed interface ConstructionEffectPayload {
         @Override
         public boolean equals(Object other) {
             if (this == other) return true;
-            if (!(other instanceof Geometry(var otherDimension, var otherTaskId, var otherTick, var otherSection, var otherQuadrant,
-                var otherSnapshot, var otherLayout, var otherCells, var otherFluids, var otherGroups, var otherExcluded, var otherTimes))) return false;
+            if (!(other instanceof Geometry(
+                var otherDimension, var otherTaskId, var otherTick, var otherSection, var otherQuadrant,
+                var otherSnapshot, var otherLayout, var otherCells, var otherFluids, var otherGroups, var otherExcluded,
+                var otherTimes
+            ))) return false;
             return dimension == otherDimension && taskId == otherTaskId && serverTick == otherTick && quadrant == otherQuadrant
                 && snapshot == otherSnapshot && section.equals(otherSection) && Objects.equals(layout, otherLayout) && cells.equals(otherCells)
                 && fluids.equals(otherFluids) && Arrays.equals(groups, otherGroups) && excluded.equals(otherExcluded) && regions.equals(otherTimes);
@@ -339,29 +418,12 @@ public sealed interface ConstructionEffectPayload {
         public int sectionIndex(int index) {
             return sectionIndex(quadrant, index);
         }
-
-        public static int sectionIndex(int quadrant, int index) {
-            int x = (index & 15) | ((quadrant & 1) << 4);
-            int y = index >>> 8;
-            int z = ((index >>> 4) & 15) | ((quadrant & 2) << 3);
-            return x | (z << 5) | (y << 10);
-        }
     }
 
     record Visibility(int dimension, long taskId, boolean visible) implements ConstructionEffectPayload {
         public Visibility {
             requireTask(taskId);
         }
-    }
-
-    private static void requireTask(long taskId) {
-        if (taskId <= 0) throw new IllegalArgumentException("Invalid construction task id");
-    }
-
-    private static boolean readBoolean(ByteBuf buffer) {
-        int value = buffer.readUnsignedByte();
-        if (value > 1) throw new IllegalArgumentException("Invalid construction message flag");
-        return value != 0;
     }
 
     record Status(int missing, int errors, int unloaded, boolean paused) {
@@ -377,52 +439,5 @@ public sealed interface ConstructionEffectPayload {
             requireTask(taskId);
             Objects.requireNonNull(status);
         }
-    }
-
-    private static Section readSection(ByteBuf buffer) {
-        return new Section(buffer.readInt(), buffer.readUnsignedByte(), buffer.readInt());
-    }
-
-    private static void writeSection(ByteBuf buffer, Section section, int quadrant) {
-        buffer.writeInt(section.x).writeByte(section.y).writeInt(section.z).writeByte(quadrant);
-    }
-
-    private static int cellBytes(BitSet cells) {
-        return 2 + Math.min(cells.cardinality() * Short.BYTES, CHUNK_CELL_COUNT / Byte.SIZE);
-    }
-
-    private static void writeCells(ByteBuf buffer, BitSet cells) {
-        int count = cells.cardinality();
-        int bitmapBytes = CHUNK_CELL_COUNT / Byte.SIZE;
-        if (count * Short.BYTES <= bitmapBytes) {
-            buffer.writeShort(count);
-            for (int index = cells.nextSetBit(0); index >= 0; index = cells.nextSetBit(index + 1)) buffer.writeShort(index);
-        } else {
-            buffer.writeShort(0xffff);
-            byte[] values = cells.toByteArray();
-            buffer.writeBytes(values).writeZero(bitmapBytes - values.length);
-        }
-    }
-
-    private static BitSet readCells(ByteBuf buffer) {
-        int count = buffer.readUnsignedShort();
-        int bitmapBytes = CHUNK_CELL_COUNT / Byte.SIZE;
-        if (count == 0xffff) {
-            byte[] values = new byte[bitmapBytes];
-            buffer.readBytes(values);
-            var cells = BitSet.valueOf(values);
-            if (cells.cardinality() * Short.BYTES <= bitmapBytes) throw new IllegalArgumentException("Noncanonical construction geometry bitmap");
-            return cells;
-        }
-        if (count * Short.BYTES > bitmapBytes || buffer.readableBytes() < count * Short.BYTES)
-            throw new IllegalArgumentException("Invalid construction geometry cell count");
-        var cells = new BitSet();
-        for (int i = 0, previous = -1; i < count; i++) {
-            int index = buffer.readUnsignedShort();
-            if (index <= previous || index >= CHUNK_CELL_COUNT) throw new IllegalArgumentException("Invalid construction geometry cell index");
-            previous = index;
-            cells.set(index);
-        }
-        return cells;
     }
 }

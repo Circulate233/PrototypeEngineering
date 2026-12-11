@@ -6,10 +6,10 @@ import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.scanning.GroupedResourceLookup;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCandidateIndex;
 import com.circulation.prototype_eng.api.recipe.scanning.ResourceRecipeIndex;
@@ -62,17 +62,6 @@ public final class SimpleRecipePool implements RecipePool {
         this(id, translationKey, definitions(entries), List.of(), List.of(), stableInputs, null);
     }
 
-    public static SimpleRecipePool forRecipes(ResourceLocation id, String translationKey, List<MachineRecipe> recipes) {
-        return new SimpleRecipePool(id, translationKey, recipes, List.of(), List.of(),
-            MachineInstance::supportsStableFixedInputLowerBounds, null, true);
-    }
-
-    private static List<MachineRecipe> definitions(List<Entry> entries) {
-        var recipes = new ObjectArrayList<MachineRecipe>(entries.size());
-        for (int i = 0; i < entries.size(); i++) recipes.add(entries.get(i).recipe());
-        return recipes;
-    }
-
     private SimpleRecipePool(ResourceLocation id, String translationKey, List<MachineRecipe> definitions,
                              List<GenericStack> auxiliaryInputs, List<MachineType> machines,
                              Predicate<MachineInstance> stableInputs, @Nullable String existingJeiPageId) {
@@ -121,6 +110,53 @@ public final class SimpleRecipePool implements RecipePool {
         sparseLookup = sparse;
         this.machines = machines;
         this.existingJeiPageId = existingJeiPageId;
+    }
+
+    private SimpleRecipePool(SimpleRecipePool source, @Nullable String categoryUid) {
+        id = source.id;
+        translationKey = source.translationKey;
+        recipes = source.recipes;
+        auxiliaryInputs = source.auxiliaryInputs;
+        machines = source.machines;
+        inputIndex = source.inputIndex;
+        stableInputs = source.stableInputs;
+        existingJeiPageId = categoryUid;
+        byInput = source.byInput;
+        priority = source.priority;
+        generalDefinitions = source.generalDefinitions;
+        sparseLookup = source.sparseLookup;
+    }
+
+    public static SimpleRecipePool forRecipes(ResourceLocation id, String translationKey, List<MachineRecipe> recipes) {
+        return new SimpleRecipePool(id, translationKey, recipes, List.of(), List.of(),
+            MachineInstance::supportsStableFixedInputLowerBounds, null, true);
+    }
+
+    private static List<MachineRecipe> definitions(List<Entry> entries) {
+        var recipes = new ObjectArrayList<MachineRecipe>(entries.size());
+        for (int i = 0; i < entries.size(); i++) recipes.add(entries.get(i).recipe());
+        return recipes;
+    }
+
+    private static MachineRecipe withInputs(MachineRecipe recipe, ResourceRequirement resource, List<GenericStack> auxiliary) {
+        var inputs = new ObjectArrayList<GenericStack>(auxiliary.size() + 1);
+        inputs.add(resource.inputs().getFirst());
+        inputs.addAll(auxiliary);
+        var replacement = new ResourceRequirement(inputs, resource.inputsPerTick(), resource.outputsPerTick(), resource.outputs(),
+            resource.voidExcessOutputs(), resource.chance(), resource.randomOutputs(), resource.fuzzyInputs(),
+            resource.dynamicInputs(), resource.inputAllocation());
+        var requirement = recipe.orderedRequirements().getFirst();
+        return new MachineRecipe(recipe.id(), recipe.durationTicks(),
+            List.of(RecipeRequirements.RESOURCES.requirement(requirement.id(), replacement)), recipe.recipeGroups(),
+            recipe.maxConcurrentThreads(), recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
+    }
+
+    private static ResourceRequirement resource(MachineRecipe recipe, List<GenericStack> auxiliary) {
+        var resource = Entry.resource(recipe, auxiliary.size() + 1);
+        for (int i = 0; i < auxiliary.size(); i++)
+            if (!resource.inputs().get(i + 1).equals(auxiliary.get(i)))
+                throw new IllegalArgumentException("Simple recipe does not contain its pool's auxiliary inputs: " + recipe.id());
+        return resource;
     }
 
     @Override
@@ -189,27 +225,6 @@ public final class SimpleRecipePool implements RecipePool {
         }
         var resource = Entry.resource(recipe);
         return withInputs(recipe, resource, auxiliaryInputs);
-    }
-
-    private static MachineRecipe withInputs(MachineRecipe recipe, ResourceRequirement resource, List<GenericStack> auxiliary) {
-        var inputs = new ObjectArrayList<GenericStack>(auxiliary.size() + 1);
-        inputs.add(resource.inputs().getFirst());
-        inputs.addAll(auxiliary);
-        var replacement = new ResourceRequirement(inputs, resource.inputsPerTick(), resource.outputsPerTick(), resource.outputs(),
-            resource.voidExcessOutputs(), resource.chance(), resource.randomOutputs(), resource.fuzzyInputs(),
-            resource.dynamicInputs(), resource.inputAllocation());
-        var requirement = recipe.orderedRequirements().getFirst();
-        return new MachineRecipe(recipe.id(), recipe.durationTicks(),
-            List.of(RecipeRequirements.RESOURCES.requirement(requirement.id(), replacement)), recipe.recipeGroups(),
-            recipe.maxConcurrentThreads(), recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
-    }
-
-    private static ResourceRequirement resource(MachineRecipe recipe, List<GenericStack> auxiliary) {
-        var resource = Entry.resource(recipe, auxiliary.size() + 1);
-        for (int i = 0; i < auxiliary.size(); i++)
-            if (!resource.inputs().get(i + 1).equals(auxiliary.get(i)))
-                throw new IllegalArgumentException("Simple recipe does not contain its pool's auxiliary inputs: " + recipe.id());
-        return resource;
     }
 
     private ResourceLocation auxiliaryId() {
@@ -291,21 +306,6 @@ public final class SimpleRecipePool implements RecipePool {
      */
     public SimpleRecipePool withExistingJeiPage(@Nullable String categoryUid) {
         return new SimpleRecipePool(this, categoryUid);
-    }
-
-    private SimpleRecipePool(SimpleRecipePool source, @Nullable String categoryUid) {
-        id = source.id;
-        translationKey = source.translationKey;
-        recipes = source.recipes;
-        auxiliaryInputs = source.auxiliaryInputs;
-        machines = source.machines;
-        inputIndex = source.inputIndex;
-        stableInputs = source.stableInputs;
-        existingJeiPageId = categoryUid;
-        byInput = source.byInput;
-        priority = source.priority;
-        generalDefinitions = source.generalDefinitions;
-        sparseLookup = source.sparseLookup;
     }
 
     @Override

@@ -1,25 +1,5 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
-import java.util.Objects;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckHandler;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.ComputerController;
@@ -28,26 +8,55 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.NetworkCenterController;
 import com.circulation.prototype_eng.api.machine.ResearchStationController;
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
 import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotRestartPolicy;
-import com.circulation.prototype_eng.api.network.NetworkCenter;
 import com.circulation.prototype_eng.api.network.DataCenter;
 import com.circulation.prototype_eng.api.network.MachineDataCenterStorage;
+import com.circulation.prototype_eng.api.network.NetworkCenter;
 import com.circulation.prototype_eng.api.network.resource.ComputerRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanning;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
 import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
-import com.circulation.prototype_eng.api.research.station.ResearchStation;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
+import com.circulation.prototype_eng.api.research.station.ResearchStation;
 import com.circulation.prototype_eng.api.scheduler.ControllerExecutionPolicy;
 import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkConfiguration;
+import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkDeviceCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkDeviceEvent;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBindings;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCheckHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeEventContext;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFailureHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeFinishHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeOutputHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeStartHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeTickHandler;
+import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputerInputRecipe;
 import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputerRecipe;
 import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputingResources;
 import crafttweaker.annotations.ZenRegister;
@@ -58,20 +67,9 @@ import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 
-import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkDeviceCallback;
-import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkDeviceEvent;
-import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputerInputRecipe;
-
-import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
-import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
-import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeEventContext;
-import com.circulation.prototype_eng.api.machine.event.MachineEvent;
-import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
-
-import java.util.Locale;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -206,10 +204,10 @@ public final class ZenMachineType {
         var descriptor = RecipeScanning.component(new ResourceLocation(id.getNamespace(), id.getPath() + "/recipe_scanner"), host -> {
             var resolver = Objects.requireNonNull(registry.processCodecs(), "Recipe source has no process codecs");
             return host.owner().createRecipeScanner(host, registry.snapshot().catalog(), () -> ThreadLocalRandom.current().nextLong())
-                .decorateProcessFactory(delegate -> DataComponents.withProcessData(delegate, recipe -> {
-                    var codec = resolver.snapshot().get(recipe);
-                    return codec != null && codec.supportsComponent(DataComponents.PROCESS);
-                }), true).follow(registry, resolver);
+                       .decorateProcessFactory(delegate -> DataComponents.withProcessData(delegate, recipe -> {
+                           var codec = resolver.snapshot().get(recipe);
+                           return codec != null && codec.supportsComponent(DataComponents.PROCESS);
+                       }), true).follow(registry, resolver);
         }, limits, _ -> true);
         builder.processing(registry, descriptor);
         scanner = descriptor;
@@ -540,8 +538,10 @@ public final class ZenMachineType {
             if (event.kind() != kind) return;
             var context = new ZenRecipeEventContext(event.process(), event.stage());
             switch (event.result()) {
-                case ProcessResult.Blocked blocked -> callback.accept(context, blocked.reason(), blocked.arguments().toArray(String[]::new));
-                case ProcessResult.Failure failed -> callback.accept(context, failed.reason(), failed.arguments().toArray(String[]::new));
+                case ProcessResult.Blocked blocked ->
+                    callback.accept(context, blocked.reason(), blocked.arguments().toArray(String[]::new));
+                case ProcessResult.Failure failed ->
+                    callback.accept(context, failed.reason(), failed.arguments().toArray(String[]::new));
                 case ProcessResult.Success ignored -> callback.accept(context, "", new String[0]);
             }
         });

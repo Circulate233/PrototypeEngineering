@@ -74,6 +74,15 @@ public class ControllerOrientationTool extends AEBaseItem {
         tag.setBoolean(NBT_ENABLED, enabled);
     }
 
+    private static boolean canRotate(EntityPlayer player, World world, BlockPos pos, EnumFacing side, ItemStack stack) {
+        return world.isBlockModifiable(player, pos) && player.canPlayerEdit(pos.offset(side), side, stack);
+    }
+
+    private static void damageForRotation(ItemStack stack, EntityPlayer player) {
+        stack.damageItem(OrientationToolConfig.settings().durabilityCostRotateEnabled(), player);
+        player.inventory.markDirty();
+    }
+
     @Override
     public @NotNull String getTranslationKey() {
         return OrientationToolText.Name.getTranslationKey();
@@ -148,15 +157,6 @@ public class ControllerOrientationTool extends AEBaseItem {
         }
         damageForRotation(stack, player);
         return EnumActionResult.SUCCESS;
-    }
-
-    private static boolean canRotate(EntityPlayer player, World world, BlockPos pos, EnumFacing side, ItemStack stack) {
-        return world.isBlockModifiable(player, pos) && player.canPlayerEdit(pos.offset(side), side, stack);
-    }
-
-    private static void damageForRotation(ItemStack stack, EntityPlayer player) {
-        stack.damageItem(OrientationToolConfig.settings().durabilityCostRotateEnabled(), player);
-        player.inventory.markDirty();
     }
 
     @Override

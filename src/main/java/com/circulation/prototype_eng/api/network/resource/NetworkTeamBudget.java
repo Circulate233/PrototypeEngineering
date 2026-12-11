@@ -18,12 +18,12 @@ public final class NetworkTeamBudget implements AutoCloseable {
     private final long tick;
     private final Runnable ownerCheck;
     private final Reference2DoubleOpenHashMap<NetworkResourceType> allocated = new Reference2DoubleOpenHashMap<>();
-    private Reference2DoubleMap<NetworkResourceType> numericResources;
     private final Reference2DoubleOpenHashMap<NetworkResourceType> available;
-    private long concurrencyCapacity;
     private final ObjectOpenHashSet<UUID> leasedMachines = new ObjectOpenHashSet<>();
     private final ObjectOpenHashSet<UUID> networkLeases = new ObjectOpenHashSet<>();
     private final ObjectOpenHashSet<Operation> operations = new ObjectOpenHashSet<>();
+    private Reference2DoubleMap<NetworkResourceType> numericResources;
+    private long concurrencyCapacity;
     private volatile boolean active = true;
 
     public NetworkTeamBudget(long tick, long concurrencyCapacity,

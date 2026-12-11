@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.container;
 
+import ae2.api.stacks.AEKey;
 import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
@@ -11,7 +12,6 @@ import com.circulation.prototype_eng.api.research.queue.TeamResearchQueue;
 import com.circulation.prototype_eng.api.research.view.ResearchStationView;
 import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.testsupport.TestResources;
-import ae2.api.stacks.AEKey;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import net.minecraft.util.ResourceLocation;
@@ -20,7 +20,11 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("DataFlowIssue") // Test setup establishes successful admission or capture before reading the result.
 class ResearchStationDisplayTest {
@@ -32,6 +36,13 @@ class ResearchStationDisplayTest {
             Reference2DoubleMaps.singleton(ComputingResourceFixtures.COMPUTE, accumulated));
         return new ResearchStationView(team, true, true, queue.queueSnapshot(), progress, work.stage().durationTicks(),
             ImmutableResourceAmounts.empty(), work.totals(), Reference2DoubleMaps.emptyMap(), Reference2DoubleMaps.emptyMap(), 0);
+    }
+
+    private static ResearchStationView materialView(TeamResearchQueue queue, AEKey key, long available, long remaining) {
+        var work = queue.activeProgress();
+        var progress = new ResearchProgress.Snapshot(work.target(), 1, ImmutableResourceAmounts.single(key, remaining), Reference2DoubleMaps.emptyMap());
+        return new ResearchStationView("team", true, true, queue.queueSnapshot(), progress, work.stage().durationTicks(),
+            ImmutableResourceAmounts.single(key, available), Reference2DoubleMaps.emptyMap(), Reference2DoubleMaps.emptyMap(), Reference2DoubleMaps.emptyMap(), 0);
     }
 
     @Test
@@ -109,12 +120,5 @@ class ResearchStationDisplayTest {
         assertEquals(0, material.available);
         assertEquals(0, material.remaining);
         assertEquals("0 / 0", material.amounts());
-    }
-
-    private static ResearchStationView materialView(TeamResearchQueue queue, AEKey key, long available, long remaining) {
-        var work = queue.activeProgress();
-        var progress = new ResearchProgress.Snapshot(work.target(), 1, ImmutableResourceAmounts.single(key, remaining), Reference2DoubleMaps.emptyMap());
-        return new ResearchStationView("team", true, true, queue.queueSnapshot(), progress, work.stage().durationTicks(),
-            ImmutableResourceAmounts.single(key, available), Reference2DoubleMaps.emptyMap(), Reference2DoubleMaps.emptyMap(), Reference2DoubleMaps.emptyMap(), 0);
     }
 }

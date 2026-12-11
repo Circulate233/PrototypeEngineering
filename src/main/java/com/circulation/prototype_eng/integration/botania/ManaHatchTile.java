@@ -37,8 +37,8 @@ import vazkii.botania.api.mana.spark.SparkHelper;
 import vazkii.botania.api.wand.IWandBindable;
 import vazkii.botania.common.entity.EntitySpark;
 
-import java.util.Objects;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Optional.Interface(iface = "appbot.ae2.SafeMana", modid = "appbot")
@@ -56,7 +56,9 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private SlottedResourceStorage buffer;
 
     @SuppressWarnings("unused") // Forge creates saved tiles through the registered no-argument constructor.
-    public ManaHatchTile() { this(1, HatchMode.INPUT); }
+    public ManaHatchTile() {
+        this(1, HatchMode.INPUT);
+    }
 
     ManaHatchTile(int tier, HatchMode direction) {
         this(tier, direction, BotaniaIntegration.manaKey());
@@ -66,6 +68,13 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         this.key = key;
         this.tier = tier;
         installHatch(direction, newHatch(direction, BotaniaIntegration.capacity(tier), 0));
+    }
+
+    private static void packageMana(List<GenericStack> contents, List<ItemStack> drops) {
+        for (int i = 0; i < contents.size(); i++) {
+            var stack = contents.get(i);
+            GenericResourcePackageItem.addDrop(stack.what(), stack.amount(), drops);
+        }
     }
 
     private BufferedResourceHatch newHatch(HatchMode mode, int capacity, int saved) {
@@ -79,12 +88,6 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         hatch = storage;
         buffer = Objects.requireNonNull(mode.hasInput() ? storage.input() : storage.output());
         access = mode == HatchMode.MIXED ? new SharedManaStorage(buffer) : storage;
-    }
-
-    private record SharedManaStorage(SlottedResourceStorage buffer) implements SlottedResourceHatch {
-        @Override public SlottedResourceStorage input() { return buffer; }
-        @Override public SlottedResourceStorage output() { return buffer; }
-        @Override public boolean isValid() { return buffer.isValid(); }
     }
 
     public int configuredCapacity() {
@@ -113,13 +116,39 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         return direction.hasInput() ? transferMana(requested, mode, true) : 0;
     }
 
-    @Override public boolean isFull() { return getAvailableSpaceForMana() == 0; }
-    @Override public boolean canRecieveManaFromBursts() { return direction.hasInput() && !isInvalid(); }
-    @Override public void recieveMana(int amount) { insertMana(amount, Actionable.MODULATE); }
-    @Override public int appbot$insert(int amount, @NotNull Actionable mode) { return insertMana(amount, mode); }
-    @Override public int appbot$extract(int amount, @NotNull Actionable mode) { return 0; }
-    @Override public boolean canAttachSpark(ItemStack stack) { return canRecieveManaFromBursts(); }
-    @Override public void attachSpark(ISparkEntity spark) { }
+    @Override
+    public boolean isFull() {
+        return getAvailableSpaceForMana() == 0;
+    }
+
+    @Override
+    public boolean canRecieveManaFromBursts() {
+        return direction.hasInput() && !isInvalid();
+    }
+
+    @Override
+    public void recieveMana(int amount) {
+        insertMana(amount, Actionable.MODULATE);
+    }
+
+    @Override
+    public int appbot$insert(int amount, @NotNull Actionable mode) {
+        return insertMana(amount, mode);
+    }
+
+    @Override
+    public int appbot$extract(int amount, @NotNull Actionable mode) {
+        return 0;
+    }
+
+    @Override
+    public boolean canAttachSpark(ItemStack stack) {
+        return canRecieveManaFromBursts();
+    }
+
+    @Override
+    public void attachSpark(ISparkEntity spark) {
+    }
 
     @Override
     public @Nullable ISparkEntity getAttachedSpark() {
@@ -136,7 +165,10 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         return insertMana(Integer.MAX_VALUE, Actionable.SIMULATE);
     }
 
-    @Override public boolean areIncomingTranfersDone() { return isFull(); }
+    @Override
+    public boolean areIncomingTranfersDone() {
+        return isFull();
+    }
 
     @Override
     public boolean canSelect(EntityPlayer player, ItemStack wand, BlockPos target, EnumFacing face) {
@@ -163,16 +195,16 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         return true;
     }
 
+    @Override
+    public @Nullable BlockPos getBinding() {
+        return boundReceiver != null && world != null && findReceiver(boundReceiver) != null ? boundReceiver : null;
+    }
+
     private void setBinding(@Nullable BlockPos target) {
         if (Objects.equals(boundReceiver, target)) return;
         boundReceiver = target;
         markDirty();
         markForClientUpdate();
-    }
-
-    @Override
-    public @Nullable BlockPos getBinding() {
-        return boundReceiver != null && world != null && findReceiver(boundReceiver) != null ? boundReceiver : null;
     }
 
     private @Nullable TileEntity findReceiver(BlockPos target) {
@@ -249,7 +281,10 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         return true;
     }
 
-    @Override public boolean canBeRotated() { return false; }
+    @Override
+    public boolean canBeRotated() {
+        return false;
+    }
 
     @Override
     public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing side) {
@@ -296,13 +331,6 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
             else serverWorld.addScheduledTask(deliver);
         });
         packageMana(contents, drops);
-    }
-
-    private static void packageMana(List<GenericStack> contents, List<ItemStack> drops) {
-        for (int i = 0; i < contents.size(); i++) {
-            var stack = contents.get(i);
-            GenericResourcePackageItem.addDrop(stack.what(), stack.amount(), drops);
-        }
     }
 
     @Override
@@ -361,5 +389,22 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         clientCapacity = buffer.readInt();
         boundReceiver = buffer.readBoolean() ? BlockPos.fromLong(buffer.readLong()) : null;
         return redraw;
+    }
+
+    private record SharedManaStorage(SlottedResourceStorage buffer) implements SlottedResourceHatch {
+        @Override
+        public SlottedResourceStorage input() {
+            return buffer;
+        }
+
+        @Override
+        public SlottedResourceStorage output() {
+            return buffer;
+        }
+
+        @Override
+        public boolean isValid() {
+            return buffer.isValid();
+        }
     }
 }

@@ -1,28 +1,22 @@
 package com.circulation.prototype_eng.integration.top;
 
-import ae2.api.integrations.igtooltip.styles.ProgressStyle;
-import ae2.api.integrations.igtooltip.styles.NumberFormat;
-import net.minecraft.util.text.ITextComponent;
-import net.minecraft.util.text.TextComponentTranslation;
-
-import java.util.Objects;
-import java.math.BigInteger;
-
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import ae2.api.integrations.igtooltip.TooltipBuilder;
+import ae2.api.integrations.igtooltip.styles.NumberFormat;
+import ae2.api.integrations.igtooltip.styles.ProgressStyle;
 import ae2.api.networking.IGridNode;
-import com.circulation.prototype_eng.ControllerConfig;
 import ae2.core.localization.LocalizationEnum;
+import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.api.energy.EnergyHatch;
 import com.circulation.prototype_eng.api.gui.EnergyHatchGuiHost;
 import com.circulation.prototype_eng.api.gui.ParallelControllerGuiHost;
 import com.circulation.prototype_eng.api.gui.ResourceHatchGuiHost;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
-import com.circulation.prototype_eng.api.machine.ParallelControllers;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.ParallelControllers;
 import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.container.MachineGuiSnapshot;
 import com.circulation.prototype_eng.localization.GuiText;
@@ -36,12 +30,16 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.common.util.Constants;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 public final class DefaultProbeInfo {
     private static final int MAX_ROWS = 6;

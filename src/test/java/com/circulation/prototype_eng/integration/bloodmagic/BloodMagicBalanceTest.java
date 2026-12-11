@@ -10,7 +10,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BloodMagicBalanceTest {
     @Test
@@ -23,9 +28,20 @@ class BloodMagicBalanceTest {
         var balance = BloodMagicNetworks.soul(owner);
         assertSame(balance, BloodMagicNetworks.soul(owner));
         var access = new BloodMagicBalance.Access() {
-            @Override public boolean valid() { return true; }
-            @Override public double read() { return network.getCurrentEssence(); }
-            @Override public void write(double amount) { network.setCurrentEssence((int) amount); }
+            @Override
+            public boolean valid() {
+                return true;
+            }
+
+            @Override
+            public double read() {
+                return network.getCurrentEssence();
+            }
+
+            @Override
+            public void write(double amount) {
+                network.setCurrentEssence((int) amount);
+            }
         };
 
         var pending = Objects.requireNonNull(balance.reserve(access, 65, 0, 0, 100));
@@ -34,7 +50,9 @@ class BloodMagicBalanceTest {
         assertThrows(IllegalStateException.class, () -> ResourceTransactions.commit(List.of(pending), () -> {
             assertEquals(25, network.getCurrentEssence());
             throw new IllegalStateException("later recipe effect failed");
-        }, () -> {}, () -> {}));
+        }, () -> {
+        }, () -> {
+        }));
         assertEquals(90, network.getCurrentEssence());
 
         var netOutput = Objects.requireNonNull(balance.reserve(access, 20, 30, 0, 100));
@@ -55,9 +73,18 @@ class BloodMagicBalanceTest {
         holder.addWill(corrosive, 12.75);
         holder.addWill(EnumDemonWillType.DEFAULT, 55);
         var access = new BloodMagicBalance.Access() {
-            @Override public boolean valid() { return true; }
-            @Override public double read() { return holder.getWill(corrosive); }
-            @Override public void write(double amount) {
+            @Override
+            public boolean valid() {
+                return true;
+            }
+
+            @Override
+            public double read() {
+                return holder.getWill(corrosive);
+            }
+
+            @Override
+            public void write(double amount) {
                 double from = read();
                 if (amount < from) holder.drainWill(corrosive, from - amount);
                 else holder.addWill(corrosive, amount - from);

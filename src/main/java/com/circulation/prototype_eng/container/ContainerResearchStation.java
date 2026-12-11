@@ -17,11 +17,10 @@ import net.minecraft.inventory.IContainerListener;
  */
 public final class ContainerResearchStation extends AEBaseContainer {
     private static final String MANAGE = "research_queue";
+    public final ResearchStationClientView view = new ResearchStationClientView();
     private final MachineControllerHost host;
     private final ResearchStationDisplay display = new ResearchStationDisplay(ResearchRegistry.INSTANCE);
-    public final ResearchStationClientView view = new ResearchStationClientView();
     private final Runnable displayRead = this::capture;
-    private boolean captureQueued, actionPending;
     @GuiSync(0)
     public ResearchStationPacket update = ResearchStationPacket.EMPTY;
     @GuiSync(1)
@@ -30,13 +29,14 @@ public final class ContainerResearchStation extends AEBaseContainer {
     public int workingStations;
     @GuiSync(3)
     public boolean canManage;
-    private String teamId = "";
     @GuiSync(4)
     public String teamName = "";
     @GuiSync(5)
     public boolean visible;
     @GuiSync(6)
     public boolean manual;
+    private boolean captureQueued, actionPending;
+    private String teamId = "";
 
     public ContainerResearchStation(InventoryPlayer player, MachineControllerHost host) {
         super(player, host.blockEntity());

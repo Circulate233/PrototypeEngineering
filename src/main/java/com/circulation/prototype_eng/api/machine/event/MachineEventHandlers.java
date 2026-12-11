@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.machine.event;
 
-import java.util.Objects;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -10,21 +9,22 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleListe
 import net.minecraft.util.ResourceLocation;
 
 import java.util.List;
+import java.util.Objects;
 
 public final class MachineEventHandlers implements MachineLifecycleListener {
     private static final ResourceLocation ID = new ResourceLocation(Tags.MOD_ID, "machine_events");
     public static final ComponentType<MachineInstance, MachineEventHandlers> TYPE = new ComponentType<>(ID,
         ignored -> new MachineEventHandlers(), List.of(new MachineSystem<>() {
-            @Override
-            public ResourceLocation id() {
-                return ID;
-            }
+        @Override
+        public ResourceLocation id() {
+            return ID;
+        }
 
-            @Override
-            public void onEvent(MachineInstance machine, MachineEventHandlers component, MachineEvent event) {
-                Objects.requireNonNull(machine.type()).dispatchEvent(event);
-            }
-        }));
+        @Override
+        public void onEvent(MachineInstance machine, MachineEventHandlers component, MachineEvent event) {
+            Objects.requireNonNull(machine.type()).dispatchEvent(event);
+        }
+    }));
 
     @Override
     public void onLoaded(MachineLifecycleEvent.Loaded event) {

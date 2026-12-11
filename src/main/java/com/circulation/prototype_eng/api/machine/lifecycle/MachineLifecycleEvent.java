@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
-import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 
 

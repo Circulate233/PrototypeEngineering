@@ -63,6 +63,38 @@ public final class NetworkRuntime implements AutoCloseable {
         participants = new NetworkParticipants(this, teams, ownerCheck);
     }
 
+    private static NetworkDeviceSnapshot withResources(NetworkDeviceSnapshot source, long concurrency, Reference2DoubleMap<NetworkResourceType> resources) {
+        return new NetworkDeviceSnapshot(source.identity(), source.role(), source.level(), source.formed(), source.loadOrder(), concurrency,
+            resources, source.resourceModifier(), source.dataCenterCapacity(), source.storedResearchCount(), source.dataCenterResearch());
+    }
+
+    private static void rollbackSupply(List<? extends ReservedTransaction> payments) {
+        var tokens = new ObjectArrayList<ResourceReservation>();
+        for (int index9 = 0; index9 < payments.size(); index9++) {
+            var payment = payments.get(index9);
+            tokens.addAll(payment.reservations());
+        }
+        ResourceTransactions.rollback(tokens, () -> {
+            for (int i = payments.size() - 1; i >= 0; i--) payments.get(i).rollback();
+        });
+    }
+
+    private static void updateDevices(ObjectArrayList<NetworkDeviceSnapshot> devices, Reference2ObjectOpenHashMap<Registration, Capture> captures) {
+        devices.clear();
+        for (var capture : captures.values()) devices.add(capture.snapshot());
+    }
+
+    private static void rollbackPower(List<ControllerEnergy.Payment> payments) {
+        if (payments.isEmpty()) return;
+        var tokens = new ObjectArrayList<ResourceReservation>();
+        for (int index10 = 0; index10 < payments.size(); index10++) {
+            var payment = payments.get(index10);
+            tokens.addAll(payment.reservations());
+        }
+        payments.clear();
+        ResourceTransactions.rollback(tokens);
+    }
+
     /**
      * External devices attach to this same runtime and share its actual tick budgets.
      */
@@ -131,22 +163,6 @@ public final class NetworkRuntime implements AutoCloseable {
 
     public boolean refresh() {
         return refresh(NO_CONTRIBUTIONS);
-    }
-
-    private static NetworkDeviceSnapshot withResources(NetworkDeviceSnapshot source, long concurrency, Reference2DoubleMap<NetworkResourceType> resources) {
-        return new NetworkDeviceSnapshot(source.identity(), source.role(), source.level(), source.formed(), source.loadOrder(), concurrency,
-            resources, source.resourceModifier(), source.dataCenterCapacity(), source.storedResearchCount(), source.dataCenterResearch());
-    }
-
-    private static void rollbackSupply(List<? extends ReservedTransaction> payments) {
-        var tokens = new ObjectArrayList<ResourceReservation>();
-        for (int index9 = 0; index9 < payments.size(); index9++) {
-            var payment = payments.get(index9);
-            tokens.addAll(payment.reservations());
-        }
-        ResourceTransactions.rollback(tokens, () -> {
-            for (int i = payments.size() - 1; i >= 0; i--) payments.get(i).rollback();
-        });
     }
 
     /**
@@ -364,11 +380,6 @@ public final class NetworkRuntime implements AutoCloseable {
         updateDevices(devices, captures);
     }
 
-    private static void updateDevices(ObjectArrayList<NetworkDeviceSnapshot> devices, Reference2ObjectOpenHashMap<Registration, Capture> captures) {
-        devices.clear();
-        for (var capture : captures.values()) devices.add(capture.snapshot());
-    }
-
     private Admission admitServices(long epoch, ObjectArrayList<NetworkDeviceSnapshot> devices,
                                     Reference2ObjectOpenHashMap<Registration, Capture> captures,
                                     List<NetworkContribution> contributions,
@@ -473,39 +484,6 @@ public final class NetworkRuntime implements AutoCloseable {
         return new Admission(plan, services);
     }
 
-    private static final class ServiceCapacity {
-        private long raw;
-        private long claimed;
-        private final @Nullable NetworkTeamBudget budget;
-
-        private ServiceCapacity(long raw, @Nullable NetworkTeamBudget budget) {
-            this.raw = raw;
-            this.budget = budget;
-        }
-
-        private void add(long amount) {
-            raw = Math.addExact(raw, amount);
-        }
-
-        private long available() {
-            return (budget == null ? raw : budget.availableConcurrency(raw)) - claimed;
-        }
-    }
-
-    private record Admission(NetworkPlan plan, List<Registration> services) {
-    }
-
-    private static void rollbackPower(List<ControllerEnergy.Payment> payments) {
-        if (payments.isEmpty()) return;
-        var tokens = new ObjectArrayList<ResourceReservation>();
-        for (int index10 = 0; index10 < payments.size(); index10++) {
-            var payment = payments.get(index10);
-            tokens.addAll(payment.reservations());
-        }
-        payments.clear();
-        ResourceTransactions.rollback(tokens);
-    }
-
     /**
      * Revoke before ending a tick or before changing captured network state at an owner boundary.
      */
@@ -596,6 +574,28 @@ public final class NetworkRuntime implements AutoCloseable {
         valid &= published == publication && publication.revision == identities.revision();
         if (!valid && published == publication) revoke();
         return valid;
+    }
+
+    private static final class ServiceCapacity {
+        private final @Nullable NetworkTeamBudget budget;
+        private long raw;
+        private long claimed;
+
+        private ServiceCapacity(long raw, @Nullable NetworkTeamBudget budget) {
+            this.raw = raw;
+            this.budget = budget;
+        }
+
+        private void add(long amount) {
+            raw = Math.addExact(raw, amount);
+        }
+
+        private long available() {
+            return (budget == null ? raw : budget.availableConcurrency(raw)) - claimed;
+        }
+    }
+
+    private record Admission(NetworkPlan plan, List<Registration> services) {
     }
 
     /**

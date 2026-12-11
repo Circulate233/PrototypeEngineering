@@ -34,9 +34,11 @@ public record CompositeRewardPresentation(List<RewardPresentation> children) imp
         double rowHeight = 0;
         for (var child : children) {
             double childWidth = child.width(context, width);
-            if (!(childWidth > 0 && childWidth <= width)) throw new IllegalArgumentException("Invalid reward presentation width: " + child.type());
+            if (!(childWidth > 0 && childWidth <= width))
+                throw new IllegalArgumentException("Invalid reward presentation width: " + child.type());
             double height = child.height(context, childWidth);
-            if (!Double.isFinite(height) || height < 0) throw new IllegalArgumentException("Invalid reward presentation height: " + child.type());
+            if (!Double.isFinite(height) || height < 0)
+                throw new IllegalArgumentException("Invalid reward presentation height: " + child.type());
             if (height == 0) continue;
             if (left > 0 && left + childWidth > width) {
                 top += rowHeight + GAP;

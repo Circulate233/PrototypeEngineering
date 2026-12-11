@@ -17,8 +17,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 @SuppressWarnings({"ClassCanBeRecord", "DataFlowIssue"})
 public final class ResearchOverviewPacket implements PacketWritable {
@@ -64,68 +64,6 @@ public final class ResearchOverviewPacket implements PacketWritable {
         currentDelta = null;
     }
 
-    public boolean reset() {
-        return reset;
-    }
-
-    public @Nullable List<Definition> definitions() {
-        return definitions;
-    }
-
-    public List<State> states() {
-        return states;
-    }
-
-    public @Nullable List<Queue> queue() {
-        return queue;
-    }
-
-    public @Nullable List<Database> databases() {
-        return databases;
-    }
-
-    public boolean currentChanged() {
-        return currentChanged;
-    }
-
-    public @Nullable Current current() {
-        return current;
-    }
-
-    public @Nullable Current applyCurrent(@Nullable Current baseline) {
-        if (currentDelta == null) return current;
-        return new Current(baseline.id(), baseline.entryId(), baseline.targetLevel(), currentDelta.elapsed(), baseline.duration(), currentDelta.working(),
-            baseline.manual(), currentDelta.contributorName(), currentDelta.contributor(), applyMaterials(baseline), applyResources(baseline));
-    }
-
-    private List<MaterialProgress> applyMaterials(Current baseline) {
-        if (currentDelta.materials().isEmpty()) return baseline.materials();
-        var materials = new ObjectArrayList<>(baseline.materials());
-        for (int index = 0; index < currentDelta.materials().size(); index++) {
-            var change = currentDelta.materials().get(index);
-            var previous = materials.get(change.index());
-            materials.set(change.index(), new MaterialProgress(previous.key(), (change.fields() & 1) != 0 ? change.available() : previous.available(),
-                (change.fields() & 2) != 0 ? change.remaining() : previous.remaining(), previous.total()));
-        }
-        return materials;
-    }
-
-    private List<ResourceProgress> applyResources(Current baseline) {
-        if (currentDelta.resources().isEmpty()) return baseline.resources();
-        var resources = new ObjectArrayList<>(baseline.resources());
-        for (int index = 0; index < currentDelta.resources().size(); index++) {
-            var change = currentDelta.resources().get(index);
-            var previous = resources.get(change.index());
-            resources.set(change.index(), new ResourceProgress(previous.type(), (change.fields() & 1) != 0 ? change.occupied() : previous.occupied(),
-                (change.fields() & 2) != 0 ? change.capacity() : previous.capacity(), (change.fields() & 4) != 0 ? change.accumulated() : previous.accumulated(), previous.total()));
-        }
-        return resources;
-    }
-
-    public @Nullable Environment environment() {
-        return environment;
-    }
-
     @SuppressWarnings("unused")
     public ResearchOverviewPacket(ByteBuf buffer) {
         var data = new PacketBuffer(buffer);
@@ -140,219 +78,6 @@ public final class ResearchOverviewPacket implements PacketWritable {
         currentDelta = mode == 2 ? readCurrentDelta(data) : null;
         beforeCurrent = null;
         environment = data.readBoolean() ? readEnvironment(data) : null;
-    }
-
-    @Override
-    public void writeToPacket(ByteBuf buffer) {
-        var data = new PacketBuffer(buffer);
-        data.writeBoolean(reset);
-        data.writeBoolean(definitions != null);
-        if (definitions != null) writeList(data, definitions, ResearchOverviewPacket::writeDefinition);
-        writeList(data, states, ResearchOverviewPacket::writeState);
-        data.writeBoolean(queue != null);
-        if (queue != null) writeList(data, queue, (target, row) -> {
-            target.writeVarLong(row.entryId());
-            target.writeResourceLocation(row.id());
-            target.writeVarInt(row.targetLevel());
-            target.writeVarInt(row.position());
-        });
-        data.writeBoolean(databases != null);
-        if (databases != null) writeList(data, databases, ResearchOverviewPacket::writeDatabase);
-        data.writeBoolean(currentChanged);
-        if (currentChanged) {
-            boolean delta = !reset && current != null && beforeCurrent != null && current.entryId() == beforeCurrent.entryId()
-                && current.targetLevel() == beforeCurrent.targetLevel() && current.materials().size() == beforeCurrent.materials().size()
-                && current.resources().size() == beforeCurrent.resources().size();
-            data.writeByte(current == null ? 0 : delta ? 2 : 1);
-            if (delta) writeCurrentDelta(data, beforeCurrent, current);
-            else if (current != null) writeCurrent(data, current);
-        }
-        data.writeBoolean(environment != null);
-        if (environment != null) writeEnvironment(data, environment);
-    }
-
-    public record Required(ResourceLocation id, int level) {
-    }
-
-    public record Material(AEKey key, long total) {
-    }
-
-    public record Resource(NetworkResourceType type, double total, double slope) {
-        public double totalAt(int firstLevel, int level) {
-            return total + slope * ((long) level - firstLevel);
-        }
-    }
-
-    public record RewardGroup(ResourceLocation id, RewardPresentation presentation) {
-    }
-
-    public record Rewards(int level, List<RewardGroup> groups) {
-    }
-
-    public record Stage(int firstLevel, int lastLevel, int tier, long duration, List<Required> prerequisites,
-                        List<Required> mutex, List<Material> materials, List<Resource> resources,
-                        List<Rewards> rewards) {
-    }
-
-    public record Definition(ResourceLocation id, int maxLevel, boolean specialOnly,
-                             ResearchDownloadDeliveryPolicy deliveryPolicy,
-                             List<Stage> stages) {
-    }
-
-    public record MaterialProgress(AEKey key, long available, long remaining, long total) {
-    }
-
-    public record ResourceProgress(NetworkResourceType type, double occupied, double capacity, double accumulated,
-                                   double total) {
-    }
-
-    public record Progress(int targetLevel, long elapsed, List<MaterialProgress> materials,
-                           List<ResourceProgress> resources) {
-    }
-
-    public record Claim(int level, RewardClaim.Status status, @Nullable ResourceLocation selectedGroupId) {
-    }
-
-    public record State(ResourceLocation id, int personalLevel, int teamLevel, int startableTarget,
-                        int downloadedLevel, String downloadedTo, boolean canStart, boolean canDownload,
-                        boolean canForget, boolean selectable, int processableLevel,
-                        @Nullable Progress progress, List<Claim> claims, int otherMemberLevel,
-                        Availability availability) {
-        public static final State EMPTY = new State(new ResourceLocation("prototype_eng", "empty"), 0, 0, 0, 0, "", false, false, false, false, 0, null, List.of(), 0, Availability.EMPTY);
-    }
-
-    public record Availability(ResearchPermissionPolicy.Decision start, ResearchPermissionPolicy.Decision download,
-                               ResearchPermissionPolicy.Decision forget, ResearchPermissionPolicy.Decision queue) {
-        public static final Availability EMPTY = new Availability(ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM,
-            ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM, ResearchPermissionPolicy.Decision.TARGET_PLAYER_MISMATCH,
-            ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM);
-    }
-
-    public record Entry(Definition definition, State state) {
-        public ResourceLocation id() {
-            return definition.id();
-        }
-
-        public int maxLevel() {
-            return definition.maxLevel();
-        }
-
-        public boolean specialOnly() {
-            return definition.specialOnly();
-        }
-
-        public ResearchDownloadDeliveryPolicy deliveryPolicy() {
-            return definition.deliveryPolicy();
-        }
-
-        public List<Stage> stages() {
-            return definition.stages();
-        }
-
-        public int personalLevel() {
-            return state.personalLevel();
-        }
-
-        public int teamLevel() {
-            return state.teamLevel();
-        }
-
-
-        public int downloadedLevel() {
-            return state.downloadedLevel();
-        }
-
-        public String downloadedTo() {
-            return state.downloadedTo();
-        }
-
-        public boolean canStart() {
-            return state.canStart();
-        }
-
-        public boolean canDownload() {
-            return state.canDownload();
-        }
-
-        public boolean canForget() {
-            return state.canForget();
-        }
-
-        public boolean selectable() {
-            return state.selectable();
-        }
-
-        public int processableLevel() {
-            return state.processableLevel();
-        }
-
-        public @Nullable Progress progress() {
-            return state.progress();
-        }
-
-        public List<Claim> claims() {
-            return state.claims();
-        }
-
-        public int otherMemberLevel() {
-            return state.otherMemberLevel();
-        }
-
-        public Availability availability() {
-            return state.availability();
-        }
-
-        public Stage stage(int level) {
-            for (int index = 0; index < stages().size(); index++) {
-                var stage = stages().get(index);
-                if (stage.firstLevel() <= level && level <= stage.lastLevel()) return stage;
-            }
-            throw new IllegalArgumentException("Level is outside research stages");
-        }
-    }
-
-    public record Queue(long entryId, ResourceLocation id, int targetLevel, int position) {
-    }
-
-    public record Stored(ResourceLocation id, int level) {
-    }
-
-    public record Database(UUID id, String name, int tier, int capacity, int occupied, List<Stored> stored) {
-        public Database(UUID id, String name, int tier, int capacity, List<Stored> stored) {
-            this(id, name, tier, capacity, stored.size(), stored);
-        }
-
-        public int remaining() {
-            return capacity - occupied;
-        }
-
-        public int level(ResourceLocation research) {
-            for (int index = 0; index < stored.size(); index++)
-                if (stored.get(index).id().equals(research)) return stored.get(index).level();
-            return 0;
-        }
-    }
-
-    public record Current(ResourceLocation id, long entryId, int targetLevel, long elapsed, long duration,
-                          int workingStations, boolean manual, String contributorName, @Nullable UUID contributor,
-                          List<MaterialProgress> materials, List<ResourceProgress> resources) {
-    }
-
-    private record MaterialChange(int index, int fields, long available, long remaining) {
-    }
-
-    private record ResourceChange(int index, int fields, double occupied, double capacity, double accumulated) {
-    }
-
-    private record CurrentDelta(long elapsed, int working, String contributorName, @Nullable UUID contributor,
-                                List<MaterialChange> materials, List<ResourceChange> resources) {
-    }
-
-    public record Environment(String teamId, String teamName, int centerLevel, int stationLevel,
-                              @Nullable UUID activeDatabase, boolean canManage, boolean savePending,
-                              boolean editable, boolean visible, int databaseLevel, String databaseName,
-                              int databaseStored, int databaseCapacity, @Nullable UUID playerId, int queuedCount) {
-        public static final Environment EMPTY = new Environment("", "", 0, 0, null, false, false, false, false, 0, "", 0, 0, null, 0);
     }
 
     static Definition readDefinition(PacketBuffer data) {
@@ -605,5 +330,280 @@ public final class ResearchOverviewPacket implements PacketWritable {
     private static <T> void writeList(PacketBuffer data, List<T> values, BiConsumer<PacketBuffer, T> writer) {
         data.writeVarInt(values.size());
         for (int index = 0; index < values.size(); index++) writer.accept(data, values.get(index));
+    }
+
+    public boolean reset() {
+        return reset;
+    }
+
+    public @Nullable List<Definition> definitions() {
+        return definitions;
+    }
+
+    public List<State> states() {
+        return states;
+    }
+
+    public @Nullable List<Queue> queue() {
+        return queue;
+    }
+
+    public @Nullable List<Database> databases() {
+        return databases;
+    }
+
+    public boolean currentChanged() {
+        return currentChanged;
+    }
+
+    public @Nullable Current current() {
+        return current;
+    }
+
+    public @Nullable Current applyCurrent(@Nullable Current baseline) {
+        if (currentDelta == null) return current;
+        return new Current(baseline.id(), baseline.entryId(), baseline.targetLevel(), currentDelta.elapsed(), baseline.duration(), currentDelta.working(),
+            baseline.manual(), currentDelta.contributorName(), currentDelta.contributor(), applyMaterials(baseline), applyResources(baseline));
+    }
+
+    private List<MaterialProgress> applyMaterials(Current baseline) {
+        if (currentDelta.materials().isEmpty()) return baseline.materials();
+        var materials = new ObjectArrayList<>(baseline.materials());
+        for (int index = 0; index < currentDelta.materials().size(); index++) {
+            var change = currentDelta.materials().get(index);
+            var previous = materials.get(change.index());
+            materials.set(change.index(), new MaterialProgress(previous.key(), (change.fields() & 1) != 0 ? change.available() : previous.available(),
+                (change.fields() & 2) != 0 ? change.remaining() : previous.remaining(), previous.total()));
+        }
+        return materials;
+    }
+
+    private List<ResourceProgress> applyResources(Current baseline) {
+        if (currentDelta.resources().isEmpty()) return baseline.resources();
+        var resources = new ObjectArrayList<>(baseline.resources());
+        for (int index = 0; index < currentDelta.resources().size(); index++) {
+            var change = currentDelta.resources().get(index);
+            var previous = resources.get(change.index());
+            resources.set(change.index(), new ResourceProgress(previous.type(), (change.fields() & 1) != 0 ? change.occupied() : previous.occupied(),
+                (change.fields() & 2) != 0 ? change.capacity() : previous.capacity(), (change.fields() & 4) != 0 ? change.accumulated() : previous.accumulated(), previous.total()));
+        }
+        return resources;
+    }
+
+    public @Nullable Environment environment() {
+        return environment;
+    }
+
+    @Override
+    public void writeToPacket(ByteBuf buffer) {
+        var data = new PacketBuffer(buffer);
+        data.writeBoolean(reset);
+        data.writeBoolean(definitions != null);
+        if (definitions != null) writeList(data, definitions, ResearchOverviewPacket::writeDefinition);
+        writeList(data, states, ResearchOverviewPacket::writeState);
+        data.writeBoolean(queue != null);
+        if (queue != null) writeList(data, queue, (target, row) -> {
+            target.writeVarLong(row.entryId());
+            target.writeResourceLocation(row.id());
+            target.writeVarInt(row.targetLevel());
+            target.writeVarInt(row.position());
+        });
+        data.writeBoolean(databases != null);
+        if (databases != null) writeList(data, databases, ResearchOverviewPacket::writeDatabase);
+        data.writeBoolean(currentChanged);
+        if (currentChanged) {
+            boolean delta = !reset && current != null && beforeCurrent != null && current.entryId() == beforeCurrent.entryId()
+                && current.targetLevel() == beforeCurrent.targetLevel() && current.materials().size() == beforeCurrent.materials().size()
+                && current.resources().size() == beforeCurrent.resources().size();
+            data.writeByte(current == null ? 0 : delta ? 2 : 1);
+            if (delta) writeCurrentDelta(data, beforeCurrent, current);
+            else if (current != null) writeCurrent(data, current);
+        }
+        data.writeBoolean(environment != null);
+        if (environment != null) writeEnvironment(data, environment);
+    }
+
+    public record Required(ResourceLocation id, int level) {
+    }
+
+    public record Material(AEKey key, long total) {
+    }
+
+    public record Resource(NetworkResourceType type, double total, double slope) {
+        public double totalAt(int firstLevel, int level) {
+            return total + slope * ((long) level - firstLevel);
+        }
+    }
+
+    public record RewardGroup(ResourceLocation id, RewardPresentation presentation) {
+    }
+
+    public record Rewards(int level, List<RewardGroup> groups) {
+    }
+
+    public record Stage(int firstLevel, int lastLevel, int tier, long duration, List<Required> prerequisites,
+                        List<Required> mutex, List<Material> materials, List<Resource> resources,
+                        List<Rewards> rewards) {
+    }
+
+    public record Definition(ResourceLocation id, int maxLevel, boolean specialOnly,
+                             ResearchDownloadDeliveryPolicy deliveryPolicy,
+                             List<Stage> stages) {
+    }
+
+    public record MaterialProgress(AEKey key, long available, long remaining, long total) {
+    }
+
+    public record ResourceProgress(NetworkResourceType type, double occupied, double capacity, double accumulated,
+                                   double total) {
+    }
+
+    public record Progress(int targetLevel, long elapsed, List<MaterialProgress> materials,
+                           List<ResourceProgress> resources) {
+    }
+
+    public record Claim(int level, RewardClaim.Status status, @Nullable ResourceLocation selectedGroupId) {
+    }
+
+    public record State(ResourceLocation id, int personalLevel, int teamLevel, int startableTarget,
+                        int downloadedLevel, String downloadedTo, boolean canStart, boolean canDownload,
+                        boolean canForget, boolean selectable, int processableLevel,
+                        @Nullable Progress progress, List<Claim> claims, int otherMemberLevel,
+                        Availability availability) {
+        public static final State EMPTY = new State(new ResourceLocation("prototype_eng", "empty"), 0, 0, 0, 0, "", false, false, false, false, 0, null, List.of(), 0, Availability.EMPTY);
+    }
+
+    public record Availability(ResearchPermissionPolicy.Decision start, ResearchPermissionPolicy.Decision download,
+                               ResearchPermissionPolicy.Decision forget, ResearchPermissionPolicy.Decision queue) {
+        public static final Availability EMPTY = new Availability(ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM,
+            ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM, ResearchPermissionPolicy.Decision.TARGET_PLAYER_MISMATCH,
+            ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM);
+    }
+
+    public record Entry(Definition definition, State state) {
+        public ResourceLocation id() {
+            return definition.id();
+        }
+
+        public int maxLevel() {
+            return definition.maxLevel();
+        }
+
+        public boolean specialOnly() {
+            return definition.specialOnly();
+        }
+
+        public ResearchDownloadDeliveryPolicy deliveryPolicy() {
+            return definition.deliveryPolicy();
+        }
+
+        public List<Stage> stages() {
+            return definition.stages();
+        }
+
+        public int personalLevel() {
+            return state.personalLevel();
+        }
+
+        public int teamLevel() {
+            return state.teamLevel();
+        }
+
+
+        public int downloadedLevel() {
+            return state.downloadedLevel();
+        }
+
+        public String downloadedTo() {
+            return state.downloadedTo();
+        }
+
+        public boolean canStart() {
+            return state.canStart();
+        }
+
+        public boolean canDownload() {
+            return state.canDownload();
+        }
+
+        public boolean canForget() {
+            return state.canForget();
+        }
+
+        public boolean selectable() {
+            return state.selectable();
+        }
+
+        public int processableLevel() {
+            return state.processableLevel();
+        }
+
+        public @Nullable Progress progress() {
+            return state.progress();
+        }
+
+        public List<Claim> claims() {
+            return state.claims();
+        }
+
+        public int otherMemberLevel() {
+            return state.otherMemberLevel();
+        }
+
+        public Availability availability() {
+            return state.availability();
+        }
+
+        public Stage stage(int level) {
+            for (int index = 0; index < stages().size(); index++) {
+                var stage = stages().get(index);
+                if (stage.firstLevel() <= level && level <= stage.lastLevel()) return stage;
+            }
+            throw new IllegalArgumentException("Level is outside research stages");
+        }
+    }
+
+    public record Queue(long entryId, ResourceLocation id, int targetLevel, int position) {
+    }
+
+    public record Stored(ResourceLocation id, int level) {
+    }
+
+    public record Database(UUID id, String name, int tier, int capacity, int occupied, List<Stored> stored) {
+        public Database(UUID id, String name, int tier, int capacity, List<Stored> stored) {
+            this(id, name, tier, capacity, stored.size(), stored);
+        }
+
+        public int remaining() {
+            return capacity - occupied;
+        }
+
+        public int level(ResourceLocation research) {
+            for (int index = 0; index < stored.size(); index++)
+                if (stored.get(index).id().equals(research)) return stored.get(index).level();
+            return 0;
+        }
+    }
+
+    public record Current(ResourceLocation id, long entryId, int targetLevel, long elapsed, long duration,
+                          int workingStations, boolean manual, String contributorName, @Nullable UUID contributor,
+                          List<MaterialProgress> materials, List<ResourceProgress> resources) {
+    }
+
+    private record MaterialChange(int index, int fields, long available, long remaining) {
+    }
+
+    private record ResourceChange(int index, int fields, double occupied, double capacity, double accumulated) {
+    }
+
+    private record CurrentDelta(long elapsed, int working, String contributorName, @Nullable UUID contributor,
+                                List<MaterialChange> materials, List<ResourceChange> resources) {
+    }
+
+    public record Environment(String teamId, String teamName, int centerLevel, int stationLevel,
+                              @Nullable UUID activeDatabase, boolean canManage, boolean savePending,
+                              boolean editable, boolean visible, int databaseLevel, String databaseName,
+                              int databaseStored, int databaseCapacity, @Nullable UUID playerId, int queuedCount) {
+        public static final Environment EMPTY = new Environment("", "", 0, 0, null, false, false, false, false, 0, "", 0, 0, null, 0);
     }
 }

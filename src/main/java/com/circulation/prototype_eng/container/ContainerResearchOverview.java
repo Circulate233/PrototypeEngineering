@@ -3,13 +3,13 @@ package com.circulation.prototype_eng.container;
 import ae2.container.AEBaseContainer;
 import ae2.container.guisync.GuiSync;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.research.ResearchLevelResult;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.circulation.prototype_eng.api.research.view.ResearchStationView;
+import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.network.InitNetwork;
 import com.circulation.prototype_eng.network.ResearchPayload;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
@@ -31,23 +31,23 @@ import java.util.function.Consumer;
  * No player slots or built-in opening item; callers choose their own access entry.
  */
 public final class ContainerResearchOverview extends AEBaseContainer {
+    public final ResearchOverviewClientView view = new ResearchOverviewClientView();
     private final @Nullable MachineControllerHost database;
     private final ResearchOverviewDisplay display;
     private final boolean editor;
+    private final ResearchPayload.Assembly incoming = new ResearchPayload.Assembly();
+    @GuiSync(1)
+    public String actionResult = "";
     private @Nullable ICommandSender editorAuthority;
     private boolean captureQueued;
     private boolean actionPending;
     private @Nullable ServerResearch.Overview captured;
-    private final ResearchPayload.Assembly incoming = new ResearchPayload.Assembly();
     private @Nullable ResourceLocation detailId;
     private long detailRequest;
     private long contextSequence;
     private boolean detailSent;
     private long sentLayoutRevision = -1;
     private long editRequest;
-    public final ResearchOverviewClientView view = new ResearchOverviewClientView();
-    @GuiSync(1)
-    public String actionResult = "";
 
     public ContainerResearchOverview(InventoryPlayer player) {
         this(player, null, false);
@@ -69,6 +69,10 @@ public final class ContainerResearchOverview extends AEBaseContainer {
         display = isClientSide() ? null : new ResearchOverviewDisplay(ResearchRegistry.INSTANCE);
         registerClientAction("overview", Operation.class, 1024, this::operate);
         registerClientAction("detail", DetailRequest.class, 1024, this::selectDetail);
+    }
+
+    private static void requireEnd(PacketBuffer data) {
+        if (data.isReadable()) throw new IllegalArgumentException("Trailing bytes in overview message");
     }
 
     public boolean databaseMode() {
@@ -370,10 +374,6 @@ public final class ContainerResearchOverview extends AEBaseContainer {
             }
             default -> throw new IllegalArgumentException("Invalid research edit kind: " + kind);
         };
-    }
-
-    private static void requireEnd(PacketBuffer data) {
-        if (data.isReadable()) throw new IllegalArgumentException("Trailing bytes in overview message");
     }
 
     public void start(ResourceLocation id, int target) {

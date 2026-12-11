@@ -31,9 +31,11 @@ public final class PacketType<T> {
     public ResourceLocation id() {
         return id;
     }
+
     public Class<T> payloadType() {
         return type;
     }
+
     public PacketDirection direction() {
         return direction;
     }
@@ -68,7 +70,8 @@ public final class PacketType<T> {
 
     public void receive(byte[] bytes, PacketContext context) {
         try {
-            if (context.direction() != direction) throw new IllegalArgumentException("Incorrect direction for packet " + id);
+            if (context.direction() != direction)
+                throw new IllegalArgumentException("Incorrect direction for packet " + id);
             handler.accept(decode(bytes), context);
         } catch (RuntimeException | Error failure) {
             PrototypeEngineering.LOGGER.error("Custom packet {} failed on {}", id, direction, failure);

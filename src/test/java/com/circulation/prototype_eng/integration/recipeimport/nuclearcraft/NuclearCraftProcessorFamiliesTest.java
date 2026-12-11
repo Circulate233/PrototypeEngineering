@@ -9,6 +9,26 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AlloyFurnaceRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AssemblerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CentrifugeRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ChemicalReactorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CrystallizerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.DecayHastenerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectricFurnaceRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectrolyzerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.EnricherRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ExtractorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.FuelReprocessorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.InfuserRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.IngotFormerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ManufactoryRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MelterRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.PressurizerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.RockCrusherRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SaltMixerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SeparatorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SupercoolerRecipePool;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
@@ -17,53 +37,33 @@ import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ManufactoryRecipePool;
-import nc.recipe.processor.ManufactoryRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SeparatorRecipePool;
-import nc.recipe.processor.SeparatorRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.DecayHastenerRecipePool;
-import nc.recipe.processor.DecayHastenerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.FuelReprocessorRecipePool;
-import nc.recipe.processor.FuelReprocessorRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AlloyFurnaceRecipePool;
-import nc.recipe.processor.AlloyFurnaceRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.InfuserRecipePool;
-import nc.recipe.processor.InfuserRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MelterRecipePool;
-import nc.recipe.processor.MelterRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SupercoolerRecipePool;
-import nc.recipe.processor.SupercoolerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectrolyzerRecipePool;
-import nc.recipe.processor.ElectrolyzerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AssemblerRecipePool;
-import nc.recipe.processor.AssemblerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.IngotFormerRecipePool;
-import nc.recipe.processor.IngotFormerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.PressurizerRecipePool;
-import nc.recipe.processor.PressurizerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ChemicalReactorRecipePool;
-import nc.recipe.processor.ChemicalReactorRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SaltMixerRecipePool;
-import nc.recipe.processor.SaltMixerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CrystallizerRecipePool;
-import nc.recipe.processor.CrystallizerRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.EnricherRecipePool;
-import nc.recipe.processor.EnricherRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ExtractorRecipePool;
-import nc.recipe.processor.ExtractorRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CentrifugeRecipePool;
-import nc.recipe.processor.CentrifugeRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.RockCrusherRecipePool;
-import nc.recipe.processor.RockCrusherRecipes;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectricFurnaceRecipePool;
-import nc.recipe.processor.ElectricFurnaceRecipes;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
 import nc.config.NCConfig;
-import nc.recipe.BasicRecipeHandler;
 import nc.recipe.BasicRecipe;
-import nc.recipe.ingredient.ItemIngredient;
+import nc.recipe.BasicRecipeHandler;
 import nc.recipe.ingredient.FluidIngredient;
+import nc.recipe.ingredient.ItemIngredient;
+import nc.recipe.processor.AlloyFurnaceRecipes;
+import nc.recipe.processor.AssemblerRecipes;
+import nc.recipe.processor.CentrifugeRecipes;
+import nc.recipe.processor.ChemicalReactorRecipes;
+import nc.recipe.processor.CrystallizerRecipes;
+import nc.recipe.processor.DecayHastenerRecipes;
+import nc.recipe.processor.ElectricFurnaceRecipes;
+import nc.recipe.processor.ElectrolyzerRecipes;
+import nc.recipe.processor.EnricherRecipes;
+import nc.recipe.processor.ExtractorRecipes;
+import nc.recipe.processor.FuelReprocessorRecipes;
+import nc.recipe.processor.InfuserRecipes;
+import nc.recipe.processor.IngotFormerRecipes;
+import nc.recipe.processor.ManufactoryRecipes;
+import nc.recipe.processor.MelterRecipes;
+import nc.recipe.processor.PressurizerRecipes;
+import nc.recipe.processor.RockCrusherRecipes;
+import nc.recipe.processor.SaltMixerRecipes;
+import nc.recipe.processor.SeparatorRecipes;
+import nc.recipe.processor.SupercoolerRecipes;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -71,11 +71,11 @@ import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Objects;
@@ -84,8 +84,8 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NuclearCraftProcessorFamiliesTest {
@@ -116,6 +116,28 @@ class NuclearCraftProcessorFamiliesTest {
             new ProcessorCase("centrifuge", CentrifugeRecipes::new, new CentrifugeRecipePool(id("centrifuge"), "nc.test.title")),
             new ProcessorCase("rock_crusher", RockCrusherRecipes::new, new RockCrusherRecipePool(id("rock_crusher"), "nc.test.title")),
             new ProcessorCase("electric_furnace", ElectricFurnaceRecipes::new, new ElectricFurnaceRecipePool(id("electric_furnace"), "nc.test.title")));
+    }
+
+    private static BasicRecipeHandler emptyProcessor(Supplier<BasicRecipeHandler> factory) {
+        boolean previous = NCConfig.default_processor_recipes_global;
+        NCConfig.default_processor_recipes_global = false;
+        try {
+            return factory.get();
+        } finally {
+            NCConfig.default_processor_recipes_global = previous;
+        }
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode) {
+        var capacity = new Reference2LongArrayMap<AEKeyType>();
+        capacity.put(AEKeyType.items(), 1000);
+        capacity.put(AEKeyType.fluids(), 1000);
+        return new BufferedResourceHatch(mode, 12, capacity, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String name) {
+        return new ResourceLocation("nc_processor_families", name);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -231,7 +253,8 @@ class NuclearCraftProcessorFamiliesTest {
                 for (var requirement : candidate.requirements().get(RecipeRequirements.RESOURCES)) {
                     var resources = (ResourceRequirement) requirement.payload();
                     for (var product : resources.outputs()) {
-                        if (product.what().equals(AEItemKey.of(output)) && product.amount() == output.getCount()) nativeRecipe = candidate;
+                        if (product.what().equals(AEItemKey.of(output)) && product.amount() == output.getCount())
+                            nativeRecipe = candidate;
                     }
                 }
             }
@@ -239,28 +262,6 @@ class NuclearCraftProcessorFamiliesTest {
         } finally {
             furnace.remove(input);
         }
-    }
-
-    private static BasicRecipeHandler emptyProcessor(Supplier<BasicRecipeHandler> factory) {
-        boolean previous = NCConfig.default_processor_recipes_global;
-        NCConfig.default_processor_recipes_global = false;
-        try {
-            return factory.get();
-        } finally {
-            NCConfig.default_processor_recipes_global = previous;
-        }
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode) {
-        var capacity = new Reference2LongArrayMap<AEKeyType>();
-        capacity.put(AEKeyType.items(), 1000);
-        capacity.put(AEKeyType.fluids(), 1000);
-        return new BufferedResourceHatch(mode, 12, capacity, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String name) {
-        return new ResourceLocation("nc_processor_families", name);
     }
 
     record ProcessorCase(String name, Supplier<BasicRecipeHandler> handler, ImportedRecipePool pool) {

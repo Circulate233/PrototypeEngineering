@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.api.research;
 
 import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import net.minecraft.util.ResourceLocation;
 import org.junit.jupiter.api.Test;
 

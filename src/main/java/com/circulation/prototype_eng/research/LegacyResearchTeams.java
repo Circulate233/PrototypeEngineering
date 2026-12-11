@@ -16,7 +16,9 @@ import net.minecraft.util.ResourceLocation;
 import java.util.HexFormat;
 import java.util.UUID;
 
-/** One-way upgrade of attributable old levels. Never rewrite an inventory transaction's identity. */
+/**
+ * One-way upgrade of attributable old levels. Never rewrite an inventory transaction's identity.
+ */
 final class LegacyResearchTeams {
     private LegacyResearchTeams() {
     }
@@ -68,7 +70,8 @@ final class LegacyResearchTeams {
                 }
                 if (!protectedPlayers.contains(localOwner) && !team.research().levels().isEmpty()) {
                     for (var entry : team.research().levels().object2IntEntrySet()) {
-                        if (entry.getIntValue() > levels.getInt(entry.getKey())) levels.put(entry.getKey(), entry.getIntValue());
+                        if (entry.getIntValue() > levels.getInt(entry.getKey()))
+                            levels.put(entry.getKey(), entry.getIntValue());
                     }
                     changed = true;
                     if (hasWork)
@@ -94,7 +97,8 @@ final class LegacyResearchTeams {
                 if (player.playerUuid().equals(localOwner)) {
                     found = true;
                     for (var entry : player.completedLevels().object2IntEntrySet()) {
-                        if (entry.getIntValue() > levels.getInt(entry.getKey())) levels.put(entry.getKey(), entry.getIntValue());
+                        if (entry.getIntValue() > levels.getInt(entry.getKey()))
+                            levels.put(entry.getKey(), entry.getIntValue());
                     }
                     upgraded.add(new PlayerResearchState.Snapshot(localOwner, levels, player.rewardClaims()));
                 } else upgraded.add(player);
@@ -113,7 +117,8 @@ final class LegacyResearchTeams {
     private static boolean sameOwner(ResearchWorldSnapshot.Team team, UUID owner) {
         if (!team.knownMembers().isEmpty() && !team.knownMembers().equals(ObjectSet.of(owner))) return false;
         for (var entry : team.queue().entries()) if (!entry.requestedBy().equals(owner)) return false;
-        for (var session : team.manualSessions()) if (session.contributor() != null && !session.contributor().equals(owner)) return false;
+        for (var session : team.manualSessions())
+            if (session.contributor() != null && !session.contributor().equals(owner)) return false;
         return true;
     }
 

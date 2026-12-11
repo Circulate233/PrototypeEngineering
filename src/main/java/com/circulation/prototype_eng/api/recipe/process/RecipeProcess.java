@@ -1,13 +1,8 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
-import com.circulation.prototype_eng.recipe.RecipeEvents;
-import java.math.BigInteger;
-import com.circulation.prototype_eng.recipe.requirement.RecipeOutputs;
-import ae2.api.stacks.GenericStack;
-import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
-
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
+import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.machine.CrossRecipeBatch;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
@@ -15,10 +10,12 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.MachineAttributes;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeDefinitionIndex;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
+import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.MachineRecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -42,7 +39,9 @@ import com.circulation.prototype_eng.api.transaction.ReversibleTransaction;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.recipe.PreparedRequirement;
 import com.circulation.prototype_eng.recipe.RecipeAbortCleanup;
+import com.circulation.prototype_eng.recipe.RecipeEvents;
 import com.circulation.prototype_eng.recipe.RecipeStageExecutor;
+import com.circulation.prototype_eng.recipe.requirement.RecipeOutputs;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -51,8 +50,7 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
-
+import java.math.BigInteger;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -72,19 +70,8 @@ public final class RecipeProcess {
     private final MachineInstance owner;
     private final RecipeOutputs outputs =
         new RecipeOutputs();
-
-    public RecipeOutputs outputs() {
-        return outputs;
-    }
-
-    public List<GenericStack> heldInputs() {
-        var stage = activeSession == null ? null : activeSession.current;
-        return stage == null || stage.inputReceipts == null ? List.of() : stage.inputReceipts.heldInputs();
-    }
-
     private final MachineRecipe recipe;
     private final List<RecipeRequirement<?>> orderedRequirements;
-    private @Nullable RecipeDefinitionIndex definitionIndex;
     private final long seed;
     private final ProbabilityTuning probabilityTuning;
     @Nullable
@@ -95,6 +82,7 @@ public final class RecipeProcess {
     private final MachineAttributes attributes;
     private final Object2ObjectOpenHashMap<PureFactPath, RecipePureComputation> pureFacts =
         new Object2ObjectOpenHashMap<>();
+    private @Nullable RecipeDefinitionIndex definitionIndex;
     private UUID identity = UUID.randomUUID();
     private @Nullable ResourceInputGroup selectedInputGroup;
     private @Nullable MachineHatches groupedHatches;
@@ -102,18 +90,6 @@ public final class RecipeProcess {
     private State state = new State(Lifecycle.NEW, 0, 0, ProcessResult.SUCCESS);
     private BigInteger lastEnergyInput = BigInteger.ZERO;
     private BigInteger lastEnergyOutput = BigInteger.ZERO;
-
-    public BigInteger lastTickEnergy(boolean input) {
-        return input ? lastEnergyInput : lastEnergyOutput;
-    }
-
-    public void recordEnergyTransfer(long input, long output) {
-        var stage = activeSession == null ? null : activeSession.current;
-        if (stage == null || stage.phase != RecipeStage.TICK) return;
-        stage.energyInput = stage.energyInput.add(BigInteger.valueOf(input));
-        stage.energyOutput = stage.energyOutput.add(BigInteger.valueOf(output));
-    }
-
     private boolean ticking;
     private int acquiredTransactions;
     private boolean persistenceFailure;
@@ -140,20 +116,16 @@ public final class RecipeProcess {
     private @Nullable MachineHatches receiptHatches;
     private @Nullable RecipeStage committedInputStage;
     private @Nullable AEKey2LongMap committedInputAmounts;
-
     public RecipeProcess(MachineInstance owner, MachineRecipe recipe, long seed) {
         this(owner, recipe, seed, ProbabilityTuning.defaultTuning());
     }
-
     public RecipeProcess(MachineInstance owner, MachineRecipe recipe, long seed, ProbabilityTuning probabilityTuning) {
         this(owner, recipe, seed, probabilityTuning, null);
     }
-
     private RecipeProcess(MachineInstance owner, MachineRecipe recipe, long seed, ProbabilityTuning probabilityTuning,
                           @Nullable MachineHatches materialHatches) {
         this(owner, recipe, seed, probabilityTuning, materialHatches, null);
     }
-
     private RecipeProcess(MachineInstance owner, MachineRecipe recipe, long seed, ProbabilityTuning probabilityTuning,
                           @Nullable MachineHatches materialHatches, @Nullable List<RecipeRequirement<?>> captured) {
         this.owner = owner;
@@ -297,6 +269,26 @@ public final class RecipeProcess {
 
     private static <C> boolean declaresContinuation(RecipeRequirement<C> requirement) {
         return requirement.type().system().continuedAcquisition(requirement.payload());
+    }
+
+    public RecipeOutputs outputs() {
+        return outputs;
+    }
+
+    public List<GenericStack> heldInputs() {
+        var stage = activeSession == null ? null : activeSession.current;
+        return stage == null || stage.inputReceipts == null ? List.of() : stage.inputReceipts.heldInputs();
+    }
+
+    public BigInteger lastTickEnergy(boolean input) {
+        return input ? lastEnergyInput : lastEnergyOutput;
+    }
+
+    public void recordEnergyTransfer(long input, long output) {
+        var stage = activeSession == null ? null : activeSession.current;
+        if (stage == null || stage.phase != RecipeStage.TICK) return;
+        stage.energyInput = stage.energyInput.add(BigInteger.valueOf(input));
+        stage.energyOutput = stage.energyOutput.add(BigInteger.valueOf(output));
     }
 
     public @Nullable CrossRecipeBatch.Timing crossRecipeTiming() {
@@ -773,7 +765,8 @@ public final class RecipeProcess {
 
     private void publishExecution(RecipeExecutionEvent.Kind kind, @Nullable RecipeStage stage, ProcessResult result) {
         var type = owner.type();
-        if (type != null && type.hasMachineEvents()) type.dispatchEvent(new RecipeExecutionEvent(this, kind, stage, result));
+        if (type != null && type.hasMachineEvents())
+            type.dispatchEvent(new RecipeExecutionEvent(this, kind, stage, result));
     }
 
     private boolean workComplete() {
@@ -1827,10 +1820,10 @@ public final class RecipeProcess {
         private final RecipeStage phase;
         private final long version;
         private final State before;
-        private BigInteger energyInput = BigInteger.ZERO;
-        private BigInteger energyOutput = BigInteger.ZERO;
         private final long nextSuccessfulTicks;
         private final RecipeStageExecutor.Acquisition acquisition;
+        private BigInteger energyInput = BigInteger.ZERO;
+        private BigInteger energyOutput = BigInteger.ZERO;
         private @Nullable ResourceInputReceipts.Ledger inputReceipts;
         private State next;
         @Nullable
@@ -1860,8 +1853,9 @@ public final class RecipeProcess {
                 case START ->
                     new State(Lifecycle.RUNNING, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS);
                 case TICK -> before;
-                case END -> new State(Lifecycle.COMPLETED, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS,
-                    true, before.highestProgress());
+                case END ->
+                    new State(Lifecycle.COMPLETED, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS,
+                        true, before.highestProgress());
             };
             tick = null;
             if (phase == RecipeStage.TICK) {
@@ -2568,10 +2562,10 @@ public final class RecipeProcess {
             }
             var kind = result.failed() ? RecipeExecutionEvent.Kind.FAILED
                 : result instanceof ProcessResult.Blocked ? RecipeExecutionEvent.Kind.BLOCKED : switch (phase) {
-                    case START -> RecipeExecutionEvent.Kind.STARTED;
-                    case TICK -> RecipeExecutionEvent.Kind.TICKED;
-                    case END -> RecipeExecutionEvent.Kind.FINISHED;
-                };
+                case START -> RecipeExecutionEvent.Kind.STARTED;
+                case TICK -> RecipeExecutionEvent.Kind.TICKED;
+                case END -> RecipeExecutionEvent.Kind.FINISHED;
+            };
             process.publishExecution(kind, phase, result);
         }
 

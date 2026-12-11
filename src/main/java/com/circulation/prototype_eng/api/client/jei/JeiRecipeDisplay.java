@@ -17,7 +17,8 @@ import java.util.List;
  * Callers must finish building them before construction and must not mutate them afterwards.
  */
 @SideOnly(Side.CLIENT)
-public record JeiRecipeDisplay(List<Resource> resources, List<Text> information, List<BloodMagic> bloodMagic, List<Starlight> starlight) {
+public record JeiRecipeDisplay(List<Resource> resources, List<Text> information, List<BloodMagic> bloodMagic,
+                               List<Starlight> starlight) {
     public JeiRecipeDisplay(List<Resource> resources, List<Text> information) {
         this(resources, information, List.of());
     }
@@ -32,8 +33,12 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         Role role();
     }
 
-    public record BloodMagic(@Nullable WillType willType, Role role, double amount, boolean perTick, double limit, List<Text> context) implements ResourceIcon {}
-    public record Starlight(Role role, int amount, List<Text> context) implements ResourceIcon {}
+    public record BloodMagic(@Nullable WillType willType, Role role, double amount, boolean perTick, double limit,
+                             List<Text> context) implements ResourceIcon {
+    }
+
+    public record Starlight(Role role, int amount, List<Text> context) implements ResourceIcon {
+    }
 
     /**
      * One candidate icon; alternatives retain their shared selection explanation in details.

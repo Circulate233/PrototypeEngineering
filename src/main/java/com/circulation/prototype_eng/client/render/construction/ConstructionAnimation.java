@@ -34,17 +34,16 @@ final class ConstructionAnimation {
     private final Phase[] phases;
     private final Long2ObjectOpenHashMap<byte[]> occupancy = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ObjectArrayList<Slice>> spatialSlices = new Long2ObjectOpenHashMap<>();
+    private final int wireTicks;
     boolean owner;
     boolean hidden;
     boolean complete;
     boolean paused;
     int missing, wrong, unloaded;
     @Nullable String hudText;
-
     private long firstServerTick = UNSET;
     private long latestServerTick = UNSET;
     private long introAt = UNSET;
-    private final int wireTicks;
     private long finishAt = UNSET;
 
     ConstructionAnimation(boolean dismantle, long startTick, int wireTicks, int chunkCount, ConstructionArea area) {
@@ -60,13 +59,36 @@ final class ConstructionAnimation {
         arena = new ConstructionMeshes.Arena(area.min());
     }
 
+    private static double smooth(double age, int duration) {
+        double value = Math.clamp(age / duration, 0, 1);
+        return value * value * (3 - 2 * value);
+    }
+
+    private static long spaceKey(int x, int y, int z) {
+        return ((long) x & 0x3ffffff) << 38 | ((long) z & 0x3ffffff) << 12 | ((long) y & 0xfff);
+    }
+
+    static long key(int x, int y, int z, int group) {
+        return spaceKey(x, y, z) & ~0xfffL | ((long) y & 0x3f) << 6 | group & 0x3f;
+    }
+
+    static int index(int x, int y, int z) {
+        return x | z << 4 | y << 8;
+    }
+
+    private static int boundary(int value, int bound) {
+        if (value == 0) return -1;
+        return value == bound - 1 ? 1 : 0;
+    }
+
     void sample(long serverTick) {
         if (firstServerTick == UNSET) firstServerTick = serverTick;
         latestServerTick = Math.max(latestServerTick, serverTick);
     }
 
     void finish(long serverTick, long clientTick) {
-        if (finishAt == UNSET) finishAt = firstServerTick > serverTick ? clientTick - (latestServerTick - serverTick) : clientTick;
+        if (finishAt == UNSET)
+            finishAt = firstServerTick > serverTick ? clientTick - (latestServerTick - serverTick) : clientTick;
     }
 
     double finishAge(double clientTick) {
@@ -102,11 +124,6 @@ final class ConstructionAnimation {
         return finishAge(now) >= (owner ? COMPLETION_HUD_TICKS : FINAL_WIRE_TICKS);
     }
 
-    private static double smooth(double age, int duration) {
-        double value = Math.clamp(age / duration, 0, 1);
-        return value * value * (3 - 2 * value);
-    }
-
     void geometry(Geometry packet, long clientTick) {
         sample(packet.serverTick());
         if (packet.snapshot()) {
@@ -126,7 +143,8 @@ final class ConstructionAnimation {
             int ordinal = 0;
             for (int index = cells.nextSetBit(0); index >= 0; index = cells.nextSetBit(index + 1)) {
                 int group = groups[ordinal++];
-                if (group >= chunkCount) throw new IllegalArgumentException("Construction snapshot references an unknown chunk");
+                if (group >= chunkCount)
+                    throw new IllegalArgumentException("Construction snapshot references an unknown chunk");
                 int slice = index / SLICE_CELLS;
                 int localCell = index % SLICE_CELLS;
                 int offset = slice * chunkCount + group;
@@ -177,30 +195,20 @@ final class ConstructionAnimation {
         }
         for (var time : packet.regions()) {
             int group = time.region() % MAX_LOGICAL_CHUNKS;
-            if (group >= chunkCount) throw new IllegalArgumentException("Construction transition references an unknown chunk");
+            if (group >= chunkCount)
+                throw new IllegalArgumentException("Construction transition references an unknown chunk");
             int phase = time.region() >= MAX_LOGICAL_CHUNKS ? group + chunkCount : group;
             phases[phase].apply(time, packet.serverTick(), clientTick, finishAt);
         }
     }
 
     void metrics(int missing, int wrong, int unloaded, boolean paused) {
-        if (this.missing != missing || this.wrong != wrong || this.unloaded != unloaded || this.paused != paused) hudText = null;
+        if (this.missing != missing || this.wrong != wrong || this.unloaded != unloaded || this.paused != paused)
+            hudText = null;
         this.missing = missing;
         this.wrong = wrong;
         this.unloaded = unloaded;
         this.paused = paused;
-    }
-
-    private static long spaceKey(int x, int y, int z) {
-        return ((long) x & 0x3ffffff) << 38 | ((long) z & 0x3ffffff) << 12 | ((long) y & 0xfff);
-    }
-
-    static long key(int x, int y, int z, int group) {
-        return spaceKey(x, y, z) & ~0xfffL | ((long) y & 0x3f) << 6 | group & 0x3f;
-    }
-
-    static int index(int x, int y, int z) {
-        return x | z << 4 | y << 8;
     }
 
     private void update(int x, int y, int z, int group, @Nullable Slice slice,
@@ -302,11 +310,6 @@ final class ConstructionAnimation {
         }
     }
 
-    private static int boundary(int value, int bound) {
-        if (value == 0) return -1;
-        return value == bound - 1 ? 1 : 0;
-    }
-
     void invalidateMeshes() {
         for (var slice : slices.values()) slice.dispose();
     }
@@ -336,6 +339,10 @@ final class ConstructionAnimation {
         final ConstructionAnimation task;
         final int x, y, z, group;
         final AxisAlignedBB view;
+        final Phase solid;
+        final Phase fluid;
+        final ConstructionMeshes.Part solidMesh = new ConstructionMeshes.Part();
+        final ConstructionMeshes.Part fluidMesh = new ConstructionMeshes.Part();
         BitSet cells = new BitSet();
         BitSet fluids = new BitSet();
         boolean hasSolid;
@@ -343,10 +350,6 @@ final class ConstructionAnimation {
         int version;
         int wireVersion = -1;
         @Nullable ConstructionMeshes.Mesh wire;
-        final Phase solid;
-        final Phase fluid;
-        final ConstructionMeshes.Part solidMesh = new ConstructionMeshes.Part();
-        final ConstructionMeshes.Part fluidMesh = new ConstructionMeshes.Part();
         int seenFrame;
         boolean prepareWire;
         boolean prepareShell;

@@ -22,15 +22,13 @@ import java.util.List;
 import java.util.function.ToDoubleFunction;
 
 public final class ContainerComputer extends AEBaseContainer {
+    public final NetworkCenterResourceView demandView = new NetworkCenterResourceView(), outputView = new NetworkCenterResourceView();
     private final MachineControllerHost host;
     private final NetworkCenterDisplay demands = new NetworkCenterDisplay(), output = new NetworkCenterDisplay();
-    public final NetworkCenterResourceView demandView = new NetworkCenterResourceView(), outputView = new NetworkCenterResourceView();
     private final Runnable displayRead = this::capture;
     private final ToDoubleFunction<NetworkResourceType> available = this::available;
     private final ReferenceOpenHashSet<StorageContext> energySources = new ReferenceOpenHashSet<>();
-    private NetworkComputerComponentInventory installed;
     public List<ComputerDetailsPacket.Component> components = List.of();
-    private boolean captureQueued;
     @GuiSync(0)
     public @Nullable NetworkWorkState networkState;
     @GuiSync(1)
@@ -55,6 +53,8 @@ public final class ContainerComputer extends AEBaseContainer {
     public boolean formed;
     @GuiSync(12)
     public long energyForComponents;
+    private NetworkComputerComponentInventory installed;
+    private boolean captureQueued;
 
     public ContainerComputer(InventoryPlayer player, MachineControllerHost host) {
         super(player, host.blockEntity());

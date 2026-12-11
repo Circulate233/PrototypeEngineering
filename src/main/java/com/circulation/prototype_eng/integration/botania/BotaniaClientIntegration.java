@@ -15,7 +15,8 @@ import vazkii.botania.common.item.ModItems;
 import java.util.Objects;
 
 public final class BotaniaClientIntegration {
-    private BotaniaClientIntegration() {}
+    private BotaniaClientIntegration() {
+    }
 
     public static void registerRendering() {
         ClientRegistry.bindTileEntitySpecialRenderer(ManaHatchTile.class, new ManaHatchRenderer());
@@ -37,6 +38,9 @@ public final class BotaniaClientIntegration {
             AEKeyRendering.drawOnBlockFace(Icon.KEY, scale, combinedLight, world);
         }
 
-        @Override public ITextComponent getDisplayName(ManaKey key) { return ManaKey.NAME; }
+        @Override
+        public ITextComponent getDisplayName(ManaKey key) {
+            return ManaKey.NAME;
+        }
     }
 }

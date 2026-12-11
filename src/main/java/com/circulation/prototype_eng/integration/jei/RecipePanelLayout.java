@@ -1,8 +1,5 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import com.circulation.prototype_eng.api.client.jei.JeiPatternRecipe;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeIngredients;
@@ -11,6 +8,8 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -21,7 +20,6 @@ import java.util.List;
  */
 @SideOnly(Side.CLIENT)
 public class RecipePanelLayout {
-    private static final JeiRenderOptions EXPANDED = new JeiRenderOptions(true, JeiRenderOptions.CandidateMode.EXPANDED, 0);
     public static final int COLUMNS = 4;
     public static final int RESOURCE_CAPACITY = 16;
     /**
@@ -29,6 +27,7 @@ public class RecipePanelLayout {
      */
     @SuppressWarnings("unused")
     public static final int INFORMATION_CAPACITY = 2;
+    private static final JeiRenderOptions EXPANDED = new JeiRenderOptions(true, JeiRenderOptions.CandidateMode.EXPANDED, 0);
     private final List<JeiRecipeDisplay.Text> information;
     private final int pageCount;
     private final List<List<JeiRecipeDisplay.Resource>> inputGroups;

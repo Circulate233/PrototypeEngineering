@@ -18,21 +18,35 @@ import com.circulation.prototype_eng.localization.ProbeText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationHandler;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultProbeInfoTest {
+    private static SlottedResourceStorage capacityOnly(int capacity, AtomicInteger reads) {
+        var context = new StorageContext(() -> {
+        });
+        return (SlottedResourceStorage) Proxy.newProxyInstance(DefaultProbeInfoTest.class.getClassLoader(),
+            new Class<?>[]{SlottedResourceStorage.class}, (_, method, _) -> switch (method.getName()) {
+                case "context" -> context;
+                case "size" -> {
+                    context.requireLock();
+                    reads.incrementAndGet();
+                    yield capacity;
+                }
+                default ->
+                    throw new AssertionError("Probe must not scan or modify resource storage: " + method.getName());
+            });
+    }
+
     @Test
     void mixedEnergyRetainsIndependentLongValuesAfterTheBalanceAndHostChange() {
         long inputCapacity = 1L << 42;
@@ -126,22 +140,6 @@ class DefaultProbeInfoTest {
             }
             owner.get(5, TimeUnit.SECONDS);
         }
-    }
-
-    private static SlottedResourceStorage capacityOnly(int capacity, AtomicInteger reads) {
-        var context = new StorageContext(() -> {
-        });
-        return (SlottedResourceStorage) Proxy.newProxyInstance(DefaultProbeInfoTest.class.getClassLoader(),
-            new Class<?>[]{SlottedResourceStorage.class}, (_, method, _) -> switch (method.getName()) {
-                case "context" -> context;
-                case "size" -> {
-                    context.requireLock();
-                    reads.incrementAndGet();
-                    yield capacity;
-                }
-                default ->
-                    throw new AssertionError("Probe must not scan or modify resource storage: " + method.getName());
-            });
     }
 
     private abstract static class Host extends AEBaseTile implements HatchGuiHost {

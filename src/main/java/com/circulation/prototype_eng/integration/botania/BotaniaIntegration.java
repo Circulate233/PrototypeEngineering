@@ -27,7 +27,8 @@ public final class BotaniaIntegration {
     private static final int[] DEFAULT_CAPACITIES = {10_000, 1_000_000, 10_000_000, 100_000_000};
     private static int[] capacities = DEFAULT_CAPACITIES;
 
-    private BotaniaIntegration() {}
+    private BotaniaIntegration() {
+    }
 
     public static AEKey manaKey() {
         return Loader.isModLoaded("appbot") ? AEManaKey.KEY : ManaKey.INSTANCE;
@@ -64,12 +65,14 @@ public final class BotaniaIntegration {
     }
 
     public static final class WandFeedback {
-        private WandFeedback() {}
+        private WandFeedback() {
+        }
 
         @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
         public static void onWandUse(PlayerInteractEvent.RightClickBlock event) {
             if (event.getWorld().isRemote || !(event.getItemStack().getItem() instanceof ItemTwigWand)) return;
-            if (event.getHand() == EnumHand.OFF_HAND && event.getEntityPlayer().getHeldItemMainhand().getItem() instanceof ItemTwigWand) return;
+            if (event.getHand() == EnumHand.OFF_HAND && event.getEntityPlayer().getHeldItemMainhand().getItem() instanceof ItemTwigWand)
+                return;
             if (event.getWorld().getTileEntity(event.getPos()) instanceof ManaHatchTile tile) {
                 event.getEntityPlayer().sendMessage(new TextComponentTranslation("chat.prototype_eng.mana_hatch.amount",
                     tile.getCurrentMana(), tile.configuredCapacity()));

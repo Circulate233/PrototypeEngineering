@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng;
 
-import com.circulation.prototype_eng.proxy.CommonProxy;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
+import com.circulation.prototype_eng.proxy.CommonProxy;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.SidedProxy;

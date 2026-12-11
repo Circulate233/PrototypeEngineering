@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.machine.persistence;
 
-import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.component.TopologicalComponentMap;
@@ -9,6 +8,7 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.component.MachineScheduling;
+import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
@@ -131,6 +131,15 @@ public final class MachineAssembly {
         if (bindings.putIfAbsent(binding.type().id(), binding) != null) {
             throw new IllegalArgumentException("Duplicate machine component persistence binding: " + binding.type().id());
         }
+    }
+
+    private static boolean hasOwnership(MachineInstance machine) {
+        var elements4 = machine.components().assemblyBindings();
+        for (int index4 = 0; index4 < elements4.size(); index4++) {
+            var binding = elements4.get(index4);
+            if (binding.component() instanceof MachineOwnership) return true;
+        }
+        return false;
     }
 
     /**
@@ -303,15 +312,6 @@ public final class MachineAssembly {
         validate(machine);
     }
 
-    private static boolean hasOwnership(MachineInstance machine) {
-        var elements4 = machine.components().assemblyBindings();
-        for (int index4 = 0; index4 < elements4.size(); index4++) {
-            var binding = elements4.get(index4);
-            if (binding.component() instanceof MachineOwnership) return true;
-        }
-        return false;
-    }
-
     private void supplementDefaults(MachineInstance machine) {
         if (machine.requiresNetwork() && machine.networkDevice() == null) {
             if (machine.components().get(MachineOwnership.TYPE) == null)
@@ -455,7 +455,9 @@ public final class MachineAssembly {
         }
     }
 
-    /** Explicit bindings override the machine declaration's defaults. */
+    /**
+     * Explicit bindings override the machine declaration's defaults.
+     */
     public static final class Builder {
         private final MachineType type;
         private final String revision;
@@ -476,6 +478,12 @@ public final class MachineAssembly {
             }
         }
 
+        private static void requireExternal(ComponentType<MachineInstance, ?> descriptor) {
+            if (isStructureDerived(descriptor) || descriptor.id().equals(MachineScheduling.TYPE.id())) {
+                throw new IllegalArgumentException("Reserved machine component persistence binding: " + descriptor.id());
+            }
+        }
+
         @SuppressWarnings("DataFlowIssue") // Processing declares the source and scanner together.
         private void applyDefaults() {
             type.componentCodecs().forEach(this::defaultComponent);
@@ -493,12 +501,6 @@ public final class MachineAssembly {
             if (!bindings.containsKey(descriptor.id())) {
                 requireExternal(descriptor);
                 add(bindings, new Binding<>(descriptor, (MachineComponentCodec<C>) codec));
-            }
-        }
-
-        private static void requireExternal(ComponentType<MachineInstance, ?> descriptor) {
-            if (isStructureDerived(descriptor) || descriptor.id().equals(MachineScheduling.TYPE.id())) {
-                throw new IllegalArgumentException("Reserved machine component persistence binding: " + descriptor.id());
             }
         }
 

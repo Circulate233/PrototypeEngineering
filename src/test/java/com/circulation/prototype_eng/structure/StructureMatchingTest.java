@@ -22,15 +22,15 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -83,7 +83,7 @@ class StructureMatchingTest {
         var next = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
         assertEquals(2, calls.get());
         assertNotNull(next.mismatchPosition());
-        assertTrue(!position.equals(next.mismatchPosition()));
+        assertFalse(position.equals(next.mismatchPosition()));
         source.values.put(next.mismatchPosition(), "valid");
         var success = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
         assertNotNull(success.match());

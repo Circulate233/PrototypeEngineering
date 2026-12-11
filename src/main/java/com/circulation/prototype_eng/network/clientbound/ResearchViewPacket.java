@@ -41,7 +41,8 @@ public final class ResearchViewPacket extends ConnectionClientboundPacket {
     protected void read(ByteBuf buffer) {
         kind = buffer.readUnsignedByte();
         window = buffer.readUnsignedByte();
-        if (kind > EDIT_RESULT || (kind == CATALOG) != (window == 0)) throw new IllegalArgumentException("Invalid research view packet");
+        if (kind > EDIT_RESULT || (kind == CATALOG) != (window == 0))
+            throw new IllegalArgumentException("Invalid research view packet");
         part = ResearchPayload.Part.read(buffer);
     }
 

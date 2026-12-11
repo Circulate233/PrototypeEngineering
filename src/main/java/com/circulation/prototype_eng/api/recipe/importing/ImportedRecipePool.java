@@ -20,7 +20,9 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** Source data and conversion callbacks are evaluated once, at the first recipe access. */
+/**
+ * Source data and conversion callbacks are evaluated once, at the first recipe access.
+ */
 public class ImportedRecipePool implements RecipePool {
     private static final Logger LOGGER = LogManager.getLogger();
     private final ResourceLocation id;
@@ -30,25 +32,6 @@ public class ImportedRecipePool implements RecipePool {
     private volatile @Nullable RecipePool initialized;
     private @Nullable Throwable failure;
     private boolean initializing;
-
-    public static ImportedRecipePool withoutContext(ResourceLocation id, String translationKey,
-        Supplier<? extends List<RecipeBuilder>> source, @Nullable Predicate<RecipeBuilder> onCreate) {
-        Objects.requireNonNull(source, "source");
-        return new ImportedRecipePool(id, translationKey, () -> {
-            var drafts = source.get();
-            var imported = new ObjectArrayList<MachineRecipe>(drafts.size());
-            for (int i = 0; i < drafts.size(); i++) {
-                var draft = drafts.get(i);
-                if (onCreate == null || onCreate.test(draft)) imported.add(draft.build());
-            }
-            return imported;
-        });
-    }
-
-    public static ImportedRecipePool withoutContext(ResourceLocation id, String translationKey,
-        Supplier<? extends List<RecipeBuilder>> source) {
-        return withoutContext(id, translationKey, source, null);
-    }
 
     public ImportedRecipePool(ResourceLocation id, String translationKey,
                               Supplier<? extends List<MachineRecipe>> source) {
@@ -72,6 +55,25 @@ public class ImportedRecipePool implements RecipePool {
         var implementation = original.data();
         poolType = original.poolType;
         initialized = Objects.requireNonNull(implementation.freeze(recipes, machines), "Frozen recipe pool");
+    }
+
+    public static ImportedRecipePool withoutContext(ResourceLocation id, String translationKey,
+                                                    Supplier<? extends List<RecipeBuilder>> source, @Nullable Predicate<RecipeBuilder> onCreate) {
+        Objects.requireNonNull(source, "source");
+        return new ImportedRecipePool(id, translationKey, () -> {
+            var drafts = source.get();
+            var imported = new ObjectArrayList<MachineRecipe>(drafts.size());
+            for (int i = 0; i < drafts.size(); i++) {
+                var draft = drafts.get(i);
+                if (onCreate == null || onCreate.test(draft)) imported.add(draft.build());
+            }
+            return imported;
+        });
+    }
+
+    public static ImportedRecipePool withoutContext(ResourceLocation id, String translationKey,
+                                                    Supplier<? extends List<RecipeBuilder>> source) {
+        return withoutContext(id, translationKey, source, null);
     }
 
     private RecipePool data() {

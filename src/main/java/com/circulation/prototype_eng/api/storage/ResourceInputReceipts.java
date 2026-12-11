@@ -1,13 +1,12 @@
 package com.circulation.prototype_eng.api.storage;
 
-import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
-
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey;
-import ae2.api.stacks.GenericStack;
 import ae2.api.stacks.AEKey2LongMap;
+import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;

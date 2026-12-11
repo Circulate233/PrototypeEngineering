@@ -1,16 +1,15 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
-import java.util.Objects;
-import crafttweaker.api.world.IWorld;
-import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
+import ae2.api.config.Actionable;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
-import crafttweaker.annotations.ZenRegister;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
-import ae2.api.config.Actionable;
+import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.minecraft.CraftTweakerMC;
+import crafttweaker.api.world.IWorld;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
@@ -18,6 +17,7 @@ import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * One reusable script view per attached machine; inventory access requires the server owner.
@@ -40,23 +40,29 @@ public final class ZenControllerContext {
     public int x() {
         return lifecycle().host().identity().controllerPos().getX();
     }
+
     @ZenGetter("y")
     public int y() {
         return lifecycle().host().identity().controllerPos().getY();
     }
+
     @ZenGetter("z")
     public int z() {
         return lifecycle().host().identity().controllerPos().getZ();
     }
+
     @ZenGetter("dimension")
     public int dimension() {
         return lifecycle().host().identity().dimension();
     }
+
     @ZenGetter("formed")
     public boolean formed() {
         return lifecycle().formed();
     }
-    @ZenGetter("world") public IWorld world() {
+
+    @ZenGetter("world")
+    public IWorld world() {
         return CraftTweakerMC.getIWorld(lifecycle().host().world());
     }
 

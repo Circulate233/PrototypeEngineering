@@ -1,6 +1,35 @@
 package com.circulation.prototype_eng.api.research.station;
 
+import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
+import com.circulation.prototype_eng.api.research.ResearchDefinition;
+import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
+import com.circulation.prototype_eng.api.research.ResearchLevelStage;
+import com.circulation.prototype_eng.api.research.ResearchPermissionContext;
+import com.circulation.prototype_eng.api.research.ResearchPermissionPolicy;
+import com.circulation.prototype_eng.api.research.ResearchRegistry;
+import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
+import com.circulation.prototype_eng.api.research.ResearchWorld;
+import com.circulation.prototype_eng.api.research.ResearchWorldSnapshot;
+import com.circulation.prototype_eng.api.research.TeamResearchStart;
+import com.circulation.prototype_eng.api.research.queue.ResearchProgress;
+import com.circulation.prototype_eng.api.research.queue.TeamResearchQueue;
+import com.circulation.prototype_eng.api.research.view.ResearchStationView;
+import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
+import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
+import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
+import com.circulation.prototype_eng.api.team.OwnerTeamType;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.ObjectSets;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.circulation.prototype_eng.api.research.station.StationFixtures.OWNER;
 import static com.circulation.prototype_eng.api.research.station.StationFixtures.id;
@@ -9,36 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import com.circulation.prototype_eng.api.research.ResearchPermissionContext;
-import com.circulation.prototype_eng.api.research.ResearchPermissionPolicy;
-import com.circulation.prototype_eng.api.research.ResearchWorld;
-import com.circulation.prototype_eng.api.research.ResearchWorldSnapshot;
-import com.circulation.prototype_eng.api.research.ResearchRegistry;
-import com.circulation.prototype_eng.api.research.ResearchDefinition;
-import com.circulation.prototype_eng.api.research.ResearchLevelStage;
-import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
-import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
-import com.circulation.prototype_eng.api.research.TeamResearchStart;
-import com.circulation.prototype_eng.api.research.queue.ResearchProgress;
-import com.circulation.prototype_eng.api.research.queue.TeamResearchQueue;
-import com.circulation.prototype_eng.api.research.view.ResearchStationView;
-import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
-import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
-import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
-import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
-import com.circulation.prototype_eng.api.team.OwnerTeamType;
-import it.unimi.dsi.fastutil.objects.ObjectSets;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectList;
-import org.junit.jupiter.api.Test;
-
-import java.time.Duration;
-import java.util.Map;
-import java.util.Set;
-import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 
 @SuppressWarnings("DataFlowIssue") // Test setup establishes successful admission or capture before reading the result.

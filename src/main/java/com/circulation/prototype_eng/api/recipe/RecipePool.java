@@ -1,23 +1,23 @@
 package com.circulation.prototype_eng.api.recipe;
 
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
-import java.util.function.Consumer;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
-import com.circulation.prototype_eng.api.recipe.scanning.RecipeCandidateIndex;
-import com.circulation.prototype_eng.api.recipe.scanning.ResourceRecipeIndex;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventHandler;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.scanning.RecipeCandidateIndex;
+import com.circulation.prototype_eng.api.recipe.scanning.ResourceRecipeIndex;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Server-safe pool and optional pure candidate strategy; client pages bind separately.

@@ -7,9 +7,9 @@ import ae2.client.gui.AEBaseGui;
 import ae2.client.gui.widgets.AE2Button;
 import ae2.client.gui.widgets.Scrollbar;
 import com.circulation.prototype_eng.api.network.NetworkWorkState;
+import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.container.ContainerDataCenter;
 import com.circulation.prototype_eng.container.DataCenterResearchPacket;
-import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.localization.DataCenterGuiText;
 import com.circulation.prototype_eng.localization.NetworkCenterGuiText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -22,15 +22,37 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
 import java.util.List;
 
-import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.*;
-import static com.circulation.prototype_eng.container.ContainerDataCenter.*;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.BAD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.DARK;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.GOOD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.HOVER;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE_HEIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.MUTED;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.PANEL;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SLOT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SOFT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.TEXT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.centered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.fits;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.panel;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.rect;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.right;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.slot;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.text;
+import static com.circulation.prototype_eng.container.ContainerDataCenter.INPUT_X;
+import static com.circulation.prototype_eng.container.ContainerDataCenter.OUTPUT_X;
+import static com.circulation.prototype_eng.container.ContainerDataCenter.PLAYER_X;
+import static com.circulation.prototype_eng.container.ContainerDataCenter.PLAYER_Y;
+import static com.circulation.prototype_eng.container.ContainerDataCenter.TRANSFER_Y;
 
 @SideOnly(Side.CLIENT)
 public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {

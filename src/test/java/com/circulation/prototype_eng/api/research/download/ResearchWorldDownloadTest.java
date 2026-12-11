@@ -1,10 +1,12 @@
 package com.circulation.prototype_eng.api.research.download;
 
 import ae2.api.stacks.AEKey;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.persistence.PlayerInventoryNbt;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.research.DataCenterResearchSnapshot;
 import com.circulation.prototype_eng.api.research.PlayerResearchState;
+import com.circulation.prototype_eng.api.research.ResearchDataCenters;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
 import com.circulation.prototype_eng.api.research.ResearchLevelStage;
@@ -15,8 +17,6 @@ import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
 import com.circulation.prototype_eng.api.research.ResearchWorld;
 import com.circulation.prototype_eng.api.research.ResearchWorldSnapshot;
 import com.circulation.prototype_eng.api.research.TeamOwnedResearch;
-import com.circulation.prototype_eng.api.research.ResearchDataCenters;
-import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryAdapter;
 import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryFragment;
 import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryKey;
@@ -56,6 +56,44 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Fault-injected world transactions use native NBT and real research sources without game startup.
  */
 class ResearchWorldDownloadTest {
+    private static final UUID PLAYER = new UUID(0, 1);
+    private static final UUID OFFLINE = new UUID(0, 2);
+    private static final UUID OPERATION = new UUID(0, 3);
+    private static final ResourceLocation RESEARCH = new ResourceLocation("world_download_test", "research");
+    private static final TestResources.KeyType TYPE = new TestResources.KeyType("world_download_output");
+    private static final TestResources.Key ITEM = new TestResources.Key(TYPE, "native_output");
+
+    private static PlayerResearchState.Snapshot source(ResearchWorldSnapshot snapshot, UUID player) {
+        return snapshot.players().stream().filter(value -> value.playerUuid().equals(player)).findFirst().orElseThrow();
+    }
+
+    private static NBTTagCompound output() {
+        var result = new NBTTagCompound();
+        result.setString("id", "world_download_test:output");
+        result.setByte("Count", (byte) 1);
+        result.setShort("Damage", (short) 7);
+        var tag = new NBTTagCompound();
+        tag.setString("research", RESEARCH.toString());
+        tag.setInteger("level", 4);
+        result.setTag("tag", tag);
+        var caps = new NBTTagCompound();
+        caps.setInteger("stored", 42);
+        result.setTag("ForgeCaps", caps);
+        return result;
+    }
+
+    private static NBTTagCompound inventory() {
+        var stack = output();
+        stack.setByte("Slot", (byte) PlayerInventoryNbt.encodedSlot(5));
+        stack.setByte("Count", (byte) 3);
+        var list = new NBTTagList();
+        list.appendTag(stack);
+        var result = new NBTTagCompound();
+        result.setTag("inventory", list);
+        result.setInteger("selectedSlot", 0);
+        return result;
+    }
+
     @Test
     void physicalInventoryRecoveryRetainsItsTargetAndDoesNotConsumeThroughThePlayerPath() {
         var fixture = new Fixture();
@@ -93,44 +131,6 @@ class ResearchWorldDownloadTest {
         world.recoverItemDownloads(PLAYER, target, fixture.inventory, fixture.adapter, 1, () -> true, _ -> false);
         assertNull(fixture.inventory.receipt);
         assertEquals(1, fixture.inventory.consumptions);
-    }
-
-    private static final UUID PLAYER = new UUID(0, 1);
-    private static final UUID OFFLINE = new UUID(0, 2);
-    private static final UUID OPERATION = new UUID(0, 3);
-    private static final ResourceLocation RESEARCH = new ResourceLocation("world_download_test", "research");
-    private static final TestResources.KeyType TYPE = new TestResources.KeyType("world_download_output");
-    private static final TestResources.Key ITEM = new TestResources.Key(TYPE, "native_output");
-
-    private static PlayerResearchState.Snapshot source(ResearchWorldSnapshot snapshot, UUID player) {
-        return snapshot.players().stream().filter(value -> value.playerUuid().equals(player)).findFirst().orElseThrow();
-    }
-
-    private static NBTTagCompound output() {
-        var result = new NBTTagCompound();
-        result.setString("id", "world_download_test:output");
-        result.setByte("Count", (byte) 1);
-        result.setShort("Damage", (short) 7);
-        var tag = new NBTTagCompound();
-        tag.setString("research", RESEARCH.toString());
-        tag.setInteger("level", 4);
-        result.setTag("tag", tag);
-        var caps = new NBTTagCompound();
-        caps.setInteger("stored", 42);
-        result.setTag("ForgeCaps", caps);
-        return result;
-    }
-
-    private static NBTTagCompound inventory() {
-        var stack = output();
-        stack.setByte("Slot", (byte) PlayerInventoryNbt.encodedSlot(5));
-        stack.setByte("Count", (byte) 3);
-        var list = new NBTTagList();
-        list.appendTag(stack);
-        var result = new NBTTagCompound();
-        result.setTag("inventory", list);
-        result.setInteger("selectedSlot", 0);
-        return result;
     }
 
     @Test
@@ -490,18 +490,17 @@ class ResearchWorldDownloadTest {
 
     private static final class Inventory implements ResearchDownloadInventory {
         boolean machine;
-
-        @Override
-        public boolean machineInventory() {
-            return machine;
-        }
-
         NBTTagCompound image = inventory();
         ResearchDownloadMaterial receipt;
         int consumptions;
         boolean failRemove;
         Runnable afterConsume = () -> {
         };
+
+        @Override
+        public boolean machineInventory() {
+            return machine;
+        }
 
         @Override
         public UUID playerId() {

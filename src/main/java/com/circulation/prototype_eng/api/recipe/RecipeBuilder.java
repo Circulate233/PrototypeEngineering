@@ -1,17 +1,16 @@
 package com.circulation.prototype_eng.api.recipe;
 
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
-import java.util.function.Consumer;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
-import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
+import com.circulation.prototype_eng.api.recipe.requirement.RandomResourceAmount;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventHandler;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -28,6 +27,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
@@ -38,9 +38,9 @@ public final class RecipeBuilder {
     private final ResourceLocation id;
     private final List<RecipeResultEvent> resultEvents = new ObjectArrayList<>();
     private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
-    private int durationTicks;
     private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
     private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>();
+    private int durationTicks;
     private int maxConcurrentThreads = Integer.MAX_VALUE;
     private RecipeParallelismSelection parallelismSelection = RecipeParallelismSelection.NONE;
 
@@ -51,11 +51,62 @@ public final class RecipeBuilder {
 
     public static RecipeBuilder from(MachineRecipe recipe) {
         var builder = new RecipeBuilder(recipe.id(), recipe.durationTicks()).requirements(recipe.orderedRequirements())
-                                                                     .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
-                                                                     .parallelismSelection(recipe.parallelismSelection());
+                                                                            .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
+                                                                            .parallelismSelection(recipe.parallelismSelection());
         builder.resultEvents.addAll(recipe.resultEvents());
         builder.events.addAll(recipe.events());
         return builder;
+    }
+
+    private static List<RecipeRequirement<?>> checkedRequirements(Collection<? extends RecipeRequirement<?>> values) {
+        var prepared = new ObjectArrayList<RecipeRequirement<?>>(values.size());
+        for (var value : values) prepared.add(Objects.requireNonNull(value, "Recipe requirement"));
+        return prepared;
+    }
+
+    private static <C> RecipeRequirement<C> declaration(RecipeRequirement<C> value) {
+        return value.definition() == value ? value : value.type().requirement(value.id(), value.payload());
+    }
+
+    private static ResourceRequirement resource(RecipeRequirement<?> requirement) {
+        if (requirement.type() != RecipeRequirements.RESOURCES)
+            throw new IllegalArgumentException("Recipe requirement is not a resource requirement: " + requirement.id());
+        return (ResourceRequirement) requirement.payload();
+    }
+
+    private static EnergyRequirement energy(RecipeRequirement<?> requirement) {
+        if (requirement.type() != RecipeRequirements.ENERGY)
+            throw new IllegalArgumentException("Recipe requirement is not an energy requirement: " + requirement.id());
+        return (EnergyRequirement) requirement.payload();
+    }
+
+    private static ResourceRequirement withoutInputs(ResourceRequirement base) {
+        return copyResources(base, List.of(), List.of(), base.outputsPerTick(), base.outputs(), base.randomOutputs(), List.of(), List.of());
+    }
+
+    private static ResourceRequirement withoutOutputs(ResourceRequirement base) {
+        return copyResources(base, base.inputs(), base.inputsPerTick(), List.of(), List.of(), null, base.fuzzyInputs(), base.dynamicInputs());
+    }
+
+    private static ResourceRequirement copyResources(ResourceRequirement base, List<GenericStack> inputs, List<GenericStack> inputsPerTick,
+                                                     List<GenericStack> outputsPerTick, List<GenericStack> outputs,
+                                                     @Nullable RandomOutputPool randomOutputs, List<FuzzyInputGroup> fuzzyInputs,
+                                                     List<DynamicInputGroup> dynamicInputs) {
+        return new ResourceRequirement(inputs, inputsPerTick, outputsPerTick, outputs, base.voidExcessOutputs(), base.chance(),
+            randomOutputs, fuzzyInputs, dynamicInputs, base.inputAllocation());
+    }
+
+    private static <T> List<T> appended(List<T> values, T value) {
+        var updated = new ObjectArrayList<>(values);
+        updated.add(value);
+        return updated;
+    }
+
+    private static <T> List<T> without(List<T> values, int index) {
+        Objects.checkIndex(index, values.size());
+        var updated = new ObjectArrayList<>(values);
+        updated.remove(index);
+        return updated;
     }
 
     public ResourceLocation id() {
@@ -94,12 +145,6 @@ public final class RecipeBuilder {
         return this;
     }
 
-    private static List<RecipeRequirement<?>> checkedRequirements(Collection<? extends RecipeRequirement<?>> values) {
-        var prepared = new ObjectArrayList<RecipeRequirement<?>>(values.size());
-        for (var value : values) prepared.add(Objects.requireNonNull(value, "Recipe requirement"));
-        return prepared;
-    }
-
     public RecipeRequirement<?> requirement(ResourceLocation requirementId) {
         return requirements.get(requiredIndex(requirementId));
     }
@@ -117,10 +162,6 @@ public final class RecipeBuilder {
         int index = requiredIndex(value.id());
         requirements.set(index, declaration(value));
         return this;
-    }
-
-    private static <C> RecipeRequirement<C> declaration(RecipeRequirement<C> value) {
-        return value.definition() == value ? value : value.type().requirement(value.id(), value.payload());
     }
 
     public RecipeBuilder removeRequirement(ResourceLocation requirementId) {
@@ -152,7 +193,9 @@ public final class RecipeBuilder {
             appended(base.outputsPerTick(), output), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
     }
 
-    /** START slots are ordered as fixed inputs, fuzzy groups, then dynamic groups. */
+    /**
+     * START slots are ordered as fixed inputs, fuzzy groups, then dynamic groups.
+     */
     public RecipeBuilder removeInput(ResourceLocation requirementId, int index) {
         return editResources(requirementId, false, base -> {
             if (index < base.inputs().size())
@@ -167,7 +210,9 @@ public final class RecipeBuilder {
         });
     }
 
-    /** END slots are ordered as fixed outputs followed by weighted output candidates. */
+    /**
+     * END slots are ordered as fixed outputs followed by weighted output candidates.
+     */
     public RecipeBuilder removeOutput(ResourceLocation requirementId, int index) {
         return editResources(requirementId, false, base -> {
             if (index < base.outputs().size())
@@ -199,12 +244,16 @@ public final class RecipeBuilder {
         return editResources(requirementId, false, RecipeBuilder::withoutOutputs);
     }
 
-    /** Clears top-level resource inputs without changing nested lifecycles or energy requirements. */
+    /**
+     * Clears top-level resource inputs without changing nested lifecycles or energy requirements.
+     */
     public RecipeBuilder clearInputs() {
         return editAllResources(RecipeBuilder::withoutInputs);
     }
 
-    /** Clears top-level resource outputs without changing nested lifecycles or energy requirements. */
+    /**
+     * Clears top-level resource outputs without changing nested lifecycles or energy requirements.
+     */
     public RecipeBuilder clearOutputs() {
         return editAllResources(RecipeBuilder::withoutOutputs);
     }
@@ -233,18 +282,6 @@ public final class RecipeBuilder {
         return index;
     }
 
-    private static ResourceRequirement resource(RecipeRequirement<?> requirement) {
-        if (requirement.type() != RecipeRequirements.RESOURCES)
-            throw new IllegalArgumentException("Recipe requirement is not a resource requirement: " + requirement.id());
-        return (ResourceRequirement) requirement.payload();
-    }
-
-    private static EnergyRequirement energy(RecipeRequirement<?> requirement) {
-        if (requirement.type() != RecipeRequirements.ENERGY)
-            throw new IllegalArgumentException("Recipe requirement is not an energy requirement: " + requirement.id());
-        return (EnergyRequirement) requirement.payload();
-    }
-
     private RecipeBuilder editResources(ResourceLocation requirementId, boolean create, UnaryOperator<ResourceRequirement> editor) {
         int index = create ? findIndex(requirementId) : requiredIndex(requirementId);
         var base = index < 0 ? new ResourceRequirement(List.of(), List.of()) : resource(requirements.get(index));
@@ -264,35 +301,6 @@ public final class RecipeBuilder {
         requirements.clear();
         requirements.addAll(updated);
         return this;
-    }
-
-    private static ResourceRequirement withoutInputs(ResourceRequirement base) {
-        return copyResources(base, List.of(), List.of(), base.outputsPerTick(), base.outputs(), base.randomOutputs(), List.of(), List.of());
-    }
-
-    private static ResourceRequirement withoutOutputs(ResourceRequirement base) {
-        return copyResources(base, base.inputs(), base.inputsPerTick(), List.of(), List.of(), null, base.fuzzyInputs(), base.dynamicInputs());
-    }
-
-    private static ResourceRequirement copyResources(ResourceRequirement base, List<GenericStack> inputs, List<GenericStack> inputsPerTick,
-                                                     List<GenericStack> outputsPerTick, List<GenericStack> outputs,
-                                                     @Nullable RandomOutputPool randomOutputs, List<FuzzyInputGroup> fuzzyInputs,
-                                                     List<DynamicInputGroup> dynamicInputs) {
-        return new ResourceRequirement(inputs, inputsPerTick, outputsPerTick, outputs, base.voidExcessOutputs(), base.chance(),
-            randomOutputs, fuzzyInputs, dynamicInputs, base.inputAllocation());
-    }
-
-    private static <T> List<T> appended(List<T> values, T value) {
-        var updated = new ObjectArrayList<>(values);
-        updated.add(value);
-        return updated;
-    }
-
-    private static <T> List<T> without(List<T> values, int index) {
-        Objects.checkIndex(index, values.size());
-        var updated = new ObjectArrayList<>(values);
-        updated.remove(index);
-        return updated;
     }
 
     public Set<ResourceLocation> recipeGroups() {

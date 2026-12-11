@@ -31,8 +31,8 @@ public final class TeamResearchQueue {
     private final String teamId;
     private final Thread ownerThread = Thread.currentThread();
     private final ObjectArrayList<Entry> entries = new ObjectArrayList<>(CAPACITY);
-    private @Nullable ObjectList<Entry> displayEntries;
     private final Object2ObjectOpenHashMap<ResearchProgress.Target, ResearchProgress> progress = new Object2ObjectOpenHashMap<>();
+    private @Nullable ObjectList<Entry> displayEntries;
     private long nextEntryId = 1;
     private long epoch;
     private long updatedAtWorldTime;

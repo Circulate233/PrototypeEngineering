@@ -1,12 +1,12 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentData;
 import crafttweaker.annotations.ZenRegister;
+import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 

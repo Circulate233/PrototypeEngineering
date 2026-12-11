@@ -2,8 +2,8 @@ package com.circulation.prototype_eng.research.content;
 
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
-import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
+import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
@@ -26,11 +26,11 @@ import java.util.Set;
  * Read and edited on the server thread.
  */
 public final class ServerResearchCatalog {
-    private ResearchContentLoader loader;
     private final ResearchRegistry registry;
     private final List<ResourceLocation> registered;
     private final Set<ResourceLocation> registeredIds;
     private final List<VisibilityRule> dependencyOrder;
+    private ResearchContentLoader loader;
     private Object2ObjectOpenHashMap<ResourceLocation, ResearchContentLoader.BaseData> contents;
     private Object2ObjectLinkedOpenHashMap<String, ResearchPage> configuredPages;
     private List<ResolvedPage> pages;
@@ -50,6 +50,44 @@ public final class ServerResearchCatalog {
         registeredIds = Set.copyOf(ids);
         dependencyOrder = dependencyOrder(definitions);
         reload(loader);
+    }
+
+    private static boolean completedPrerequisites(Object2IntMap<ResourceLocation> prerequisites, Object2IntMap<ResourceLocation> levels) {
+        for (var required : prerequisites.object2IntEntrySet()) {
+            if (levels.getInt(required.getKey()) < required.getIntValue()) return false;
+        }
+        return true;
+    }
+
+    private static List<VisibilityRule> dependencyOrder(List<ResearchDefinition> definitions) {
+        var following = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<VisibilityRule>>();
+        var pending = new Object2IntOpenHashMap<ResourceLocation>();
+        var ordered = new ObjectArrayList<VisibilityRule>(definitions.size());
+        for (int i = 0; i < definitions.size(); i++) {
+            var definition = definitions.get(i);
+            var required = new Object2IntOpenHashMap<ResourceLocation>();
+            for (var stage : definition.stages()) {
+                for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
+                    var id = prerequisite.getKey();
+                    required.put(id, Math.max(required.getInt(id), prerequisite.getIntValue()));
+                }
+            }
+            var rule = new VisibilityRule(definition.id(), required);
+            pending.put(rule.id(), required.size());
+            if (required.isEmpty()) ordered.add(rule);
+            for (var id : required.keySet()) following.computeIfAbsent(id, _ -> new ObjectArrayList<>()).add(rule);
+        }
+        for (int i = 0; i < ordered.size(); i++) {
+            var dependants = following.get(ordered.get(i).id());
+            if (dependants == null) continue;
+            for (int j = 0; j < dependants.size(); j++) {
+                var dependant = dependants.get(j);
+                if (pending.addTo(dependant.id(), -1) == 1) ordered.add(dependant);
+            }
+        }
+        if (ordered.size() != definitions.size())
+            throw new IllegalStateException("Research visibility prerequisite graph contains a cycle");
+        return List.copyOf(ordered);
     }
 
     public long revision() {
@@ -277,10 +315,6 @@ public final class ServerResearchCatalog {
         return List.copyOf(result);
     }
 
-    private record ResolvedPage(String id, int order, boolean manual, @Nullable String title,
-                                List<ResourceLocation> members, Object2ObjectMap<String, ResearchPage.Position> positions) {
-    }
-
     private Set<ResourceLocation> assignedResearches(Map<String, ResearchPage> configured) {
         var assigned = new Object2ObjectOpenHashMap<ResourceLocation, String>();
         for (var entry : configured.entrySet()) {
@@ -297,42 +331,9 @@ public final class ServerResearchCatalog {
         return assigned.keySet();
     }
 
-    private static boolean completedPrerequisites(Object2IntMap<ResourceLocation> prerequisites, Object2IntMap<ResourceLocation> levels) {
-        for (var required : prerequisites.object2IntEntrySet()) {
-            if (levels.getInt(required.getKey()) < required.getIntValue()) return false;
-        }
-        return true;
-    }
-
-    private static List<VisibilityRule> dependencyOrder(List<ResearchDefinition> definitions) {
-        var following = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<VisibilityRule>>();
-        var pending = new Object2IntOpenHashMap<ResourceLocation>();
-        var ordered = new ObjectArrayList<VisibilityRule>(definitions.size());
-        for (int i = 0; i < definitions.size(); i++) {
-            var definition = definitions.get(i);
-            var required = new Object2IntOpenHashMap<ResourceLocation>();
-            for (var stage : definition.stages()) {
-                for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
-                    var id = prerequisite.getKey();
-                    required.put(id, Math.max(required.getInt(id), prerequisite.getIntValue()));
-                }
-            }
-            var rule = new VisibilityRule(definition.id(), required);
-            pending.put(rule.id(), required.size());
-            if (required.isEmpty()) ordered.add(rule);
-            for (var id : required.keySet()) following.computeIfAbsent(id, _ -> new ObjectArrayList<>()).add(rule);
-        }
-        for (int i = 0; i < ordered.size(); i++) {
-            var dependants = following.get(ordered.get(i).id());
-            if (dependants == null) continue;
-            for (int j = 0; j < dependants.size(); j++) {
-                var dependant = dependants.get(j);
-                if (pending.addTo(dependant.id(), -1) == 1) ordered.add(dependant);
-            }
-        }
-        if (ordered.size() != definitions.size())
-            throw new IllegalStateException("Research visibility prerequisite graph contains a cycle");
-        return List.copyOf(ordered);
+    private record ResolvedPage(String id, int order, boolean manual, @Nullable String title,
+                                List<ResourceLocation> members,
+                                Object2ObjectMap<String, ResearchPage.Position> positions) {
     }
 
     private record VisibilityRule(ResourceLocation id, Object2IntMap<ResourceLocation> required) {

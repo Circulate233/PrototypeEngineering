@@ -39,6 +39,14 @@ public record ComputerDetailsPacket(List<Component> components) implements Packe
         return resources;
     }
 
+    private static void writeResources(PacketBuffer data, Reference2DoubleMap<NetworkResourceType> resources) {
+        data.writeVarInt(resources.size());
+        for (var entry : resources.reference2DoubleEntrySet()) {
+            NetworkResourcePackets.write(data, entry.getKey());
+            data.writeDouble(entry.getDoubleValue());
+        }
+    }
+
     @Override
     public void writeToPacket(ByteBuf buffer) {
         var data = new PacketBuffer(buffer);
@@ -51,14 +59,6 @@ public record ComputerDetailsPacket(List<Component> components) implements Packe
             data.writeVarLong(row.energy);
             writeResources(data, row.provided);
             writeResources(data, row.required);
-        }
-    }
-
-    private static void writeResources(PacketBuffer data, Reference2DoubleMap<NetworkResourceType> resources) {
-        data.writeVarInt(resources.size());
-        for (var entry : resources.reference2DoubleEntrySet()) {
-            NetworkResourcePackets.write(data, entry.getKey());
-            data.writeDouble(entry.getDoubleValue());
         }
     }
 

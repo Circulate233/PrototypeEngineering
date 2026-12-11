@@ -1,25 +1,25 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
-import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
-import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.CompositeRecipePool;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.DeferredRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
-import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeConfiguration;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.SimpleRecipePool;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
 import com.circulation.prototype_eng.api.recipe.importing.ImportedRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.RecipePoolType;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
+import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
 import com.circulation.prototype_eng.integration.crafttweaker.jei.ClientJeiDeclarations;
 import com.circulation.prototype_eng.integration.crafttweaker.jei.ZenJeiOptions;
@@ -43,13 +43,13 @@ import java.util.function.Supplier;
 public class ZenRecipePool {
     private final RecipePool value;
     private final Supplier<List<ZenRecipe>> recipeSource;
-    private volatile @Nullable List<ZenRecipe> recipeBindings;
     private final boolean deferred;
     private final @Nullable ImportedRecipePool importedSource;
     @Nullable
     private final ZenJeiOptions options;
     @Nullable
     private final ZenJeiPage page;
+    private volatile @Nullable List<ZenRecipe> recipeBindings;
 
     private ZenRecipePool(RecipePool value, List<ZenRecipe> recipes) {
         this(value, recipes, null, null);
@@ -75,12 +75,12 @@ public class ZenRecipePool {
         this.importedSource = importedSource;
     }
 
-    public static ZenRecipePool imported(RecipePool pool, String revision) {
-        return new ZenRecipePool(pool, revision);
-    }
-
     protected ZenRecipePool(RecipePool pool, String revision) {
         this(pool, importedBindings(pool, revision), true, null, null);
+    }
+
+    public static ZenRecipePool imported(RecipePool pool, String revision) {
+        return new ZenRecipePool(pool, revision);
     }
 
     private static Supplier<List<ZenRecipe>> importedBindings(RecipePool pool, String revision) {
@@ -128,6 +128,46 @@ public class ZenRecipePool {
         return of(new SimpleRecipePool(ZenRecipeSupport.id(id), translationKey, entries), recipes);
     }
 
+    /**
+     * Combines the exact providers and recipe/codec handles; no child is registered implicitly.
+     */
+    @ZenMethod
+    public static ZenRecipePool combine(String id, String translationKey, ZenRecipePool[] pools) {
+        var providers = new ObjectArrayList<RecipePool>(pools.length);
+        boolean deferred = false;
+        for (var pool : pools) {
+            providers.add(pool.value);
+            deferred |= pool.deferred;
+        }
+        var poolId = ZenRecipeSupport.id(id);
+        RecipePool combined = deferred
+            ? new DeferredRecipePool(poolId, translationKey, () -> new CompositeRecipePool(poolId, translationKey, providers))
+            : new CompositeRecipePool(poolId, translationKey, providers);
+        var result = new ZenRecipePool(combined, () -> combinedBindings(combined, pools), deferred, null, null);
+        if (!deferred) result.recipes();
+        return result;
+    }
+
+    private static List<ZenRecipe> combinedBindings(RecipePool combined, ZenRecipePool[] pools) {
+        var handles = new Reference2ObjectOpenHashMap<MachineRecipe, ZenRecipe>();
+        for (var pool : pools) {
+            var recipes = pool.recipes();
+            for (int index3 = 0; index3 < recipes.size(); index3++) {
+                var recipe = recipes.get(index3);
+                var previous = handles.putIfAbsent(recipe.recipe(), recipe);
+                if (previous != null && (previous.codec() != recipe.codec() || !previous.revision().equals(recipe.revision())))
+                    throw new IllegalArgumentException("Shared recipe must retain one exact codec and revision: " + recipe.id());
+            }
+        }
+        var bindings = new ObjectArrayList<ZenRecipe>(combined.recipes().size());
+        var elements = combined.recipes();
+        for (int index = 0; index < elements.size(); index++) {
+            var recipe = elements.get(index);
+            bindings.add(handles.get(recipe));
+        }
+        return bindings;
+    }
+
     @ZenMethod
     public ZenRecipePool auxiliaryInputs(ZenResource[] inputs) {
         return transformed(value.withAuxiliaryInputs(ZenRecipeSupport.stacks(inputs)));
@@ -135,7 +175,8 @@ public class ZenRecipePool {
 
     @ZenMethod
     public ZenRecipePool poolType(String type) {
-        if (importedSource == null) throw new IllegalStateException("Only imported recipe pools have a selectable implementation");
+        if (importedSource == null)
+            throw new IllegalStateException("Only imported recipe pools have a selectable implementation");
         importedSource.poolType(RecipePoolType.require(type));
         return this;
     }
@@ -265,46 +306,6 @@ public class ZenRecipePool {
             }
             return bindings;
         }, deferred, options, page, importedSource);
-    }
-
-    /**
-     * Combines the exact providers and recipe/codec handles; no child is registered implicitly.
-     */
-    @ZenMethod
-    public static ZenRecipePool combine(String id, String translationKey, ZenRecipePool[] pools) {
-        var providers = new ObjectArrayList<RecipePool>(pools.length);
-        boolean deferred = false;
-        for (var pool : pools) {
-            providers.add(pool.value);
-            deferred |= pool.deferred;
-        }
-        var poolId = ZenRecipeSupport.id(id);
-        RecipePool combined = deferred
-            ? new DeferredRecipePool(poolId, translationKey, () -> new CompositeRecipePool(poolId, translationKey, providers))
-            : new CompositeRecipePool(poolId, translationKey, providers);
-        var result = new ZenRecipePool(combined, () -> combinedBindings(combined, pools), deferred, null, null);
-        if (!deferred) result.recipes();
-        return result;
-    }
-
-    private static List<ZenRecipe> combinedBindings(RecipePool combined, ZenRecipePool[] pools) {
-        var handles = new Reference2ObjectOpenHashMap<MachineRecipe, ZenRecipe>();
-        for (var pool : pools) {
-            var recipes = pool.recipes();
-            for (int index3 = 0; index3 < recipes.size(); index3++) {
-                var recipe = recipes.get(index3);
-                var previous = handles.putIfAbsent(recipe.recipe(), recipe);
-                if (previous != null && (previous.codec() != recipe.codec() || !previous.revision().equals(recipe.revision())))
-                    throw new IllegalArgumentException("Shared recipe must retain one exact codec and revision: " + recipe.id());
-            }
-        }
-        var bindings = new ObjectArrayList<ZenRecipe>(combined.recipes().size());
-        var elements = combined.recipes();
-        for (int index = 0; index < elements.size(); index++) {
-            var recipe = elements.get(index);
-            bindings.add(handles.get(recipe));
-        }
-        return bindings;
     }
 
     @ZenMethod

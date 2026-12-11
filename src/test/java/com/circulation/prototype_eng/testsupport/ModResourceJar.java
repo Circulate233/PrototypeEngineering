@@ -11,7 +11,9 @@ import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
-/** An isolated addon class loader; resources can only come from the generated Jar. */
+/**
+ * An isolated addon class loader; resources can only come from the generated Jar.
+ */
 public final class ModResourceJar implements AutoCloseable {
     private final URLClassLoader loader;
     private final Path path;
@@ -30,7 +32,7 @@ public final class ModResourceJar implements AutoCloseable {
                 output.closeEntry();
             }
         }
-        loader = new URLClassLoader(new URL[] {path.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+        loader = new URLClassLoader(new URL[]{path.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
         Class.forName(Owner.class.getName(), false, loader);
     }
 
@@ -43,5 +45,6 @@ public final class ModResourceJar implements AutoCloseable {
         loader.close();
     }
 
-    public static final class Owner {}
+    public static final class Owner {
+    }
 }

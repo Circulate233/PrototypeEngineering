@@ -2,13 +2,14 @@ package com.circulation.prototype_eng.integration.crafttweaker.resource;
 
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRequirement;
 import com.circulation.prototype_eng.integration.crafttweaker.network.ZenComputerRecipeCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.network.ZenComputerRecipeEvent;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRequirement;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
-import net.minecraft.util.ResourceLocation;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.util.ResourceLocation;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.resource.ComputerInputRecipe")

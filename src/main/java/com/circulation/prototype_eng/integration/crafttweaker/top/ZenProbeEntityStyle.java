@@ -1,8 +1,9 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
+import ae2.api.integrations.igtooltip.styles.EntityStyle;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
-import ae2.api.integrations.igtooltip.styles.*;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.top.EntityStyle")
@@ -10,13 +11,13 @@ import ae2.api.integrations.igtooltip.styles.*;
 public final class ZenProbeEntityStyle {
     private final EntityStyle value = new EntityStyle();
 
-    public EntityStyle value() {
-        return value;
-    }
-
     @ZenMethod
     public static ZenProbeEntityStyle create() {
         return new ZenProbeEntityStyle();
+    }
+
+    public EntityStyle value() {
+        return value;
     }
 
     @ZenMethod

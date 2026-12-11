@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.api.research.reward;
 
-import org.jetbrains.annotations.Nullable;
-
 import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryFragment;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -9,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -28,6 +27,19 @@ public record RewardClaim(Key key, Status status, long eligibleAtWorldTime,
             ObjectLists.emptyList(), -1);
     }
 
+    private static void validateChildReplacement(Child previous, Child replacement) {
+        if (previous.status() != ChildStatus.PENDING || !previous.key().equals(replacement.key())
+            || previous.kind() != replacement.kind()
+            || !previous.fragments().keySet().equals(replacement.fragments().keySet())) {
+            throw new IllegalStateException("Reward child plan or terminal state changed");
+        }
+        for (var entry : previous.fragments().object2ObjectEntrySet()) {
+            var before = entry.getValue();
+            var after = replacement.fragments().get(entry.getKey());
+            before.requireTransitionTo(after);
+        }
+    }
+
     public RewardClaim select(ResourceLocation group, long time, ObjectList<Child> plan) {
         if (status != Status.UNCLAIMED) throw new IllegalStateException("Selection already fixed");
         return new RewardClaim(key, Status.CLAIMING, eligibleAtWorldTime, group,
@@ -43,19 +55,6 @@ public record RewardClaim(Key key, Status status, long eligibleAtWorldTime,
         var updated = new ObjectArrayList<>(children);
         updated.set(index, replacement);
         return new RewardClaim(key, status, eligibleAtWorldTime, selectedGroupId, claimingAtWorldTime, updated, claimedAtWorldTime);
-    }
-
-    private static void validateChildReplacement(Child previous, Child replacement) {
-        if (previous.status() != ChildStatus.PENDING || !previous.key().equals(replacement.key())
-            || previous.kind() != replacement.kind()
-            || !previous.fragments().keySet().equals(replacement.fragments().keySet())) {
-            throw new IllegalStateException("Reward child plan or terminal state changed");
-        }
-        for (var entry : previous.fragments().object2ObjectEntrySet()) {
-            var before = entry.getValue();
-            var after = replacement.fragments().get(entry.getKey());
-            before.requireTransitionTo(after);
-        }
     }
 
     public RewardClaim completed(long time) {

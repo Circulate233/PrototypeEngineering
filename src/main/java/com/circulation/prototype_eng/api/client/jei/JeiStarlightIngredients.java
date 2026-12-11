@@ -32,14 +32,17 @@ public final class JeiStarlightIngredients {
     private static final Renderer RENDERER = new Renderer();
     private static boolean registered;
 
-    private JeiStarlightIngredients() {}
+    private JeiStarlightIngredients() {
+    }
 
     public static void register(IModIngredientRegistration registration) {
         registration.register(TYPE, List.of(new Starlight(Role.INPUT, 0, List.of()), new Starlight(Role.OUTPUT, 0, List.of())), HELPER, RENDERER);
         registered = true;
     }
 
-    public static boolean registered() { return registered; }
+    public static boolean registered() {
+        return registered;
+    }
 
     public static void index(IIngredients target, JeiRecipeDisplay display) {
         if (!registered || display.starlight().isEmpty()) return;
@@ -63,16 +66,40 @@ public final class JeiStarlightIngredients {
             return null;
         }
 
-        @Override public @NotNull String getDisplayName(@NotNull Starlight value) {
+        @Override
+        public @NotNull String getDisplayName(@NotNull Starlight value) {
             return I18n.format("tile.prototype_eng.starlight_" + (value.role() == Role.INPUT ? "input" : "output") + "_hatch.name");
         }
 
-        @Override public @NotNull String getUniqueId(@NotNull Starlight value) { return Tags.MOD_ID + ":" + getResourceId(value); }
-        @Override public @NotNull String getWildcardId(@NotNull Starlight value) { return getUniqueId(value); }
-        @Override public @NotNull String getModId(@NotNull Starlight value) { return Tags.MOD_ID; }
-        @Override public @NotNull String getResourceId(@NotNull Starlight value) { return value.role() == Role.INPUT ? "starlight/in" : "starlight/out"; }
-        @Override public @NotNull Starlight copyIngredient(@NotNull Starlight value) { return value; }
-        @Override public @NotNull String getErrorInfo(@Nullable Starlight value) { return String.valueOf(value); }
+        @Override
+        public @NotNull String getUniqueId(@NotNull Starlight value) {
+            return Tags.MOD_ID + ":" + getResourceId(value);
+        }
+
+        @Override
+        public @NotNull String getWildcardId(@NotNull Starlight value) {
+            return getUniqueId(value);
+        }
+
+        @Override
+        public @NotNull String getModId(@NotNull Starlight value) {
+            return Tags.MOD_ID;
+        }
+
+        @Override
+        public @NotNull String getResourceId(@NotNull Starlight value) {
+            return value.role() == Role.INPUT ? "starlight/in" : "starlight/out";
+        }
+
+        @Override
+        public @NotNull Starlight copyIngredient(@NotNull Starlight value) {
+            return value;
+        }
+
+        @Override
+        public @NotNull String getErrorInfo(@Nullable Starlight value) {
+            return String.valueOf(value);
+        }
     }
 
     private static final class Renderer implements IIngredientRenderer<Starlight> {

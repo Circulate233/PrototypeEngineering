@@ -1,8 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
+import ae2.api.integrations.igtooltip.styles.NumberFormat;
+import ae2.api.integrations.igtooltip.styles.ProgressStyle;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
-import ae2.api.integrations.igtooltip.styles.*;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Locale;
 
@@ -12,13 +14,13 @@ import java.util.Locale;
 public final class ZenProbeProgressStyle {
     private final ProgressStyle value = new ProgressStyle();
 
-    public ProgressStyle value() {
-        return value;
-    }
-
     @ZenMethod
     public static ZenProbeProgressStyle create() {
         return new ZenProbeProgressStyle();
+    }
+
+    public ProgressStyle value() {
+        return value;
     }
 
     @ZenMethod

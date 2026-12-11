@@ -86,8 +86,6 @@ final class ConstructionPlacement {
         return Removal.REMOVED;
     }
 
-    enum Removal {REMOVED, BLOCKED, UNCHANGED}
-
     static void notify(World world, BlockPos pos, Chunk chunk, IBlockState previous, IBlockState placed,
                        ConstructionLightingBatch lighting) {
         if (usesChunkPlacement(previous, placed)) lighting.notify(chunk, pos, previous, placed);
@@ -124,6 +122,8 @@ final class ConstructionPlacement {
             world.restoringBlockSnapshots = restoring;
         }
     }
+
+    enum Removal {REMOVED, BLOCKED, UNCHANGED}
 
     private static final class VanillaMaterials {
         private static final ReferenceOpenHashSet<Block> BLOCKS = new ReferenceOpenHashSet<>(new Block[]{

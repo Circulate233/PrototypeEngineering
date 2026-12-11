@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker.text;
 
-import crafttweaker.api.data.IData;
 import crafttweaker.annotations.ZenRegister;
+import crafttweaker.api.data.IData;
 import stanhebben.zenscript.annotations.ZenClass;
 
 @FunctionalInterface

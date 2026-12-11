@@ -4,9 +4,9 @@ import ae2.api.stacks.AEKey2LongMap;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.research.queue.ResearchProgress;
 import com.circulation.prototype_eng.api.research.queue.TeamResearchQueue;
+import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
-import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;

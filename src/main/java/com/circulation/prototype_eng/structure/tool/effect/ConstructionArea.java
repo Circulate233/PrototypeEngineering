@@ -13,15 +13,15 @@ public record ConstructionArea(BlockPos min, BlockPos max) {
             throw new IllegalArgumentException("Invalid construction area");
     }
 
+    private static double outside(double coordinate, int min, int max) {
+        return Math.max(0, Math.max(min - coordinate, coordinate - (max + 1.0)));
+    }
+
     public boolean withinRenderDistance(double x, double y, double z) {
         double dx = outside(x, min.getX(), max.getX());
         double dy = outside(y, min.getY(), max.getY());
         double dz = outside(z, min.getZ(), max.getZ());
         return dx * dx + dy * dy + dz * dz <= RENDER_DISTANCE * RENDER_DISTANCE;
-    }
-
-    private static double outside(double coordinate, int min, int max) {
-        return Math.max(0, Math.max(min - coordinate, coordinate - (max + 1.0)));
     }
 
     static final class Builder {

@@ -162,9 +162,6 @@ public final class NetworkComputerComponentInventory {
         return true;
     }
 
-    public record Installed(AEKey item, long count, NetworkComputerComponent.Capture definition) {
-    }
-
     private boolean currentStorages() {
         for (int index = 0; index < contexts.size(); index++) {
             if (!contexts.get(index).current(revisions.getLong(index))) {
@@ -172,5 +169,8 @@ public final class NetworkComputerComponentInventory {
             }
         }
         return true;
+    }
+
+    public record Installed(AEKey item, long count, NetworkComputerComponent.Capture definition) {
     }
 }

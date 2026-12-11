@@ -2,7 +2,8 @@ package com.circulation.prototype_eng.integration.crafttweaker.network;
 
 import com.circulation.prototype_eng.api.network.NetworkData;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenGetter;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.network.Device")

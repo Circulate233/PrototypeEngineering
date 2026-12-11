@@ -35,7 +35,8 @@ public final class JeiBloodMagicIngredients {
     private static final Renderer RENDERER = new Renderer();
     private static boolean registered;
 
-    private JeiBloodMagicIngredients() {}
+    private JeiBloodMagicIngredients() {
+    }
 
     private static ResourceLocation sprite(String name) {
         return new ResourceLocation("bloodmagic", "textures/items/" + name + ".png");
@@ -51,13 +52,16 @@ public final class JeiBloodMagicIngredients {
         registered = true;
     }
 
-    public static boolean registered() { return registered; }
+    public static boolean registered() {
+        return registered;
+    }
 
     public static void index(IIngredients ingredients, JeiRecipeDisplay display) {
         if (!registered || display.bloodMagic().isEmpty()) return;
         var inputs = new ObjectArrayList<BloodMagic>();
         var outputs = new ObjectArrayList<BloodMagic>();
-        for (var ingredient : display.bloodMagic()) (ingredient.role() == Role.INPUT ? inputs : outputs).add(ingredient);
+        for (var ingredient : display.bloodMagic())
+            (ingredient.role() == Role.INPUT ? inputs : outputs).add(ingredient);
         ingredients.setInputs(TYPE, inputs);
         ingredients.setOutputs(TYPE, outputs);
     }
@@ -86,15 +90,35 @@ public final class JeiBloodMagicIngredients {
             return I18n.format(LANG + (ingredient.role() == Role.INPUT ? "input" : "output"), I18n.format(name));
         }
 
-        @Override public @NotNull String getUniqueId(@NotNull BloodMagic ingredient) {
+        @Override
+        public @NotNull String getUniqueId(@NotNull BloodMagic ingredient) {
             return Tags.MOD_ID + ":blood_magic/" + resourceName(ingredient) + "/" + (ingredient.role() == Role.INPUT ? "in" : "out");
         }
 
-        @Override public @NotNull String getWildcardId(@NotNull BloodMagic ingredient) { return getUniqueId(ingredient); }
-        @Override public @NotNull String getModId(@NotNull BloodMagic ingredient) { return Tags.MOD_ID; }
-        @Override public @NotNull String getResourceId(@NotNull BloodMagic ingredient) { return resourceName(ingredient); }
-        @Override public @NotNull BloodMagic copyIngredient(@NotNull BloodMagic ingredient) { return ingredient; }
-        @Override public @NotNull String getErrorInfo(@Nullable BloodMagic ingredient) { return String.valueOf(ingredient); }
+        @Override
+        public @NotNull String getWildcardId(@NotNull BloodMagic ingredient) {
+            return getUniqueId(ingredient);
+        }
+
+        @Override
+        public @NotNull String getModId(@NotNull BloodMagic ingredient) {
+            return Tags.MOD_ID;
+        }
+
+        @Override
+        public @NotNull String getResourceId(@NotNull BloodMagic ingredient) {
+            return resourceName(ingredient);
+        }
+
+        @Override
+        public @NotNull BloodMagic copyIngredient(@NotNull BloodMagic ingredient) {
+            return ingredient;
+        }
+
+        @Override
+        public @NotNull String getErrorInfo(@Nullable BloodMagic ingredient) {
+            return String.valueOf(ingredient);
+        }
     }
 
     private static final class Renderer implements IIngredientRenderer<BloodMagic> {

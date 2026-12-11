@@ -11,9 +11,9 @@ import ae2.api.stacks.KeyCounter;
 import ae2.api.storage.MEStorage;
 import ae2.api.storage.StorageHelper;
 import com.circulation.prototype_eng.PrototypeEngineering;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
 import org.jetbrains.annotations.Nullable;
 import vazkii.botania.api.mana.IManaCollector;
@@ -29,6 +29,23 @@ final class ManaWorldBehaviors implements StackImportStrategy, StackExportStrate
     ManaWorldBehaviors(WorldServer world, BlockPos target) {
         this.world = world;
         this.target = target;
+    }
+
+    static int insert(@Nullable IManaReceiver receiver, long amount, Actionable mode) {
+        if (receiver == null || amount <= 0 || receiver instanceof TileEntity tile && tile.isInvalid() || !receiver.canRecieveManaFromBursts())
+            return 0;
+        if (receiver instanceof ManaHatchTile hatch) return hatch.insertMana(amount, mode);
+        int space = switch (receiver) {
+            case TilePool pool -> pool.isOutputtingPower() ? 0 : pool.getAvailableSpaceForMana();
+            case ISparkAttachable spark -> spark.getAvailableSpaceForMana();
+            case IManaCollector collector -> collector.getMaxMana() - collector.getCurrentMana();
+            default -> 0;
+        };
+        int offered = (int) Math.clamp(space, 0L, amount);
+        if (offered == 0 || mode == Actionable.SIMULATE) return offered;
+        int before = receiver.getCurrentMana();
+        receiver.recieveMana(offered);
+        return receiver.getCurrentMana() - before;
     }
 
     private @Nullable IManaReceiver receiver() {
@@ -69,7 +86,8 @@ final class ManaWorldBehaviors implements StackImportStrategy, StackExportStrate
         long remainder = extracted - moved;
         if (remainder > 0) {
             long restored = network.insert(what, remainder, Actionable.MODULATE, source);
-            if (restored != remainder) PrototypeEngineering.LOGGER.error("ME network could not restore {} mana after export", remainder - restored);
+            if (restored != remainder)
+                PrototypeEngineering.LOGGER.error("ME network could not restore {} mana after export", remainder - restored);
         }
         return moved;
     }
@@ -77,22 +95,6 @@ final class ManaWorldBehaviors implements StackImportStrategy, StackExportStrate
     @Override
     public long push(AEKey what, long amount, Actionable mode) {
         return what == ManaKey.INSTANCE ? insert(receiver(), amount, mode) : 0;
-    }
-
-    static int insert(@Nullable IManaReceiver receiver, long amount, Actionable mode) {
-        if (receiver == null || amount <= 0 || receiver instanceof TileEntity tile && tile.isInvalid() || !receiver.canRecieveManaFromBursts()) return 0;
-        if (receiver instanceof ManaHatchTile hatch) return hatch.insertMana(amount, mode);
-        int space = switch (receiver) {
-            case TilePool pool -> pool.isOutputtingPower() ? 0 : pool.getAvailableSpaceForMana();
-            case ISparkAttachable spark -> spark.getAvailableSpaceForMana();
-            case IManaCollector collector -> collector.getMaxMana() - collector.getCurrentMana();
-            default -> 0;
-        };
-        int offered = (int) Math.clamp(space, 0L, amount);
-        if (offered == 0 || mode == Actionable.SIMULATE) return offered;
-        int before = receiver.getCurrentMana();
-        receiver.recieveMana(offered);
-        return receiver.getCurrentMana() - before;
     }
 
     @Override
@@ -112,7 +114,8 @@ final class ManaWorldBehaviors implements StackImportStrategy, StackExportStrate
 
         @Override
         public long extract(AEKey what, long amount, Actionable mode, IActionSource source) {
-            if (what != ManaKey.INSTANCE || amount <= 0 || !(target instanceof TilePool pool) || pool.isInvalid() || !pool.isOutputtingPower()) return 0;
+            if (what != ManaKey.INSTANCE || amount <= 0 || !(target instanceof TilePool pool) || pool.isInvalid() || !pool.isOutputtingPower())
+                return 0;
             int moved = (int) Math.min(amount, pool.getCurrentMana());
             if (moved > 0 && mode == Actionable.MODULATE) {
                 pool.recieveMana(-moved);
@@ -129,6 +132,9 @@ final class ManaWorldBehaviors implements StackImportStrategy, StackExportStrate
             }
         }
 
-        @Override public ITextComponent getDescription() { return ManaKey.NAME; }
+        @Override
+        public ITextComponent getDescription() {
+            return ManaKey.NAME;
+        }
     }
 }

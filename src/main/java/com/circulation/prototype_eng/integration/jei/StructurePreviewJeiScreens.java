@@ -1,10 +1,9 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewScreens;
 import com.circulation.prototype_eng.api.machine.MachineType;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 /**
  * Capture the actual immediate HEI screen; returning to a viewer never skips its original recipe page.

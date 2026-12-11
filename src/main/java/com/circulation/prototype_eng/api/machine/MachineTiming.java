@@ -1,6 +1,8 @@
 package com.circulation.prototype_eng.api.machine;
 
-/** Elapsed callback time. Each mean covers the last 32 completed samples, including failures. */
+/**
+ * Elapsed callback time. Each mean covers the last 32 completed samples, including failures.
+ */
 public final class MachineTiming {
     public final Samples callbacks = new Samples();
     public final Samples searches = new Samples();

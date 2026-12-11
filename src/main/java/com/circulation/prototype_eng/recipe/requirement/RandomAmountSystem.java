@@ -12,22 +12,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.Nullable;
 
 public final class RandomAmountSystem implements RecipeRequirementSystem<RandomResourceAmount> {
-    @Override
-    public @Nullable Object crossRecipeTickIo(RandomResourceAmount payload) {
-        return null;
-    }
-
-    @Override
-    public RequirementTransaction start(RecipeProcess process, RecipeRequirement<RandomResourceAmount> requirement) {
-        return requirement.payload().input() ? transfer(process, requirement, true) : RequirementTransaction.SUCCESS;
-    }
-
-    @Override
-    public RequirementTransaction end(RecipeProcess process, RecipeRequirement<RandomResourceAmount> requirement) {
-        return !requirement.payload().input() && !process.outputs().owns(process.requirementPath())
-            ? transfer(process, requirement, false) : RequirementTransaction.SUCCESS;
-    }
-
     private static RequirementTransaction transfer(RecipeProcess process, RecipeRequirement<RandomResourceAmount> requirement, boolean input) {
         var range = requirement.payload();
         var amount = range.sample(process.random("amount:" + process.requirementPath()), RecipeParallelism.effective(process));
@@ -42,5 +26,21 @@ public final class RandomAmountSystem implements RecipeRequirementSystem<RandomR
             ReservedRequirement.rollbackAfterFailure(tokens, failure);
             throw failure;
         }
+    }
+
+    @Override
+    public @Nullable Object crossRecipeTickIo(RandomResourceAmount payload) {
+        return null;
+    }
+
+    @Override
+    public RequirementTransaction start(RecipeProcess process, RecipeRequirement<RandomResourceAmount> requirement) {
+        return requirement.payload().input() ? transfer(process, requirement, true) : RequirementTransaction.SUCCESS;
+    }
+
+    @Override
+    public RequirementTransaction end(RecipeProcess process, RecipeRequirement<RandomResourceAmount> requirement) {
+        return !requirement.payload().input() && !process.outputs().owns(process.requirementPath())
+            ? transfer(process, requirement, false) : RequirementTransaction.SUCCESS;
     }
 }

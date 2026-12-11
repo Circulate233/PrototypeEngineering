@@ -5,15 +5,17 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.energy.EnergyInput;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
-import com.google.common.collect.MapMaker;
 import com.glodblock.github.appflux.common.me.key.FluxKey;
 import com.glodblock.github.appflux.common.me.key.type.EnergyType;
 import com.glodblock.github.appflux.common.me.key.type.FluxKeyType;
+import com.google.common.collect.MapMaker;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.ConcurrentMap;
 
-/** Loaded after Applied Flux has registered its key type. */
+/**
+ * Loaded after Applied Flux has registered its key type.
+ */
 public final class AppliedFluxIntegration {
     static final FluxKey FE = FluxKey.of(EnergyType.FE);
     private static final ConcurrentMap<ResourceHatch, FluxEnergyInput> INPUTS =

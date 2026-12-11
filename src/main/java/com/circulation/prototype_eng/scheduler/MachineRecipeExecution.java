@@ -869,17 +869,6 @@ final class MachineRecipeExecution implements PlannedExecution {
         @Nullable
         private Reason stopReason;
 
-        private static boolean requiresOwnerThread(List<MachineWorkSlots> hosts) {
-            for (int hostIndex = 0; hostIndex < hosts.size(); hostIndex++) {
-                var slots = hosts.get(hostIndex).slots();
-                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
-                    var process = slots.get(slotIndex).process();
-                    if (process != null && process.requiresOwnerThread()) return true;
-                }
-            }
-            return false;
-        }
-
         @SuppressWarnings("DataFlowIssue")
         private PolicyWork(Entry entry, MachineWorkSlots host) {
             this.entry = entry;
@@ -889,6 +878,17 @@ final class MachineRecipeExecution implements PlannedExecution {
             boolean ownerRequired = workAsync && requiresOwnerThread(hosts);
             asynchronous = workAsync && !ownerRequired;
             runner = !workAsync ? tasks.synchronous() : ownerRequired ? tasks : tasks.synchronousSources();
+        }
+
+        private static boolean requiresOwnerThread(List<MachineWorkSlots> hosts) {
+            for (int hostIndex = 0; hostIndex < hosts.size(); hostIndex++) {
+                var slots = hosts.get(hostIndex).slots();
+                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
+                    var process = slots.get(slotIndex).process();
+                    if (process != null && process.requiresOwnerThread()) return true;
+                }
+            }
+            return false;
         }
 
         private void advance(PlannedDeadline cleanupDeadline) {

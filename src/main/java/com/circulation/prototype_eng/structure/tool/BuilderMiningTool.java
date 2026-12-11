@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.structure.tool;
 
 import ae2.api.util.IAEWrench;
-import com.circulation.prototype_eng.item.StructureToolItem;
 import com.circulation.prototype_eng.item.BuilderInstrumentItem;
+import com.circulation.prototype_eng.item.StructureToolItem;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemArmor;

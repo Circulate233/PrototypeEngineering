@@ -117,6 +117,18 @@ class JeiRecipeIntegrationTest {
         return new DefaultRecipePool(id(name), "jei.test.pool", ObjectArrayList.of(recipes));
     }
 
+    private static Set<AEKey> visibleKeys(JeiTestViews.Layout layout, boolean input) {
+        var result = new ObjectOpenHashSet<AEKey>();
+        for (var type : List.of(ITEM_INGREDIENT, FLUID_INGREDIENT)) {
+            var group = layout.group(type);
+            for (var entry : group.values.int2ObjectEntrySet()) {
+                if (group.roles.get(entry.getIntKey()) == input)
+                    for (var stack : entry.getValue()) result.add(stack.what());
+            }
+        }
+        return result;
+    }
+
     @Test
     void nativeGroupsKeepMixedTypesAndLongSourceAmountsAndClearUnusedRows() {
         var inputItem = stack(ITEM, "in_item", Long.MAX_VALUE);
@@ -642,18 +654,6 @@ class JeiRecipeIntegrationTest {
         assertEquals(List.of(List.of(input)), Objects.requireNonNull(restored.patternRecipe()).inputs());
         assertTrue(augmentedWrapper.handleMouseScroll(10, augmentedHeight - 1, -1));
         assertTrue(visibleKeys(augmentedLayout, true).isEmpty());
-    }
-
-    private static Set<AEKey> visibleKeys(JeiTestViews.Layout layout, boolean input) {
-        var result = new ObjectOpenHashSet<AEKey>();
-        for (var type : List.of(ITEM_INGREDIENT, FLUID_INGREDIENT)) {
-            var group = layout.group(type);
-            for (var entry : group.values.int2ObjectEntrySet()) {
-                if (group.roles.get(entry.getIntKey()) == input)
-                    for (var stack : entry.getValue()) result.add(stack.what());
-            }
-        }
-        return result;
     }
 
     @Test

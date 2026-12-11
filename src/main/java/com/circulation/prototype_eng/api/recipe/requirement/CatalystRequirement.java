@@ -8,7 +8,9 @@ import net.minecraft.util.ResourceLocation;
 import java.util.List;
 import java.util.Objects;
 
-/** An optional START input. One quantity activates the modifiers for the entire process. */
+/**
+ * An optional START input. One quantity activates the modifiers for the entire process.
+ */
 public record CatalystRequirement(List<GenericStack> candidates, double consumptionPercent,
                                   List<SelectiveModifierDescriptor> modifiers, List<String> tooltips) {
     public CatalystRequirement {
@@ -37,8 +39,8 @@ public record CatalystRequirement(List<GenericStack> candidates, double consumpt
     }
 
     public static RecipeRequirement<CatalystRequirement> of(ResourceLocation id, GenericStack input,
-                                                             double consumptionPercent,
-                                                             List<SelectiveModifierDescriptor> modifiers) {
+                                                            double consumptionPercent,
+                                                            List<SelectiveModifierDescriptor> modifiers) {
         return RecipeRequirements.CATALYST.requirement(id, new CatalystRequirement(input, consumptionPercent, modifiers, List.of()));
     }
 }

@@ -34,6 +34,23 @@ class TConstructRecipeSourcesTest {
         Bootstrap.register();
     }
 
+    private static ItemStack copyWithCount(ItemStack stack, int count) {
+        var copy = stack.copy();
+        copy.setCount(count);
+        return copy;
+    }
+
+    private static ResourceRequirement resources(MachineRecipe recipe) {
+        for (var requirement : recipe.orderedRequirements()) {
+            if (requirement.type() == RecipeRequirements.RESOURCES) return (ResourceRequirement) requirement.payload();
+        }
+        throw new AssertionError("Missing imported resource requirement");
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("tconstruct_import_test", path);
+    }
+
     @Test
     void meltingConsumesMatchInputQuantityAndRetainsItsActualPredicate() {
         var source = new MeltingRecipe(RecipeMatch.of(new ItemStack(Items.IRON_INGOT), 144, 3),
@@ -101,22 +118,5 @@ class TConstructRecipeSourcesTest {
         });
         assertEquals(17, imported.getFirst().durationTicks());
         assertTrue(TConstructAlloySource.convertAll(id("rejected_alloy"), List.of(source), _ -> false).isEmpty());
-    }
-
-    private static ItemStack copyWithCount(ItemStack stack, int count) {
-        var copy = stack.copy();
-        copy.setCount(count);
-        return copy;
-    }
-
-    private static ResourceRequirement resources(MachineRecipe recipe) {
-        for (var requirement : recipe.orderedRequirements()) {
-            if (requirement.type() == RecipeRequirements.RESOURCES) return (ResourceRequirement) requirement.payload();
-        }
-        throw new AssertionError("Missing imported resource requirement");
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("tconstruct_import_test", path);
     }
 }

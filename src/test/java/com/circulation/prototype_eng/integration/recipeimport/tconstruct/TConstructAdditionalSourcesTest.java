@@ -20,8 +20,8 @@ import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -45,6 +45,27 @@ class TConstructAdditionalSourcesTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
+    }
+
+    private static CastingRecipe casting(boolean consumed) {
+        return new CastingRecipe(new ItemStack(Items.GOLD_INGOT, 2), RecipeMatch.of(new ItemStack(Items.IRON_INGOT)),
+            new FluidStack(FluidRegistry.WATER, 160), 53, consumed, true);
+    }
+
+    private static ResourceRequirement resources(MachineRecipe recipe) {
+        return (ResourceRequirement) Objects.requireNonNull(recipe.requirements().get(RecipeRequirements.RESOURCES)).getFirst().payload();
+    }
+
+    private static BufferedResourceHatch hatch() {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(AEKeyType.items(), 64);
+        capacities.put(AEKeyType.fluids(), 1000);
+        return new BufferedResourceHatch(HatchMode.MIXED, 4, capacities, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("tconstruct_additional_test", path);
     }
 
     @Test
@@ -71,7 +92,7 @@ class TConstructAdditionalSourcesTest {
         var source = casting(false);
         var converted = TConstructCastingSources.convertAll(id("table"), "table", List.of(source), null).getFirst();
         var presence = (ResourcePresenceRequirement) Objects.requireNonNull(converted.requirements().get(RecipeRequirements.RESOURCE_PRESENCE))
-            .getFirst().payload();
+                                                            .getFirst().payload();
         var cast = presence.resources().dynamicInputs().getFirst();
         assertTrue(cast.matcher().matches(AEItemKey.of(new ItemStack(Items.IRON_INGOT)), cast.pattern()));
         assertFalse(cast.matcher().matches(AEItemKey.of(new ItemStack(Items.COAL)), cast.pattern()));
@@ -157,26 +178,5 @@ class TConstructAdditionalSourcesTest {
         assertTrue(TConstructCastingSources.convertAll(id("dynamic"), "table", List.of(source), (_, _, _) -> {
             throw new AssertionError("Rejected source must not invoke the creation callback");
         }).isEmpty());
-    }
-
-    private static CastingRecipe casting(boolean consumed) {
-        return new CastingRecipe(new ItemStack(Items.GOLD_INGOT, 2), RecipeMatch.of(new ItemStack(Items.IRON_INGOT)),
-            new FluidStack(FluidRegistry.WATER, 160), 53, consumed, true);
-    }
-
-    private static ResourceRequirement resources(MachineRecipe recipe) {
-        return (ResourceRequirement) Objects.requireNonNull(recipe.requirements().get(RecipeRequirements.RESOURCES)).getFirst().payload();
-    }
-
-    private static BufferedResourceHatch hatch() {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(AEKeyType.items(), 64);
-        capacities.put(AEKeyType.fluids(), 1000);
-        return new BufferedResourceHatch(HatchMode.MIXED, 4, capacities, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("tconstruct_additional_test", path);
     }
 }

@@ -13,12 +13,24 @@ final class ConstructionSurface {
     private final int[] rows = new int[WIDTH];
     private int step;
 
-    void reset() {
-        step = 0;
-    }
-
     static byte groupMaterial(int group, byte material) {
         return (byte) (group * 4 + material);
+    }
+
+    private static int index(int x, int y, int z) {
+        return (y + 1) * LAYER + (z + 1) * STRIDE + x + 1;
+    }
+
+    private static void vertex(Axis axis, int n, int u, int v, Vertex output) {
+        switch (axis) {
+            case X -> output.add(n, v, u);
+            case Y -> output.add(u, n, v);
+            case Z -> output.add(v, u, n);
+        }
+    }
+
+    void reset() {
+        step = 0;
     }
 
     // Each step samples one row, merges one face plane, or merges one line along an axis.
@@ -112,28 +124,6 @@ final class ConstructionSurface {
         };
     }
 
-    private static int index(int x, int y, int z) {
-        return (y + 1) * LAYER + (z + 1) * STRIDE + x + 1;
-    }
-
-    private static void vertex(Axis axis, int n, int u, int v, Vertex output) {
-        switch (axis) {
-            case X -> output.add(n, v, u);
-            case Y -> output.add(u, n, v);
-            case Z -> output.add(v, u, n);
-        }
-    }
-
-    @FunctionalInterface
-    interface Cells {
-        byte at(int x, int y, int z);
-    }
-
-    @FunctionalInterface
-    interface Vertex {
-        void add(int x, int y, int z);
-    }
-
     private enum Axis {
         X(WIDTH, WIDTH, HEIGHT), Y(HEIGHT, WIDTH, WIDTH), Z(WIDTH, HEIGHT, WIDTH);
 
@@ -147,5 +137,15 @@ final class ConstructionSurface {
             this.u = u;
             this.v = v;
         }
+    }
+
+    @FunctionalInterface
+    interface Cells {
+        byte at(int x, int y, int z);
+    }
+
+    @FunctionalInterface
+    interface Vertex {
+        void add(int x, int y, int z);
     }
 }

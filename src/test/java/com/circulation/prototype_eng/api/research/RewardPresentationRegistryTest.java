@@ -25,6 +25,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RewardPresentationRegistryTest {
+    private static RewardPresentationRegistry registry() {
+        var registry = new RewardPresentationRegistry();
+        registry.register(Badge.TYPE, Badge.class, (buffer, badge) -> buffer.writeString(badge.name()), buffer -> new Badge(buffer.readString(128)));
+        registry.freeze();
+        return registry;
+    }
+
+    private static TestResources.Key key() {
+        return new TestResources.Key(new TestResources.KeyType("overview_reward_presentation"), "archive");
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("test_reward", path);
+    }
+
     @Test
     void independentRegistriesDecodeCustomAndBuiltInChildrenAndRenderThemInOrder() {
         var key = key();
@@ -56,7 +71,9 @@ class RewardPresentationRegistryTest {
         var key = key();
         var rewardEvent = id("complete_archive");
         var group = new RewardGroup(id("archive"), List.of(new RewardChild.Item(id("archive_item"), key, 9),
-            new RewardChild.Event(rewardEvent, (_, _) -> { throw new AssertionError("Rendering invoked delivery"); })));
+            new RewardChild.Event(rewardEvent, (_, _) -> {
+                throw new AssertionError("Rendering invoked delivery");
+            })));
         var render = new RecordedRender();
         group.presentation().render(render, 0, 0, 120);
         assertEquals(List.of(new GenericStack(key, 9), rewardEvent.toString()), render.rows.stream().map(Row::value).toList());
@@ -77,21 +94,6 @@ class RewardPresentationRegistryTest {
         } finally {
             bytes.release();
         }
-    }
-
-    private static RewardPresentationRegistry registry() {
-        var registry = new RewardPresentationRegistry();
-        registry.register(Badge.TYPE, Badge.class, (buffer, badge) -> buffer.writeString(badge.name()), buffer -> new Badge(buffer.readString(128)));
-        registry.freeze();
-        return registry;
-    }
-
-    private static TestResources.Key key() {
-        return new TestResources.Key(new TestResources.KeyType("overview_reward_presentation"), "archive");
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("test_reward", path);
     }
 
     private record Badge(String name) implements RewardPresentation {

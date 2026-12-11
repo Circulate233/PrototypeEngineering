@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.integration.bloodmagic;
 
 import WayofTime.bloodmagic.core.data.SoulNetwork;
-import WayofTime.bloodmagic.demonAura.WorldDemonWillHandler;
 import WayofTime.bloodmagic.demonAura.WillChunk;
+import WayofTime.bloodmagic.demonAura.WorldDemonWillHandler;
 import WayofTime.bloodmagic.iface.IBindable;
 import WayofTime.bloodmagic.orb.BloodOrb;
 import WayofTime.bloodmagic.orb.IBloodOrb;
@@ -36,15 +36,14 @@ import java.util.UUID;
 public final class BloodMagicHatchTile extends AEBaseTile implements StructureComponentProvider {
     static final ComponentType<MachineInstance, BloodMagicHatchTile> TYPE = new ComponentType<>(
         new ResourceLocation(Tags.MOD_ID, "blood_magic_hatch"), _ -> {
-            throw new UnsupportedOperationException("Blood Magic hatch ports are discovered in the structure");
-        }, List.of());
-
+        throw new UnsupportedOperationException("Blood Magic hatch ports are discovered in the structure");
+    }, List.of());
+    private final List<Entry<?>> ports = List.of(new Entry<>(TYPE, "blood_magic", this));
     private Kind kind;
     private @Nullable OrbInventory inventory;
     private @Nullable OrbLink link;
     private @Nullable SoulAccess connectedSoul;
     private volatile OrbAppearance orbAppearance = OrbAppearance.EMPTY;
-    private final List<Entry<?>> ports = List.of(new Entry<>(TYPE, "blood_magic", this));
 
     @SuppressWarnings("unused") // Forge constructs a tile before reading the saved kind.
     public BloodMagicHatchTile() {
@@ -55,6 +54,10 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         configure(kind);
     }
 
+    private static @Nullable BloodOrb orbOf(ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() instanceof IBloodOrb item ? item.getOrb(stack) : null;
+    }
+
     private void configure(Kind type) {
         kind = type;
         inventory = type == Kind.LIFE_ESSENCE ? new OrbInventory() : null;
@@ -63,10 +66,18 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         orbAppearance = OrbAppearance.EMPTY;
     }
 
-    Kind kind() { return kind; }
-    OrbAppearance orbAppearance() { return orbAppearance; }
+    Kind kind() {
+        return kind;
+    }
 
-    @Override public boolean canBeRotated() { return false; }
+    OrbAppearance orbAppearance() {
+        return orbAppearance;
+    }
+
+    @Override
+    public boolean canBeRotated() {
+        return false;
+    }
 
     @Override
     public Collection<Entry<?>> createStructureComponents(Context context) {
@@ -88,54 +99,14 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
     @Nullable SoulAccess soul() {
         var current = link;
         if (current == null || usableWorld() == null) return null;
-        if (connectedSoul == null) connectedSoul = new SoulAccess(this, current, NetworkHelper.getSoulNetwork(current.owner()));
+        if (connectedSoul == null)
+            connectedSoul = new SoulAccess(this, current, NetworkHelper.getSoulNetwork(current.owner()));
         return connectedSoul;
     }
 
     @Nullable WillAccess will(WillType type) {
         return kind == Kind.LIFE_ESSENCE || usableWorld() == null ? null
             : new WillAccess(this, EnumDemonWillType.valueOf(type.name()), WorldDemonWillHandler.getWillChunk(world, pos));
-    }
-
-    record SoulAccess(BloodMagicHatchTile tile, OrbLink link, SoulNetwork network) implements BloodMagicBalance.Access {
-        int capacity() { return link.capacity(); }
-        BloodMagicBalance balance() { return BloodMagicNetworks.soul(link.owner()); }
-
-        @Override public boolean valid() { return tile.usableWorld() != null && link.equals(tile.link); }
-        @Override public double read() { return network.getCurrentEssence(); }
-        @Override public void write(double amount) {
-            if (amount > Integer.MAX_VALUE) throw new IllegalStateException("Soul Network cannot store " + amount + " LP");
-            network.setCurrentEssence((int) amount);
-        }
-    }
-
-    record WillAccess(BloodMagicHatchTile tile, EnumDemonWillType type, WillChunk chunk) implements BloodMagicBalance.Access {
-        @Override public boolean valid() {
-            return !tile.isInvalid() && tile.world instanceof WorldServer server && currentChunk(server);
-        }
-
-        @Override
-        public double read() {
-            return chunk.getCurrentWill().getWill(type);
-        }
-
-        private boolean currentChunk(World world) {
-            return world.isBlockLoaded(tile.pos) && WorldDemonWillHandler.getWillChunk(world, tile.pos) == chunk;
-        }
-
-        @Override
-        public void write(double amount) {
-            // A held reservation may need to roll back after the hatch was invalidated.
-            var world = tile.world;
-            if (world == null || !currentChunk(world)) throw new IllegalStateException("Demon Will chunk changed at " + tile.pos);
-            var current = read();
-            if (amount > current) WorldDemonWillHandler.fillWill(world, tile.pos, type, amount - current, true);
-            else if (amount < current) WorldDemonWillHandler.drainWill(world, tile.pos, type, current - amount, true);
-        }
-    }
-
-    private static @Nullable BloodOrb orbOf(ItemStack stack) {
-        return !stack.isEmpty() && stack.getItem() instanceof IBloodOrb item ? item.getOrb(stack) : null;
     }
 
     private void refreshOrb(ItemStack stack) {
@@ -145,16 +116,10 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         orbAppearance = orb == null ? OrbAppearance.EMPTY : OrbAppearance.forTier(orb.getTier());
     }
 
-    private record OrbLink(UUID owner, int capacity) {
-        static @Nullable OrbLink from(ItemStack stack, @Nullable BloodOrb orb) {
-            if (orb == null || !(stack.getItem() instanceof IBindable bindable)) return null;
-            var binding = bindable.getBinding(stack);
-            return binding == null || binding.getOwnerId() == null ? null : new OrbLink(binding.getOwnerId(), orb.getCapacity());
-        }
-    }
-
     @SuppressWarnings("ReturnOfInnerClass") // The GUI and Forge automation share the installed slot.
-    @Nullable ItemStackHandler orbSlot() { return inventory; }
+    @Nullable ItemStackHandler orbSlot() {
+        return inventory;
+    }
 
     @Override
     public boolean hasCapability(@NotNull Capability<?> capability, @Nullable EnumFacing side) {
@@ -206,13 +171,105 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         }
     }
 
+    enum OrbAppearance implements IStringSerializable {
+        EMPTY, WEAK, APPRENTICE, MAGICIAN, MASTER, ARCHMAGE, TRANSCENDENT;
+
+        private static final OrbAppearance[] VALUES = values();
+        private final String name = name().toLowerCase(Locale.ROOT);
+
+        static OrbAppearance forTier(int tier) {
+            return VALUES[Math.clamp(tier, 1, VALUES.length - 1)];
+        }
+
+        @Override
+        public @NotNull String getName() {
+            return name;
+        }
+    }
+
+    public enum Kind {LIFE_ESSENCE, WILL_INPUT, WILL_OUTPUT}
+
+    record SoulAccess(BloodMagicHatchTile tile, OrbLink link, SoulNetwork network) implements BloodMagicBalance.Access {
+        int capacity() {
+            return link.capacity();
+        }
+
+        BloodMagicBalance balance() {
+            return BloodMagicNetworks.soul(link.owner());
+        }
+
+        @Override
+        public boolean valid() {
+            return tile.usableWorld() != null && link.equals(tile.link);
+        }
+
+        @Override
+        public double read() {
+            return network.getCurrentEssence();
+        }
+
+        @Override
+        public void write(double amount) {
+            if (amount > Integer.MAX_VALUE)
+                throw new IllegalStateException("Soul Network cannot store " + amount + " LP");
+            network.setCurrentEssence((int) amount);
+        }
+    }
+
+    record WillAccess(BloodMagicHatchTile tile, EnumDemonWillType type,
+                      WillChunk chunk) implements BloodMagicBalance.Access {
+        @Override
+        public boolean valid() {
+            return !tile.isInvalid() && tile.world instanceof WorldServer server && currentChunk(server);
+        }
+
+        @Override
+        public double read() {
+            return chunk.getCurrentWill().getWill(type);
+        }
+
+        private boolean currentChunk(World world) {
+            return world.isBlockLoaded(tile.pos) && WorldDemonWillHandler.getWillChunk(world, tile.pos) == chunk;
+        }
+
+        @Override
+        public void write(double amount) {
+            // A held reservation may need to roll back after the hatch was invalidated.
+            var world = tile.world;
+            if (world == null || !currentChunk(world))
+                throw new IllegalStateException("Demon Will chunk changed at " + tile.pos);
+            var current = read();
+            if (amount > current) WorldDemonWillHandler.fillWill(world, tile.pos, type, amount - current, true);
+            else if (amount < current) WorldDemonWillHandler.drainWill(world, tile.pos, type, current - amount, true);
+        }
+    }
+
+    private record OrbLink(UUID owner, int capacity) {
+        static @Nullable OrbLink from(ItemStack stack, @Nullable BloodOrb orb) {
+            if (orb == null || !(stack.getItem() instanceof IBindable bindable)) return null;
+            var binding = bindable.getBinding(stack);
+            return binding == null || binding.getOwnerId() == null ? null : new OrbLink(binding.getOwnerId(), orb.getCapacity());
+        }
+    }
+
     private final class OrbInventory extends ItemStackHandler {
-        OrbInventory() { super(1); }
+        OrbInventory() {
+            super(1);
+        }
 
-        @Override public int getSlotLimit(int slot) { return 1; }
-        @Override public boolean isItemValid(int slot, @NotNull ItemStack stack) { return available() && OrbLink.from(stack, orbOf(stack)) != null; }
+        @Override
+        public int getSlotLimit(int slot) {
+            return 1;
+        }
 
-        private boolean available() { return inventory == this && !isInvalid(); }
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return available() && OrbLink.from(stack, orbOf(stack)) != null;
+        }
+
+        private boolean available() {
+            return inventory == this && !isInvalid();
+        }
 
         @Override
         public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
@@ -224,7 +281,9 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
             return available() ? super.extractItem(slot, amount, simulate) : ItemStack.EMPTY;
         }
 
-        private ItemStack removeOrb() { return super.extractItem(0, 1, false); }
+        private ItemStack removeOrb() {
+            return super.extractItem(0, 1, false);
+        }
 
         private void restore(ItemStack stack) {
             stacks.set(0, stack);
@@ -242,17 +301,4 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
             }
         }
     }
-
-    enum OrbAppearance implements IStringSerializable {
-        EMPTY, WEAK, APPRENTICE, MAGICIAN, MASTER, ARCHMAGE, TRANSCENDENT;
-
-        private static final OrbAppearance[] VALUES = values();
-        private final String name = name().toLowerCase(Locale.ROOT);
-
-        static OrbAppearance forTier(int tier) { return VALUES[Math.clamp(tier, 1, VALUES.length - 1)]; }
-
-        @Override public @NotNull String getName() { return name; }
-    }
-
-    public enum Kind { LIFE_ESSENCE, WILL_INPUT, WILL_OUTPUT }
 }

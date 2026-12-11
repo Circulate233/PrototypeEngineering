@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.structure;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.math.BlockPos;
@@ -162,10 +162,13 @@ public final class StructureSnapshot {
         return areaLoaded(bounds, fact);
     }
 
-    /** Queries a declared single-block area by its position. */
+    /**
+     * Queries a declared single-block area by its position.
+     */
     public boolean isPointLoaded(BlockPos position) {
         var fact = pointAreas.get(position);
-        if (fact == null) throw new IllegalArgumentException("Undeclared structure area: " + StructureBounds.at(position));
+        if (fact == null)
+            throw new IllegalArgumentException("Undeclared structure area: " + StructureBounds.at(position));
         if (trace != null) trace.area(StructureBounds.at(position));
         if (fact.failure() != null)
             throw new IllegalStateException("Area capture failed: " + StructureBounds.at(position), fact.failure());

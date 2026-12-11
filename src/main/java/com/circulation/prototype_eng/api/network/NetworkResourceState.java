@@ -20,18 +20,18 @@ public final class NetworkResourceState {
         this.concurrency = concurrency;
     }
 
-    public NetworkResourceState copy() {
-        var result = new NetworkResourceState(resources, required, concurrency);
-        result.researchRates.putAll(researchRates);
-        result.energyMultiplier = energyMultiplier;
-        return result;
-    }
-
     public static long energy(long amount, double multiplier) {
         if (multiplier == 1 || amount == 0) return amount;
         double result = Math.ceil(amount * multiplier);
         if (!Double.isFinite(result) || result >= 0x1p63 || result < 0)
             throw new ArithmeticException("Network energy cost overflow");
         return (long) result;
+    }
+
+    public NetworkResourceState copy() {
+        var result = new NetworkResourceState(resources, required, concurrency);
+        result.researchRates.putAll(researchRates);
+        result.energyMultiplier = energyMultiplier;
+        return result;
     }
 }

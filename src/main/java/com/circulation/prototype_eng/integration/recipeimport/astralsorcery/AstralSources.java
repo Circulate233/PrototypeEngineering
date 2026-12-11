@@ -43,8 +43,8 @@ import hellfirepvp.astralsorcery.common.tile.TileAltar;
 import hellfirepvp.astralsorcery.common.tile.TileStarlightInfuser;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.fluids.FluidStack;
@@ -57,7 +57,8 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 public final class AstralSources {
-    private AstralSources() {}
+    private AstralSources() {
+    }
 
     public static List<MachineRecipe> altar(ResourceLocation id, @Nullable AltarRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod("astralsorcery");
@@ -113,22 +114,26 @@ public final class AstralSources {
     }
 
     static RecipeBuilder altarRecipe(ResourceLocation id, AbstractAltarRecipe source) {
-        if (source instanceof IAltarUpgradeRecipe) throw new IllegalArgumentException("A native altar block upgrade has no machine output");
+        if (source instanceof IAltarUpgradeRecipe)
+            throw new IllegalArgumentException("A native altar block upgrade has no machine output");
         requireStaticOutput(source, AbstractAltarRecipe.class, ShapeMap.class, TileAltar.class);
         var recipe = new RecipeBuilder(id, RecipeImportSupport.duration(source.craftingTickTime()));
         var materials = new Materials(recipe);
         for (var slot : ShapedRecipeSlot.values()) materials.add(source.getNativeRecipe().getExpectedStackHandle(slot));
         if (source instanceof AttunementRecipe attunement) {
-            for (var slot : AttunementRecipe.AttunementAltarSlot.values()) materials.add(attunement.getAttItemHandle(slot));
+            for (var slot : AttunementRecipe.AttunementAltarSlot.values())
+                materials.add(attunement.getAttItemHandle(slot));
         }
         if (source instanceof ConstellationRecipe constellation) {
-            for (var slot : ConstellationRecipe.ConstellationAtlarSlot.values()) materials.add(constellation.getCstItemHandle(slot));
+            for (var slot : ConstellationRecipe.ConstellationAtlarSlot.values())
+                materials.add(constellation.getCstItemHandle(slot));
         }
         if (source instanceof TraitRecipe trait) {
             for (var slot : TraitRecipe.TraitRecipeSlot.values()) materials.add(trait.getInnerTraitItemHandle(slot));
             trait.getTraitItemHandles().forEach(materials::add);
             var focus = trait.getRequiredConstellation();
-            if (focus != null) recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus.getUnlocalizedName()));
+            if (focus != null)
+                recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus.getUnlocalizedName()));
         }
         if (source instanceof INighttimeRecipe) {
             recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "night"),
@@ -155,7 +160,8 @@ public final class AstralSources {
         recipe.addRequirement(RecipeRequirements.RESOURCE_PRESENCE.requirement(RecipeImportSupport.requirementId(recipe, "infusion_bath"),
             new ResourcePresenceRequirement(List.of(present))));
         double chance = source.getLiquidStarlightConsumptionChance();
-        if (!Double.isFinite(chance) || chance < 0 || chance > 1) throw new IllegalArgumentException("Invalid infusion bath consumption chance");
+        if (!Double.isFinite(chance) || chance < 0 || chance > 1)
+            throw new IllegalArgumentException("Invalid infusion bath consumption chance");
         if (chance == 0) return recipe;
         int rolls = source.doesConsumeMultiple() ? pools : 1;
         double percent = 100 * (rolls == 1 ? 1 - Math.pow(1 - chance, pools) : chance);
@@ -189,7 +195,8 @@ public final class AstralSources {
         materials.finish(source.getOutputDisplayStack());
         starlight(recipe, Math.toIntExact(RecipeImportSupport.energy(source.getCost() * StarlightPort.POINTS_PER_BEAM_UNIT)));
         var focus = source.getRequiredType();
-        if (focus != null) recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus.getUnlocalizedName()));
+        if (focus != null)
+            recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus.getUnlocalizedName()));
         return recipe;
     }
 
@@ -210,7 +217,8 @@ public final class AstralSources {
                 remaining -= used;
                 if (remaining == 0) break;
             }
-            if (remaining != 0 || !removePreview(outputs, preview.what(), Math.multiplyExact(preview.amount(), parallel))) return;
+            if (remaining != 0 || !removePreview(outputs, preview.what(), Math.multiplyExact(preview.amount(), parallel)))
+                return;
             var result = new AEKey2LongMap.OpenHashMap();
             for (var input : matching) {
                 var item = (AEItemKey) input.what();
@@ -227,7 +235,8 @@ public final class AstralSources {
                             var product = RecipeImportSupport.item(outcome.getStack());
                             result.addTo(product.what(), product.amount());
                         }
-                        case FAIL_BREAK_ITEM -> { }
+                        case FAIL_BREAK_ITEM -> {
+                        }
                     }
                 }
             }
@@ -264,7 +273,8 @@ public final class AstralSources {
     }
 
     private static void starlight(RecipeBuilder recipe, int amount) {
-        if (amount > 0) recipe.addRequirement(AstralRequirements.starlight(RecipeImportSupport.requirementId(recipe, "starlight"), amount, 0, 0, 0));
+        if (amount > 0)
+            recipe.addRequirement(AstralRequirements.starlight(RecipeImportSupport.requirementId(recipe, "starlight"), amount, 0, 0, 0));
     }
 
     private static final class Materials {
@@ -272,7 +282,9 @@ public final class AstralSources {
         private final ObjectArrayList<GenericStack> fixed = new ObjectArrayList<>();
         private final ObjectArrayList<DynamicInputGroup> groups = new ObjectArrayList<>();
 
-        private Materials(RecipeBuilder recipe) { this.recipe = recipe; }
+        private Materials(RecipeBuilder recipe) {
+            this.recipe = recipe;
+        }
 
         private void add(@Nullable ItemHandle handle) {
             if (handle == null || handle == ItemHandle.EMPTY) return;
@@ -293,7 +305,8 @@ public final class AstralSources {
         }
 
         private void finish(ItemStack output) {
-            if (fixed.isEmpty() && groups.isEmpty()) throw new IllegalArgumentException("The source recipe has no input materials");
+            if (fixed.isEmpty() && groups.isEmpty())
+                throw new IllegalArgumentException("The source recipe has no input materials");
             var payload = new ResourceRequirement(fixed, List.of(), List.of(), List.of(RecipeImportSupport.item(output)),
                 false, ResourceChance.ALWAYS, null, List.of(), groups);
             recipe.addRequirement(RecipeRequirements.RESOURCES.requirement(RecipeImportSupport.requirementId(recipe, "resources"), payload));

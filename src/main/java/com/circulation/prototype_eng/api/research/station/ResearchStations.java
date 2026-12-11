@@ -38,29 +38,6 @@ public final class ResearchStations {
         this.ownerCheck = ownerCheck;
     }
 
-    private ObjectArrayList<Station> find(String teamId, int tier) {
-        ownerCheck.run();
-        var result = new ObjectArrayList<Station>();
-
-        var elements4 = identities.uniqueRegistrations();
-        for (int index4 = 0; index4 < elements4.size(); index4++) {
-            var identity = elements4.get(index4);
-            if (!(identity.runtimeIdentity() instanceof MachineInstance machine) || !(machine instanceof ResearchStation))
-                continue;
-            var role = machine.networkDevice();
-            if (role == null) continue;
-            var permit = role.workPermit();
-            if (permit == null || !permit.teamId().equals(teamId)) continue;
-            var snapshot = permit.deviceSnapshot();
-            if (snapshot.level() < tier)
-                continue;
-            result.add(new Station(identity.identity().machineId(), machine, role, permit));
-        }
-
-        result.sort(Comparator.comparing(Station::id));
-        return result;
-    }
-
     private static ObjectArrayList<ResourceStorage> inputs(List<Station> stations) {
         var storages = new ObjectArrayList<ResourceStorage>();
         var identities = new ReferenceOpenHashSet<>();
@@ -93,6 +70,29 @@ public final class ResearchStations {
                 missing -= amount;
             }
         }
+        return result;
+    }
+
+    private ObjectArrayList<Station> find(String teamId, int tier) {
+        ownerCheck.run();
+        var result = new ObjectArrayList<Station>();
+
+        var elements4 = identities.uniqueRegistrations();
+        for (int index4 = 0; index4 < elements4.size(); index4++) {
+            var identity = elements4.get(index4);
+            if (!(identity.runtimeIdentity() instanceof MachineInstance machine) || !(machine instanceof ResearchStation))
+                continue;
+            var role = machine.networkDevice();
+            if (role == null) continue;
+            var permit = role.workPermit();
+            if (permit == null || !permit.teamId().equals(teamId)) continue;
+            var snapshot = permit.deviceSnapshot();
+            if (snapshot.level() < tier)
+                continue;
+            result.add(new Station(identity.identity().machineId(), machine, role, permit));
+        }
+
+        result.sort(Comparator.comparing(Station::id));
         return result;
     }
 

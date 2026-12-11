@@ -22,6 +22,7 @@ public final class ZenNetworkDeviceEvent {
     public NetworkDeviceEvent value() {
         return value;
     }
+
     @ZenGetter("network")
     public ZenNetworkData network() {
         return network;

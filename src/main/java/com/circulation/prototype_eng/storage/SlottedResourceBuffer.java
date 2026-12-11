@@ -1,12 +1,11 @@
 package com.circulation.prototype_eng.storage;
 
-import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
-
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.AEKeyType;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
@@ -420,7 +419,9 @@ public final class SlottedResourceBuffer implements SlottedResourceStorage {
         }
     }
 
-    /** The caller holds the storage context lock. A null result means the requested amount is unavailable. */
+    /**
+     * The caller holds the storage context lock. A null result means the requested amount is unavailable.
+     */
     private @Nullable Reservation reserveCurrent(AEKey key, long amount, boolean insert, int onlySlot) {
         if (insert && amount > insertionHeadroom(key)) return null;
         Allocation allocation;

@@ -21,12 +21,12 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
  */
 @Mod.EventBusSubscriber(modid = Tags.MOD_ID)
 public final class ScriptRegistrationEvents {
+    private ScriptRegistrationEvents() {
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void probes(ProbeInfoRegistrationEvent event) {
         DefinitionRegistrations.dispatch(event);
-    }
-
-    private ScriptRegistrationEvents() {
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

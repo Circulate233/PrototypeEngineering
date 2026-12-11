@@ -34,6 +34,17 @@ class ThaumcraftInfusionSourceTest {
         Bootstrap.register();
     }
 
+    private static ResourceRequirement resources(MachineRecipe recipe) {
+        for (var requirement : recipe.orderedRequirements()) {
+            if (requirement.type() == RecipeRequirements.RESOURCES) return (ResourceRequirement) requirement.payload();
+        }
+        throw new AssertionError("Missing imported resource requirement");
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("thaumcraft_import_test", path);
+    }
+
     @Test
     void ordinaryInfusionKeepsMainAndEveryComponentWithAspectMetadata() {
         var aspects = new AspectList().add(Aspect.FIRE, 11).add(Aspect.WATER, 7);
@@ -126,16 +137,5 @@ class ThaumcraftInfusionSourceTest {
             () -> ThaumcraftInfusionSource.convert(id("pool"), id("failed"), ordinary, (_, _, _, _, _, _) -> {
                 throw failure;
             })));
-    }
-
-    private static ResourceRequirement resources(MachineRecipe recipe) {
-        for (var requirement : recipe.orderedRequirements()) {
-            if (requirement.type() == RecipeRequirements.RESOURCES) return (ResourceRequirement) requirement.payload();
-        }
-        throw new AssertionError("Missing imported resource requirement");
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("thaumcraft_import_test", path);
     }
 }

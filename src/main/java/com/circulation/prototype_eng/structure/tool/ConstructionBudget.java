@@ -47,7 +47,9 @@ final class ConstructionBudget {
 
     @FunctionalInterface
     interface Work<T> {
-        /** Returns true when the task can advance again within this tick. */
+        /**
+         * Returns true when the task can advance again within this tick.
+         */
         boolean run(T task, Slice slice);
     }
 

@@ -15,11 +15,11 @@ import java.nio.ByteBuffer;
 import java.util.Objects;
 
 final class ConstructionMeshes {
+    static final int STRIDE = 3 * Float.BYTES;
+    static final int PAGE_BYTES = 1 << 19;
     private static final int MAX_UPLOADS = 12;
     private static final int MAX_UPLOAD_BYTES = 1 << 20;
     private static final int STEP_BATCH = 16;
-    static final int STRIDE = 3 * Float.BYTES;
-    static final int PAGE_BYTES = 1 << 19;
     private static final int MAX_SECTION_VERTICES = 6 * ConstructionAnimation.SLICE_CELLS * 4;
     private final ConstructionSurface surface = new ConstructionSurface();
     private final ByteBuffer buffer = BufferUtils.createByteBuffer(MAX_SECTION_VERTICES * STRIDE);

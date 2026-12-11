@@ -1,13 +1,12 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
-
 import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.ResourceKeys;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
+import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
 import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.data.IData;
 import crafttweaker.api.item.IItemStack;

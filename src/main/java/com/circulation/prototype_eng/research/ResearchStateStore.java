@@ -52,177 +52,6 @@ public final class ResearchStateStore {
         this.codec = codec;
     }
 
-    /**
-     * A corrupt initialized store never falls back to the retained legacy checkpoint.
-     */
-    public @Nullable ResearchWorldSnapshot read() throws IOException {
-        loaded = false;
-        state = null;
-        if (exists(root)) {
-            directory(root);
-            recover();
-            if (!exists(metaPath)) {
-                throw new IOException("Research store has no committed metadata or redo journal: " + root);
-            }
-            state = readState(readMeta(readTag(metaPath)));
-            var snapshot = snapshot(state);
-            loaded = true;
-            return snapshot;
-        }
-        if (exists(migrationPath)) throw new IOException("Migrated research store is missing: " + root);
-        if (exists(legacy)) {
-            var envelope = readTag(legacy);
-            require(envelope, "data", 10);
-            var data = envelope.getCompoundTag("data");
-            require(data, "ServerTime", 4);
-            for (var kind : Kind.VALUES) compounds(data, kind.tag);
-        }
-        var previous = new ResearchStateFile(legacy, codec).read();
-        loaded = true;
-        if (previous != null) write(previous);
-        return previous;
-    }
-
-    /**
-     * Unchanged shards, including other players' operation envelopes, are never rewritten.
-     */
-    public void write(ResearchWorldSnapshot snapshot) throws IOException {
-        if (!loaded) read();
-        if (exists(pendingPath)) {
-            recover();
-            state = readState(readMeta(readTag(metaPath)));
-        }
-        var encoded = codec.encode(snapshot);
-        var next = new Object2ObjectLinkedOpenHashMap<Key, SavedShard>();
-        var changed = new Object2ObjectLinkedOpenHashMap<Key, byte[]>();
-        for (var kind : Kind.VALUES) {
-            var list = compounds(encoded, kind.tag);
-            for (int index = 0; index < list.tagCount(); index++) {
-                var data = list.getCompoundTagAt(index);
-                var key = new Key(kind, kind.identity(data));
-                var previous = state == null ? null : state.shards.get(key);
-                if (previous != null && previous.data.equals(data)) {
-                    next.put(key, previous);
-                } else {
-                    var payload = compress(data);
-                    next.put(key, new SavedShard(data, hash(payload)));
-                    changed.put(key, payload);
-                }
-            }
-        }
-        var removed = new ObjectArrayList<Key>();
-        if (state != null) {
-            for (var key : state.shards.keySet()) if (!next.containsKey(key)) removed.add(key);
-            if (changed.isEmpty() && removed.isEmpty() && state.meta.serverTime == snapshot.serverTime()
-                && new ObjectArrayList<>(state.shards.keySet()).equals(new ObjectArrayList<>(next.keySet()))) return;
-        }
-        var entries = new ObjectArrayList<IndexEntry>(next.size());
-        for (var entry : next.object2ObjectEntrySet())
-            entries.add(new IndexEntry(entry.getKey(), entry.getValue().hash));
-        var meta = new Meta(UUID.randomUUID(), snapshot.serverTime(), entries);
-        var pending = new Pending(state == null ? null : state.meta.commit, meta, changed, removed);
-        publishPending(compress(encodePending(pending)));
-        apply(pending, false);
-        state = new State(meta, next);
-    }
-
-    private void publishPending(byte[] bytes) throws IOException {
-        if (exists(root)) {
-            directory(root);
-            atomicWrite(pendingPath, bytes);
-            return;
-        }
-        directory(root.getParent());
-        var staging = Files.createTempDirectory(root.getParent(), root.getFileName() + "-bootstrap-");
-        try {
-            // A visible root always starts with its complete redo journal, even on first migration.
-            atomicWrite(staging.resolve("pending.dat"), bytes);
-            Files.move(staging, root, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException | RuntimeException | Error failure) {
-            try {
-                Files.deleteIfExists(staging.resolve("pending.dat"));
-                Files.deleteIfExists(staging);
-            } catch (IOException | RuntimeException | Error cleanup) {
-                if (cleanup != failure) failure.addSuppressed(cleanup);
-            }
-            throw failure;
-        }
-    }
-
-    private void recover() throws IOException {
-        if (!exists(pendingPath)) return;
-        var pending = readPending(readTag(pendingPath));
-        apply(pending, true);
-    }
-
-    private void apply(Pending pending, boolean verifyUnchanged) throws IOException {
-        var current = exists(metaPath) ? readMeta(readTag(metaPath)) : null;
-        boolean atBase = current == null ? pending.base == null : current.commit.equals(pending.base);
-        boolean atTarget = current != null && current.commit.equals(pending.meta.commit);
-        if (!atBase && !atTarget)
-            throw new IOException("Research redo journal belongs to a different commit: " + pendingPath);
-        for (var entry : pending.changed.object2ObjectEntrySet()) {
-            var path = path(entry.getKey());
-            var parent = path.getParent();
-            if (!exists(parent)) Files.createDirectory(parent);
-            else directory(parent);
-            atomicWrite(path, entry.getValue());
-        }
-        // Recovery validates every referenced postimage before publishing or cleaning the journal.
-        if (verifyUnchanged) readState(pending.meta);
-        atomicWrite(metaPath, compress(encodeMeta(pending.meta)));
-        // Publish removals in the index before deleting obsolete files.
-        for (var key : pending.removed) {
-            var path = path(key);
-            if (exists(path)) {
-                regular(path);
-                Files.delete(path);
-            }
-        }
-        // Retained legacy bytes must never revive after an initialized store is lost.
-        if (pending.base == null && exists(legacy))
-            atomicWrite(migrationPath, pending.meta.commit.toString().getBytes(StandardCharsets.UTF_8));
-        Files.delete(pendingPath);
-    }
-
-    private State readState(Meta meta) throws IOException {
-        var shards = new Object2ObjectLinkedOpenHashMap<Key, SavedShard>(meta.entries.size());
-        for (var entry : meta.entries) {
-            var target = path(entry.key);
-            directory(target.getParent());
-            var bytes = readBytes(target);
-            if (!Arrays.equals(entry.hash, hash(bytes)))
-                throw new IOException("Research shard checksum differs: " + target);
-            var data = decompress(bytes);
-            if (!entry.key.id.equals(entry.key.kind.identity(data)))
-                throw new IOException("Research shard identity differs: " + target);
-            shards.put(entry.key, new SavedShard(data, entry.hash));
-        }
-        return new State(meta, shards);
-    }
-
-    private ResearchWorldSnapshot snapshot(State saved) throws IOException {
-        var data = new NBTTagCompound();
-        data.setLong("ServerTime", saved.meta.serverTime);
-        for (var kind : Kind.VALUES) {
-            var list = new NBTTagList();
-            for (var entry : saved.shards.object2ObjectEntrySet()) {
-                if (entry.getKey().kind == kind) list.appendTag(entry.getValue().data);
-            }
-            data.setTag(kind.tag, list);
-        }
-        try {
-            return codec.decode(data);
-        } catch (RuntimeException failure) {
-            throw new IOException("Invalid research store content: " + root, failure);
-        }
-    }
-
-    private Path path(Key key) {
-        var filename = key.kind == Kind.TEAM ? HexFormat.of().formatHex(hash(key.id.getBytes(StandardCharsets.UTF_8))) : key.id;
-        return root.resolve(key.kind.directory).resolve(filename + ".dat");
-    }
-
     private static NBTTagCompound encodeMeta(Meta meta) {
         var tag = new NBTTagCompound();
         tag.setString("Commit", meta.commit.toString());
@@ -415,6 +244,177 @@ public final class ResearchStateStore {
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
         }
+    }
+
+    /**
+     * A corrupt initialized store never falls back to the retained legacy checkpoint.
+     */
+    public @Nullable ResearchWorldSnapshot read() throws IOException {
+        loaded = false;
+        state = null;
+        if (exists(root)) {
+            directory(root);
+            recover();
+            if (!exists(metaPath)) {
+                throw new IOException("Research store has no committed metadata or redo journal: " + root);
+            }
+            state = readState(readMeta(readTag(metaPath)));
+            var snapshot = snapshot(state);
+            loaded = true;
+            return snapshot;
+        }
+        if (exists(migrationPath)) throw new IOException("Migrated research store is missing: " + root);
+        if (exists(legacy)) {
+            var envelope = readTag(legacy);
+            require(envelope, "data", 10);
+            var data = envelope.getCompoundTag("data");
+            require(data, "ServerTime", 4);
+            for (var kind : Kind.VALUES) compounds(data, kind.tag);
+        }
+        var previous = new ResearchStateFile(legacy, codec).read();
+        loaded = true;
+        if (previous != null) write(previous);
+        return previous;
+    }
+
+    /**
+     * Unchanged shards, including other players' operation envelopes, are never rewritten.
+     */
+    public void write(ResearchWorldSnapshot snapshot) throws IOException {
+        if (!loaded) read();
+        if (exists(pendingPath)) {
+            recover();
+            state = readState(readMeta(readTag(metaPath)));
+        }
+        var encoded = codec.encode(snapshot);
+        var next = new Object2ObjectLinkedOpenHashMap<Key, SavedShard>();
+        var changed = new Object2ObjectLinkedOpenHashMap<Key, byte[]>();
+        for (var kind : Kind.VALUES) {
+            var list = compounds(encoded, kind.tag);
+            for (int index = 0; index < list.tagCount(); index++) {
+                var data = list.getCompoundTagAt(index);
+                var key = new Key(kind, kind.identity(data));
+                var previous = state == null ? null : state.shards.get(key);
+                if (previous != null && previous.data.equals(data)) {
+                    next.put(key, previous);
+                } else {
+                    var payload = compress(data);
+                    next.put(key, new SavedShard(data, hash(payload)));
+                    changed.put(key, payload);
+                }
+            }
+        }
+        var removed = new ObjectArrayList<Key>();
+        if (state != null) {
+            for (var key : state.shards.keySet()) if (!next.containsKey(key)) removed.add(key);
+            if (changed.isEmpty() && removed.isEmpty() && state.meta.serverTime == snapshot.serverTime()
+                && new ObjectArrayList<>(state.shards.keySet()).equals(new ObjectArrayList<>(next.keySet()))) return;
+        }
+        var entries = new ObjectArrayList<IndexEntry>(next.size());
+        for (var entry : next.object2ObjectEntrySet())
+            entries.add(new IndexEntry(entry.getKey(), entry.getValue().hash));
+        var meta = new Meta(UUID.randomUUID(), snapshot.serverTime(), entries);
+        var pending = new Pending(state == null ? null : state.meta.commit, meta, changed, removed);
+        publishPending(compress(encodePending(pending)));
+        apply(pending, false);
+        state = new State(meta, next);
+    }
+
+    private void publishPending(byte[] bytes) throws IOException {
+        if (exists(root)) {
+            directory(root);
+            atomicWrite(pendingPath, bytes);
+            return;
+        }
+        directory(root.getParent());
+        var staging = Files.createTempDirectory(root.getParent(), root.getFileName() + "-bootstrap-");
+        try {
+            // A visible root always starts with its complete redo journal, even on first migration.
+            atomicWrite(staging.resolve("pending.dat"), bytes);
+            Files.move(staging, root, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                Files.deleteIfExists(staging.resolve("pending.dat"));
+                Files.deleteIfExists(staging);
+            } catch (IOException | RuntimeException | Error cleanup) {
+                if (cleanup != failure) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    private void recover() throws IOException {
+        if (!exists(pendingPath)) return;
+        var pending = readPending(readTag(pendingPath));
+        apply(pending, true);
+    }
+
+    private void apply(Pending pending, boolean verifyUnchanged) throws IOException {
+        var current = exists(metaPath) ? readMeta(readTag(metaPath)) : null;
+        boolean atBase = current == null ? pending.base == null : current.commit.equals(pending.base);
+        boolean atTarget = current != null && current.commit.equals(pending.meta.commit);
+        if (!atBase && !atTarget)
+            throw new IOException("Research redo journal belongs to a different commit: " + pendingPath);
+        for (var entry : pending.changed.object2ObjectEntrySet()) {
+            var path = path(entry.getKey());
+            var parent = path.getParent();
+            if (!exists(parent)) Files.createDirectory(parent);
+            else directory(parent);
+            atomicWrite(path, entry.getValue());
+        }
+        // Recovery validates every referenced postimage before publishing or cleaning the journal.
+        if (verifyUnchanged) readState(pending.meta);
+        atomicWrite(metaPath, compress(encodeMeta(pending.meta)));
+        // Publish removals in the index before deleting obsolete files.
+        for (var key : pending.removed) {
+            var path = path(key);
+            if (exists(path)) {
+                regular(path);
+                Files.delete(path);
+            }
+        }
+        // Retained legacy bytes must never revive after an initialized store is lost.
+        if (pending.base == null && exists(legacy))
+            atomicWrite(migrationPath, pending.meta.commit.toString().getBytes(StandardCharsets.UTF_8));
+        Files.delete(pendingPath);
+    }
+
+    private State readState(Meta meta) throws IOException {
+        var shards = new Object2ObjectLinkedOpenHashMap<Key, SavedShard>(meta.entries.size());
+        for (var entry : meta.entries) {
+            var target = path(entry.key);
+            directory(target.getParent());
+            var bytes = readBytes(target);
+            if (!Arrays.equals(entry.hash, hash(bytes)))
+                throw new IOException("Research shard checksum differs: " + target);
+            var data = decompress(bytes);
+            if (!entry.key.id.equals(entry.key.kind.identity(data)))
+                throw new IOException("Research shard identity differs: " + target);
+            shards.put(entry.key, new SavedShard(data, entry.hash));
+        }
+        return new State(meta, shards);
+    }
+
+    private ResearchWorldSnapshot snapshot(State saved) throws IOException {
+        var data = new NBTTagCompound();
+        data.setLong("ServerTime", saved.meta.serverTime);
+        for (var kind : Kind.VALUES) {
+            var list = new NBTTagList();
+            for (var entry : saved.shards.object2ObjectEntrySet()) {
+                if (entry.getKey().kind == kind) list.appendTag(entry.getValue().data);
+            }
+            data.setTag(kind.tag, list);
+        }
+        try {
+            return codec.decode(data);
+        } catch (RuntimeException failure) {
+            throw new IOException("Invalid research store content: " + root, failure);
+        }
+    }
+
+    private Path path(Key key) {
+        var filename = key.kind == Kind.TEAM ? HexFormat.of().formatHex(hash(key.id.getBytes(StandardCharsets.UTF_8))) : key.id;
+        return root.resolve(key.kind.directory).resolve(filename + ".dat");
     }
 
     private enum Kind {

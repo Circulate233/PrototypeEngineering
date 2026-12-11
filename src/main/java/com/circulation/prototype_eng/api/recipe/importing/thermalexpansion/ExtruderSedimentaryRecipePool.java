@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class ExtruderSedimentaryRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int energy, int hotAmount, int coldAmount);
-    }
-
     @SuppressWarnings("unused")
     public ExtruderSedimentaryRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class ExtruderSedimentaryRecipePool extends ImportedRecipePool {
     @Override
     public ExtruderSedimentaryRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new ExtruderSedimentaryRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int energy, int hotAmount, int coldAmount);
     }
 }

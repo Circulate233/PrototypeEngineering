@@ -1,16 +1,9 @@
 package com.circulation.prototype_eng.api.research.station;
 
-import static com.circulation.prototype_eng.api.research.station.StationFixtures.OWNER;
-import static com.circulation.prototype_eng.api.research.station.StationFixtures.TYPE;
-import static com.circulation.prototype_eng.api.research.station.StationFixtures.id;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import ae2.api.config.Actionable;
-import com.circulation.prototype_eng.api.network.NetworkDeviceRole;
-import com.circulation.prototype_eng.api.network.MachineDataCenterStorage;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
+import com.circulation.prototype_eng.api.network.MachineDataCenterStorage;
+import com.circulation.prototype_eng.api.network.NetworkDeviceRole;
 import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
 import com.circulation.prototype_eng.api.research.PlayerResearchState;
@@ -30,6 +23,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.circulation.prototype_eng.api.research.station.StationFixtures.OWNER;
+import static com.circulation.prototype_eng.api.research.station.StationFixtures.TYPE;
+import static com.circulation.prototype_eng.api.research.station.StationFixtures.id;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 @SuppressWarnings("DataFlowIssue") // Test setup establishes successful admission or capture before reading the result.
@@ -59,7 +59,7 @@ class ResearchStationWorkTest {
         try (var fixture = new StationFixtures(2, 100, Math.max(1, databaseTier), definition(4, 40, 4))) {
             if (databaseTier == 0) {
                 var database = fixture.entries.stream().filter(entry -> entry.machine().components().assemblyBindings().stream()
-                    .anyMatch(binding -> binding.component() instanceof MachineDataCenterStorage)).findFirst().orElseThrow();
+                                                                             .anyMatch(binding -> binding.component() instanceof MachineDataCenterStorage)).findFirst().orElseThrow();
                 Objects.requireNonNull(database.machine().lifecycle()).unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
             }
             var first = fixture.poweredStation(2);

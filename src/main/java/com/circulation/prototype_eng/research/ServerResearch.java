@@ -270,9 +270,6 @@ public final class ServerResearch {
         return levels == null ? shared : levels;
     }
 
-    private record CatalogPublication(long revision, String teamId, Set<ResourceLocation> visible) {
-    }
-
     private static ResearchWorldSnapshot migrateLocalTeam(MinecraftServer server, WorldServer world, ResearchWorldSnapshot saved) {
         if (!server.isSinglePlayer()) return saved;
         var host = world.getWorldInfo().getPlayerNBTTagCompound();
@@ -927,7 +924,6 @@ public final class ServerResearch {
                 () -> session == current && !current.closing && original.current());
         }
     }
-
 
     private static ResearchDownloadResult staleItemDownload() {
         return new ResearchDownloadResult(ResearchDownloadResult.Status.STALE_CONTEXT, null, null);
@@ -1674,13 +1670,6 @@ public final class ServerResearch {
         return new Overview(List.of(), List.of(), List.of(), null, environment, current.catalog.revision(), Set.of());
     }
 
-    public record Overview(List<ResearchOverviewPacket.State> states, List<ResearchOverviewPacket.Queue> queue,
-                           List<ResearchOverviewPacket.Database> databases,
-                           @Nullable ResearchOverviewPacket.Current current,
-                           ResearchOverviewPacket.Environment environment, long catalogRevision,
-                           Set<ResourceLocation> visible) {
-    }
-
     public static ResearchOverviewLayout editorLayout(EntityPlayerMP actor) {
         if (!editorAuthorized(actor)) throw new IllegalStateException("Research editor authorization expired");
         return actorSession(actor).catalog.layout(Set.of(), true);
@@ -1868,10 +1857,6 @@ public final class ServerResearch {
             == ResearchPermissionPolicy.Decision.ALLOWED;
         return new DataCenterView(teamId == null ? "" : teamId, database.dataCenterStorage().snapshot(), state,
             visible, remove, transfer, current.world.savePending());
-    }
-
-    public record DataCenterView(String teamId, DataCenterResearchSnapshot contents, @Nullable NetworkWorkState state,
-                                 boolean visible, boolean canRemove, boolean canTransfer, boolean savePending) {
     }
 
     public static @Nullable String stationTeam(EntityPlayerMP actor, MachineControllerHost host) {
@@ -2302,6 +2287,20 @@ public final class ServerResearch {
     @FunctionalInterface
     private interface LevelOperation {
         ResearchLevelResult apply(@Nullable OwnerTeamResolution membership, ResearchPermissionContext permission, BooleanSupplier current);
+    }
+
+    private record CatalogPublication(long revision, String teamId, Set<ResourceLocation> visible) {
+    }
+
+    public record Overview(List<ResearchOverviewPacket.State> states, List<ResearchOverviewPacket.Queue> queue,
+                           List<ResearchOverviewPacket.Database> databases,
+                           @Nullable ResearchOverviewPacket.Current current,
+                           ResearchOverviewPacket.Environment environment, long catalogRevision,
+                           Set<ResourceLocation> visible) {
+    }
+
+    public record DataCenterView(String teamId, DataCenterResearchSnapshot contents, @Nullable NetworkWorkState state,
+                                 boolean visible, boolean canRemove, boolean canTransfer, boolean savePending) {
     }
 
     private static final class Session {

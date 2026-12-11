@@ -13,7 +13,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/** Delays a composed provider without changing its matching strategy or exact recipe identities. */
+/**
+ * Delays a composed provider without changing its matching strategy or exact recipe identities.
+ */
 public final class DeferredRecipePool implements RecipePool {
     private final ResourceLocation id;
     private final String translationKey;
@@ -24,7 +26,8 @@ public final class DeferredRecipePool implements RecipePool {
 
     public DeferredRecipePool(ResourceLocation id, String translationKey, Supplier<? extends RecipePool> source) {
         this.id = Objects.requireNonNull(id, "id");
-        if (translationKey == null || translationKey.isBlank()) throw new IllegalArgumentException("Pool title is required");
+        if (translationKey == null || translationKey.isBlank())
+            throw new IllegalArgumentException("Pool title is required");
         this.translationKey = translationKey;
         this.source = Objects.requireNonNull(source, "source");
     }

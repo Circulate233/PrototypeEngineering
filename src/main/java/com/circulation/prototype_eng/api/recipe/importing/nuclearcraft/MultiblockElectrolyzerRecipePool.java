@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class MultiblockElectrolyzerRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras, String electrolyteGroup);
-    }
-
     @SuppressWarnings("unused")
     public MultiblockElectrolyzerRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class MultiblockElectrolyzerRecipePool extends ImportedRecipePool {
     @Override
     public MultiblockElectrolyzerRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new MultiblockElectrolyzerRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras, String electrolyteGroup);
     }
 }

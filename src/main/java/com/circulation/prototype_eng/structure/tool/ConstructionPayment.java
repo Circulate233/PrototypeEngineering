@@ -45,6 +45,86 @@ final class ConstructionPayment {
         this.sources = sources;
     }
 
+    private static void give(EntityPlayer player, ItemStack stack) {
+        if (!stack.isEmpty() && !player.inventory.addItemStackToInventory(stack)) player.dropItem(stack, false);
+    }
+
+    private static boolean sourceCurrent(Sources current, FluidEdit edit) {
+        return current.current(edit.inventory) && edit.slot < edit.inventory.getSlots()
+            && ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
+    }
+
+    boolean commit() {
+        if (resource == null || sources == null) return true;
+        if (!fluidsCurrent(sources)) return false;
+        if (me != null && networkAmount > 0) {
+            networkTaken = me.extract(resource.what(), networkAmount, Actionable.MODULATE);
+            if (networkTaken < 0 || networkTaken > networkAmount)
+                throw new IllegalStateException("Invalid construction network extraction amount");
+            if (networkTaken != networkAmount) return false;
+        }
+        if (item != null) {
+            if (!(resource.what() instanceof AEItemKey key) || !sources.current(item.inventory)) return false;
+            itemTaken = item.inventory.extractItem(item.slot, 1, false);
+            if (!key.matches(itemTaken) || itemTaken.getCount() != 1) return false;
+        }
+        if (!fluidsCurrent(sources)) return false;
+        for (int index = 0; index < fluids.size(); index++) {
+            var edit = fluids.get(index);
+            if (!sourceCurrent(sources, edit)) return false;
+            edited++;
+            edit.inventory.setStackInSlot(edit.slot, edit.after.copy());
+            if (!ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.after)) return false;
+        }
+        return true;
+    }
+
+    private boolean fluidsCurrent(Sources current) {
+        for (int index = 0; index < fluids.size(); index++) {
+            if (!sourceCurrent(current, fluids.get(index))) return false;
+        }
+        return true;
+    }
+
+    void finish() {
+        if (sources == null) return;
+        var owner = sources.owner;
+        for (int index = 0; index < fluids.size(); index++) {
+            var edit = fluids.get(index);
+            for (int containerIndex = 0; containerIndex < edit.returned.size(); containerIndex++)
+                give(owner, edit.returned.get(containerIndex));
+        }
+    }
+
+    void refund(EntityPlayer player) {
+        while (edited > 0) {
+            var edit = fluids.get(--edited);
+            boolean restored;
+            try {
+                var current = edit.inventory.getStackInSlot(edit.slot);
+                if (ItemStack.areItemStacksEqual(current, edit.after))
+                    edit.inventory.setStackInSlot(edit.slot, edit.before);
+                restored = ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
+            } catch (RuntimeException failure) {
+                PrototypeEngineering.LOGGER.error("Failed to restore construction fluid container", failure);
+                restored = ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
+            }
+            if (!restored && resource != null)
+                give(player, GenericResourcePackageItem.wrap(resource.what(), edit.amount));
+        }
+        if (item != null && !itemTaken.isEmpty()) {
+            give(player, sources != null && sources.current(item.inventory) && item.slot < item.inventory.getSlots()
+                ? item.inventory.insertItem(item.slot, itemTaken, false) : itemTaken);
+            itemTaken = ItemStack.EMPTY;
+        }
+        if (resource != null && networkTaken > 0) {
+            long restored = me == null ? 0 : me.insert(resource.what(), networkTaken);
+            if (restored < networkTaken)
+                give(player, GenericResourcePackageItem.wrap(resource.what(), networkTaken - restored));
+            networkTaken = 0;
+        }
+    }
+
     static final class Sources {
         private final EntityPlayerMP owner;
         private final PlayerInvWrapper direct;
@@ -58,6 +138,12 @@ final class ConstructionPayment {
             direct = new PlayerInvWrapper(owner.inventory);
             inventories.add(direct);
             origins.defaultReturnValue(-1);
+        }
+
+        private static boolean matches(IItemHandler handler, int slot, AEItemKey key) {
+            if (slot >= handler.getSlots() || !key.matches(handler.getStackInSlot(slot))) return false;
+            var take = handler.extractItem(slot, 1, true);
+            return key.matches(take) && take.getCount() == 1;
         }
 
         void beginSlice() {
@@ -107,12 +193,6 @@ final class ConstructionPayment {
             return null;
         }
 
-        private static boolean matches(IItemHandler handler, int slot, AEItemKey key) {
-            if (slot >= handler.getSlots() || !key.matches(handler.getStackInSlot(slot))) return false;
-            var take = handler.extractItem(slot, 1, true);
-            return key.matches(take) && take.getCount() == 1;
-        }
-
         Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
             if (resource.what() instanceof AEItemKey key) {
                 var item = find(key);
@@ -140,7 +220,8 @@ final class ConstructionPayment {
                             int request = (int) Math.min(Integer.MAX_VALUE, resource.amount() - local - taken);
                             var drained = fluidHandler.drain(fluid.toStack(request), true);
                             if (drained == null || drained.amount <= 0 || !fluid.equals(AEFluidKey.of(drained))) break;
-                            if (drained.amount > request) throw new IllegalStateException("Construction container returned too much fluid");
+                            if (drained.amount > request)
+                                throw new IllegalStateException("Construction container returned too much fluid");
                             taken += drained.amount;
                             if (count == 1) after = fluidHandler.getContainer();
                             else {
@@ -162,93 +243,14 @@ final class ConstructionPayment {
                             ObjectArrayList<FluidEdit> fluids) {
             long remaining = resource.amount() - local;
             long available = me == null || remaining <= 0 ? 0 : me.extract(resource.what(), remaining, Actionable.SIMULATE);
-            if (available < 0 || available > remaining) throw new IllegalStateException("Invalid construction network simulation");
+            if (available < 0 || available > remaining)
+                throw new IllegalStateException("Invalid construction network simulation");
             if (available != remaining) return new Quote(null, remaining - available);
             return new Quote(new ConstructionPayment(resource, me, remaining, item, fluids, this), 0);
         }
     }
 
     record Quote(@Nullable ConstructionPayment payment, long missing) {
-    }
-
-    private static void give(EntityPlayer player, ItemStack stack) {
-        if (!stack.isEmpty() && !player.inventory.addItemStackToInventory(stack)) player.dropItem(stack, false);
-    }
-
-    boolean commit() {
-        if (resource == null || sources == null) return true;
-        if (!fluidsCurrent(sources)) return false;
-        if (me != null && networkAmount > 0) {
-            networkTaken = me.extract(resource.what(), networkAmount, Actionable.MODULATE);
-            if (networkTaken < 0 || networkTaken > networkAmount)
-                throw new IllegalStateException("Invalid construction network extraction amount");
-            if (networkTaken != networkAmount) return false;
-        }
-        if (item != null) {
-            if (!(resource.what() instanceof AEItemKey key) || !sources.current(item.inventory)) return false;
-            itemTaken = item.inventory.extractItem(item.slot, 1, false);
-            if (!key.matches(itemTaken) || itemTaken.getCount() != 1) return false;
-        }
-        if (!fluidsCurrent(sources)) return false;
-        for (int index = 0; index < fluids.size(); index++) {
-            var edit = fluids.get(index);
-            if (!sourceCurrent(sources, edit)) return false;
-            edited++;
-            edit.inventory.setStackInSlot(edit.slot, edit.after.copy());
-            if (!ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.after)) return false;
-        }
-        return true;
-    }
-
-    private boolean fluidsCurrent(Sources current) {
-        for (int index = 0; index < fluids.size(); index++) {
-            if (!sourceCurrent(current, fluids.get(index))) return false;
-        }
-        return true;
-    }
-
-    private static boolean sourceCurrent(Sources current, FluidEdit edit) {
-        return current.current(edit.inventory) && edit.slot < edit.inventory.getSlots()
-            && ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
-    }
-
-    void finish() {
-        if (sources == null) return;
-        var owner = sources.owner;
-        for (int index = 0; index < fluids.size(); index++) {
-            var edit = fluids.get(index);
-            for (int containerIndex = 0; containerIndex < edit.returned.size(); containerIndex++)
-                give(owner, edit.returned.get(containerIndex));
-        }
-    }
-
-    void refund(EntityPlayer player) {
-        while (edited > 0) {
-            var edit = fluids.get(--edited);
-            boolean restored;
-            try {
-                var current = edit.inventory.getStackInSlot(edit.slot);
-                if (ItemStack.areItemStacksEqual(current, edit.after))
-                    edit.inventory.setStackInSlot(edit.slot, edit.before);
-                restored = ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
-            } catch (RuntimeException failure) {
-                PrototypeEngineering.LOGGER.error("Failed to restore construction fluid container", failure);
-                restored = ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
-            }
-            if (!restored && resource != null)
-                give(player, GenericResourcePackageItem.wrap(resource.what(), edit.amount));
-        }
-        if (item != null && !itemTaken.isEmpty()) {
-            give(player, sources != null && sources.current(item.inventory) && item.slot < item.inventory.getSlots()
-                ? item.inventory.insertItem(item.slot, itemTaken, false) : itemTaken);
-            itemTaken = ItemStack.EMPTY;
-        }
-        if (resource != null && networkTaken > 0) {
-            long restored = me == null ? 0 : me.insert(resource.what(), networkTaken);
-            if (restored < networkTaken)
-                give(player, GenericResourcePackageItem.wrap(resource.what(), networkTaken - restored));
-            networkTaken = 0;
-        }
     }
 
     private record ItemTake(IItemHandler inventory, int slot) {

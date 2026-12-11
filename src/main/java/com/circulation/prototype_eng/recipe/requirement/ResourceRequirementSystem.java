@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
-import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
-
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
@@ -13,17 +11,18 @@ import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementSystem;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementPreparation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
@@ -40,8 +39,8 @@ import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
-import org.jetbrains.annotations.Nullable;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.List;
@@ -56,7 +55,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         if (!resources.fuzzyInputs().isEmpty() || !resources.dynamicInputs().isEmpty()) {
             var selection = ResourceInputResolver.resolve(process, RecipeRequirements.RESOURCES.requirement(id, resources),
                 hatches, 1, scaled(inputs, 1));
-            if (selection.result() != ProcessResult.SUCCESS) return new ReservedRequirement(selection.result(), List.of());
+            if (selection.result() != ProcessResult.SUCCESS)
+                return new ReservedRequirement(selection.result(), List.of());
             inputs = selection.inputs();
         }
         var result = preflight(hatches, inputs, 1, resources.inputAllocation(), RecipeStage.START,
@@ -66,7 +66,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
 
     private static RequirementTransaction acquire(RecipeProcess process, RecipeRequirement<ResourceRequirement> requirement,
                                                   RecipeStage stage, List<GenericStack> inputs, List<GenericStack> outputs) {
-        if (stage == RecipeStage.END && process.outputs().owns(process.requirementPath())) return RequirementTransaction.SUCCESS;
+        if (stage == RecipeStage.END && process.outputs().owns(process.requirementPath()))
+            return RequirementTransaction.SUCCESS;
         var payload = batchResources(process, requirement.payload(), stage);
         boolean batched = payload != requirement.payload();
         if (batched) {
@@ -205,7 +206,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
     }
 
     static void randomOutputs(RecipeProcess process, RandomOutputPool pool, String salt, long times,
-                                      AEKey2LongMap output) {
+                              AEKey2LongMap output) {
         if (times == 0) {
             return;
         }
@@ -242,8 +243,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
     }
 
     static ProcessResult reserve(List<? extends ResourceHatch> hatches, AEKey2LongMap quantities,
-                                         boolean input, boolean needsStorage, boolean voidExcess, String id,
-                                         List<ResourceReservation> reservations) {
+                                 boolean input, boolean needsStorage, boolean voidExcess, String id,
+                                 List<ResourceReservation> reservations) {
         if (!needsStorage) {
             return ProcessResult.SUCCESS;
         }

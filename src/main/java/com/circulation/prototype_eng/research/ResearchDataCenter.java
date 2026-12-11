@@ -86,6 +86,110 @@ public final class ResearchDataCenter implements DataCenterStorage {
         }
     }
 
+    /**
+     * Applies a disk batch to a caller-owned zero-default candidate map; no live storage is written.
+     */
+    public static Result storeFromDisk(Object2IntMap<ResourceLocation> entries, DataCenterResearchSnapshot before,
+                                       TeamResearchView cloud, Object2IntOpenHashMap<ResourceLocation> replacement) {
+        boolean updated = false;
+        for (var entry : entries.object2IntEntrySet()) {
+            var definition = cloud.registry().require(entry.getKey());
+            var result = store(definition, entry.getIntValue(), before, replacement, cloud);
+            if (!result.accepted()) {
+                return result;
+            }
+            updated |= result == Result.UPDATED;
+        }
+        return updated ? Result.UPDATED : Result.UNCHANGED;
+    }
+
+    /**
+     * Adds item-provided levels to a detached candidate. Every entry must fit before any content is
+     * published; a full research cannot consume another input or produce its return item.
+     */
+    public static Result addFromItems(Object2IntMap<ResourceLocation> entries, DataCenterResearchSnapshot before,
+                                      TeamResearchView cloud, Object2IntOpenHashMap<ResourceLocation> replacement) {
+        for (var entry : entries.object2IntEntrySet()) {
+            var definition = cloud.registry().require(entry.getKey());
+            int previous = replacement.getInt(entry.getKey());
+            int increment = entry.getIntValue();
+            if (increment > definition.maxLevel() - previous) return Result.MAX_LEVEL_REACHED;
+            var result = validateStore(definition, previous + increment, before, replacement, cloud);
+            if (!result.accepted()) return result;
+            replacement.addTo(entry.getKey(), increment);
+        }
+        return Result.UPDATED;
+    }
+
+    private static Result store(ResearchDefinition definition, int target, DataCenterResearchSnapshot before,
+                                Object2IntOpenHashMap<ResourceLocation> replacement, TeamResearchView cloud) {
+        var result = validateStore(definition, target, before, replacement, cloud);
+        if (!result.accepted()) return result;
+        if (target > replacement.getInt(definition.id())) {
+            replacement.put(definition.id(), target);
+            return Result.UPDATED;
+        }
+        return Result.UNCHANGED;
+    }
+
+    private static Result validateStore(ResearchDefinition definition, int target, DataCenterResearchSnapshot before,
+                                        Object2IntOpenHashMap<ResourceLocation> replacement, TeamResearchView cloud) {
+        if (definition.researchTierForLevel(target) > before.level()) {
+            return Result.DATA_CENTER_LEVEL_TOO_LOW;
+        }
+        if (mutexBlocked(definition, target, replacement, cloud.sharedLevels(), cloud.registry())) {
+            return Result.MUTEX_BLOCKED;
+        }
+        if (!replacement.containsKey(definition.id()) && replacement.size() >= before.capacity()) {
+            return Result.CAPACITY_FULL;
+        }
+        return Result.UPDATED;
+    }
+
+    private static boolean mutexBlocked(ResearchDefinition candidate, int target, Object2IntMap<ResourceLocation> stored,
+                                        Object2IntMap<ResourceLocation> cloud, ResearchRegistry registry) {
+        var elements = candidate.mutexRulesForLevel(target);
+        for (int index = 0; index < elements.size(); index++) {
+            var rule = elements.get(index);
+            if (Math.max(stored.getInt(rule.researchId()), cloud.getInt(rule.researchId())) >= rule.minLevel()) {
+                return true;
+            }
+        }
+        for (var entry : stored.object2IntEntrySet()) {
+            if (entry.getKey().equals(candidate.id()) || entry.getIntValue() < 1) {
+                continue;
+            }
+            var elements2 = registry.require(entry.getKey()).mutexRulesForLevel(Math.max(entry.getIntValue(), cloud.getInt(entry.getKey())));
+            for (int index2 = 0; index2 < elements2.size(); index2++) {
+                var rule = elements2.get(index2);
+                if (rule.researchId().equals(candidate.id()) && target >= rule.minLevel()) {
+                    return true;
+                }
+            }
+        }
+        for (var entry : cloud.object2IntEntrySet()) {
+            if (entry.getKey().equals(candidate.id()) || stored.containsKey(entry.getKey()) || entry.getIntValue() < 1)
+                continue;
+            var rules = registry.require(entry.getKey()).mutexRulesForLevel(entry.getIntValue());
+            for (int index = 0; index < rules.size(); index++) {
+                var rule = rules.get(index);
+                if (rule.researchId().equals(candidate.id()) && target >= rule.minLevel()) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void validateContents(DataCenterResearchSnapshot saved, ResearchRegistry registry) {
+        var levels = saved.storedResearch();
+        for (var entry : levels.object2IntEntrySet()) {
+            var definition = registry.require(entry.getKey());
+            if (definition.researchTierForLevel(entry.getIntValue()) > saved.level()
+                || mutexBlocked(definition, entry.getIntValue(), levels, levels, registry)) {
+                throw new IllegalArgumentException("Saved data-center research violates tier or mutex: " + entry.getKey());
+            }
+        }
+    }
+
     public State persistentState() {
         ownerCheck.run();
         return state;
@@ -208,41 +312,6 @@ public final class ResearchDataCenter implements DataCenterStorage {
         return result.accepted() ? publish(before, replacement, current, result == Result.UPDATED) : result;
     }
 
-    /**
-     * Applies a disk batch to a caller-owned zero-default candidate map; no live storage is written.
-     */
-    public static Result storeFromDisk(Object2IntMap<ResourceLocation> entries, DataCenterResearchSnapshot before,
-                                       TeamResearchView cloud, Object2IntOpenHashMap<ResourceLocation> replacement) {
-        boolean updated = false;
-        for (var entry : entries.object2IntEntrySet()) {
-            var definition = cloud.registry().require(entry.getKey());
-            var result = store(definition, entry.getIntValue(), before, replacement, cloud);
-            if (!result.accepted()) {
-                return result;
-            }
-            updated |= result == Result.UPDATED;
-        }
-        return updated ? Result.UPDATED : Result.UNCHANGED;
-    }
-
-    /**
-     * Adds item-provided levels to a detached candidate. Every entry must fit before any content is
-     * published; a full research cannot consume another input or produce its return item.
-     */
-    public static Result addFromItems(Object2IntMap<ResourceLocation> entries, DataCenterResearchSnapshot before,
-                                      TeamResearchView cloud, Object2IntOpenHashMap<ResourceLocation> replacement) {
-        for (var entry : entries.object2IntEntrySet()) {
-            var definition = cloud.registry().require(entry.getKey());
-            int previous = replacement.getInt(entry.getKey());
-            int increment = entry.getIntValue();
-            if (increment > definition.maxLevel() - previous) return Result.MAX_LEVEL_REACHED;
-            var result = validateStore(definition, previous + increment, before, replacement, cloud);
-            if (!result.accepted()) return result;
-            replacement.addTo(entry.getKey(), increment);
-        }
-        return Result.UPDATED;
-    }
-
     @Override
     public Result removeResearch(ResourceLocation researchId, BooleanSupplier current) {
         ownerCheck.run();
@@ -281,75 +350,6 @@ public final class ResearchDataCenter implements DataCenterStorage {
             }
         }
         return publish(before, replacement, current, true);
-    }
-
-    private static Result store(ResearchDefinition definition, int target, DataCenterResearchSnapshot before,
-                                Object2IntOpenHashMap<ResourceLocation> replacement, TeamResearchView cloud) {
-        var result = validateStore(definition, target, before, replacement, cloud);
-        if (!result.accepted()) return result;
-        if (target > replacement.getInt(definition.id())) {
-            replacement.put(definition.id(), target);
-            return Result.UPDATED;
-        }
-        return Result.UNCHANGED;
-    }
-
-    private static Result validateStore(ResearchDefinition definition, int target, DataCenterResearchSnapshot before,
-                                        Object2IntOpenHashMap<ResourceLocation> replacement, TeamResearchView cloud) {
-        if (definition.researchTierForLevel(target) > before.level()) {
-            return Result.DATA_CENTER_LEVEL_TOO_LOW;
-        }
-        if (mutexBlocked(definition, target, replacement, cloud.sharedLevels(), cloud.registry())) {
-            return Result.MUTEX_BLOCKED;
-        }
-        if (!replacement.containsKey(definition.id()) && replacement.size() >= before.capacity()) {
-            return Result.CAPACITY_FULL;
-        }
-        return Result.UPDATED;
-    }
-
-    private static boolean mutexBlocked(ResearchDefinition candidate, int target, Object2IntMap<ResourceLocation> stored,
-                                        Object2IntMap<ResourceLocation> cloud, ResearchRegistry registry) {
-        var elements = candidate.mutexRulesForLevel(target);
-        for (int index = 0; index < elements.size(); index++) {
-            var rule = elements.get(index);
-            if (Math.max(stored.getInt(rule.researchId()), cloud.getInt(rule.researchId())) >= rule.minLevel()) {
-                return true;
-            }
-        }
-        for (var entry : stored.object2IntEntrySet()) {
-            if (entry.getKey().equals(candidate.id()) || entry.getIntValue() < 1) {
-                continue;
-            }
-            var elements2 = registry.require(entry.getKey()).mutexRulesForLevel(Math.max(entry.getIntValue(), cloud.getInt(entry.getKey())));
-            for (int index2 = 0; index2 < elements2.size(); index2++) {
-                var rule = elements2.get(index2);
-                if (rule.researchId().equals(candidate.id()) && target >= rule.minLevel()) {
-                    return true;
-                }
-            }
-        }
-        for (var entry : cloud.object2IntEntrySet()) {
-            if (entry.getKey().equals(candidate.id()) || stored.containsKey(entry.getKey()) || entry.getIntValue() < 1)
-                continue;
-            var rules = registry.require(entry.getKey()).mutexRulesForLevel(entry.getIntValue());
-            for (int index = 0; index < rules.size(); index++) {
-                var rule = rules.get(index);
-                if (rule.researchId().equals(candidate.id()) && target >= rule.minLevel()) return true;
-            }
-        }
-        return false;
-    }
-
-    private static void validateContents(DataCenterResearchSnapshot saved, ResearchRegistry registry) {
-        var levels = saved.storedResearch();
-        for (var entry : levels.object2IntEntrySet()) {
-            var definition = registry.require(entry.getKey());
-            if (definition.researchTierForLevel(entry.getIntValue()) > saved.level()
-                || mutexBlocked(definition, entry.getIntValue(), levels, levels, registry)) {
-                throw new IllegalArgumentException("Saved data-center research violates tier or mutex: " + entry.getKey());
-            }
-        }
     }
 
     private Result publish(DataCenterResearchSnapshot before, Object2IntMap<ResourceLocation> replacement, BooleanSupplier current, boolean updated) {

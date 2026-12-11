@@ -1,14 +1,14 @@
 package com.circulation.prototype_eng.api.gui;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
+import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.container.ContainerDataCenter;
 import com.circulation.prototype_eng.container.ContainerResearchOverview;
 import com.circulation.prototype_eng.network.InitNetwork;
 import net.minecraft.command.ICommandSender;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;

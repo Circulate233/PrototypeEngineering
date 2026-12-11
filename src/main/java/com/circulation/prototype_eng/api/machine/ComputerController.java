@@ -56,12 +56,10 @@ public class ComputerController extends MachineInstance implements NetworkComput
     private long energyPaid;
     private long energyRequired;
 
-    public enum SupplyState {WAITING, ACTIVE, RESOURCE_SHORTAGE, ENERGY_SHORTAGE}
-
-
     public ComputerController(MachineType type) {
         this(type, Long.MAX_VALUE, Reference2DoubleMaps.emptyMap(), List.of());
     }
+
 
     public ComputerController(MachineType type, long concurrencyLimit, Reference2DoubleMap<NetworkResourceType> limits, List<ComputerRecipe> recipes) {
         super(type);
@@ -246,6 +244,8 @@ public class ComputerController extends MachineInstance implements NetworkComput
             entry.setValue(Math.min(entry.getDoubleValue(), maximum));
         }
     }
+
+    public enum SupplyState {WAITING, ACTIVE, RESOURCE_SHORTAGE, ENERGY_SHORTAGE}
 
     private final class Prepared implements NetworkSupplyTransaction {
         private final long tick;

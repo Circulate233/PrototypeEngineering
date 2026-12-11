@@ -25,6 +25,12 @@ public final class ResearchItemImportRegistry {
     private final Object2ObjectOpenHashMap<AEItemKey, ResearchItemImportRecipe> exact = new Object2ObjectOpenHashMap<>();
     private boolean frozen;
 
+    private static AEItemKey key(ItemStack material) {
+        var key = AEItemKey.of(material);
+        if (key == null) throw new IllegalArgumentException("Research import input must be nonempty");
+        return key;
+    }
+
     public ObjectList<ResearchItemImportRecipe> recipes() {
         return recipes;
     }
@@ -53,12 +59,6 @@ public final class ResearchItemImportRegistry {
         var previous = exact.putIfAbsent(recipe.material(), recipe);
         if (previous != null) throw new IllegalArgumentException("Research import input already has a conversion");
         recipes.add(recipe);
-    }
-
-    private static AEItemKey key(ItemStack material) {
-        var key = AEItemKey.of(material);
-        if (key == null) throw new IllegalArgumentException("Research import input must be nonempty");
-        return key;
     }
 
     public void freeze(ResearchRegistry registry) {

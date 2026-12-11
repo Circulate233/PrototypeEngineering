@@ -26,13 +26,16 @@ public final class ThaumcraftIntegration {
     private static final ConcurrentHashMap<Aspect, AEKey> KEYS = new ConcurrentHashMap<>();
     private static int capacity = DEFAULT_CAPACITY;
 
-    private ThaumcraftIntegration() {}
+    private ThaumcraftIntegration() {
+    }
 
     public static boolean hasThaumicEnergistics() {
         return Loader.isModLoaded("thaumicenergistics");
     }
 
-    static int capacity() { return capacity; }
+    static int capacity() {
+        return capacity;
+    }
 
     public static @Nullable AEKey essentiaKey(String name) {
         String tag = name.startsWith("thaumcraft:") ? name.substring("thaumcraft:".length()) : name;
@@ -69,7 +72,12 @@ public final class ThaumcraftIntegration {
     }
 
     private static final class LoadedThaumicEnergistics {
-        static AEKey key(Aspect aspect) { return Objects.requireNonNull(AEEssentiaKey.of(aspect)); }
-        static AEKeyType type() { return AEEssentiaKeys.INSTANCE; }
+        static AEKey key(Aspect aspect) {
+            return Objects.requireNonNull(AEEssentiaKey.of(aspect));
+        }
+
+        static AEKeyType type() {
+            return AEEssentiaKeys.INSTANCE;
+        }
     }
 }

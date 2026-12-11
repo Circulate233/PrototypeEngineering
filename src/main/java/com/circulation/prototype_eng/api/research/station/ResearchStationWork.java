@@ -39,6 +39,28 @@ public final class ResearchStationWork {
         completion = new TeamResearchCompletion(queue.registry());
     }
 
+    private static void rollback(List<ReversibleTransaction> business, @Nullable NetworkTeamBudget.Reservation network) {
+        Throwable failure = null;
+        for (int index = business.size() - 1; index >= 0; index--) {
+            try {
+                business.get(index).rollback();
+            } catch (RuntimeException | Error caught) {
+                if (failure == null) failure = caught;
+                else if (failure != caught) failure.addSuppressed(caught);
+            }
+        }
+        if (network != null) {
+            try {
+                network.rollback();
+            } catch (RuntimeException | Error caught) {
+                if (failure == null) failure = caught;
+                else if (failure != caught) failure.addSuppressed(caught);
+            }
+        }
+        if (failure instanceof RuntimeException runtime) throw runtime;
+        if (failure instanceof Error error) throw error;
+    }
+
     public Result result() {
         return result;
     }
@@ -112,28 +134,6 @@ public final class ResearchStationWork {
                 }
             }
         }
-    }
-
-    private static void rollback(List<ReversibleTransaction> business, @Nullable NetworkTeamBudget.Reservation network) {
-        Throwable failure = null;
-        for (int index = business.size() - 1; index >= 0; index--) {
-            try {
-                business.get(index).rollback();
-            } catch (RuntimeException | Error caught) {
-                if (failure == null) failure = caught;
-                else if (failure != caught) failure.addSuppressed(caught);
-            }
-        }
-        if (network != null) {
-            try {
-                network.rollback();
-            } catch (RuntimeException | Error caught) {
-                if (failure == null) failure = caught;
-                else if (failure != caught) failure.addSuppressed(caught);
-            }
-        }
-        if (failure instanceof RuntimeException runtime) throw runtime;
-        if (failure instanceof Error error) throw error;
     }
 
     public enum Status {WAITING, ADVANCED, COMPLETED}

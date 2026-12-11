@@ -18,14 +18,14 @@ import java.util.List;
  */
 public final class ResearchStationClientView {
     private static final DecimalFormat PERCENT_FORMAT = new DecimalFormat("0.#'%'");
-    public @Nullable ResearchStationPacket.Definition definition;
-    public List<ResearchStationPacket.QueueEntry> queue = List.of();
     public final ObjectArrayList<Material> materials = new ObjectArrayList<>();
     public final ObjectArrayList<Resource> resources = new ObjectArrayList<>();
-    private String name;
-    private long namesRevision = -1;
     private final ObjectArrayList<String> queueNames = new ObjectArrayList<>();
     private final ObjectArrayList<String> queueLevels = new ObjectArrayList<>();
+    public @Nullable ResearchStationPacket.Definition definition;
+    public List<ResearchStationPacket.QueueEntry> queue = List.of();
+    private String name;
+    private long namesRevision = -1;
 
     public void receive(ResearchStationPacket packet) {
         if (packet.reset()) {

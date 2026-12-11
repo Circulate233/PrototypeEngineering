@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class FurnacePyrolysisRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int energy, int creosote);
-    }
-
     @SuppressWarnings("unused")
     public FurnacePyrolysisRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class FurnacePyrolysisRecipePool extends ImportedRecipePool {
     @Override
     public FurnacePyrolysisRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new FurnacePyrolysisRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int energy, int creosote);
     }
 }

@@ -1,8 +1,5 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
 import mezz.jei.api.recipe.IFocus;
 import mezz.jei.api.recipe.IIngredientType;
@@ -10,6 +7,8 @@ import mezz.jei.config.Config;
 import mezz.jei.gui.recipes.RecipesGui;
 import mezz.jei.recipes.RecipeRegistry;
 import net.minecraft.client.Minecraft;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.List;
 import java.util.Map;

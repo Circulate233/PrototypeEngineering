@@ -17,7 +17,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.ObjIntConsumer;
 
-/** Controller-owned AE resources. Access requires joined, exclusive owner-thread execution. */
+/**
+ * Controller-owned AE resources. Access requires joined, exclusive owner-thread execution.
+ */
 public final class ControllerInventory extends GenericStackInv {
     public static final int CAPACITY = 16;
     private static final GenericStackInv EMPTY = new GenericStackInv(Set.of(), null, Mode.STORAGE, 0);
@@ -25,13 +27,10 @@ public final class ControllerInventory extends GenericStackInv {
     private final OperationListener extracted;
     private int availableSlots;
 
-    @FunctionalInterface
-    public interface OperationListener {
-        void accept(AEKey key, long amount, int slot);
-    }
-
     public ControllerInventory(@Nullable Runnable changed) {
-        this(changed, (_, _, _) -> {}, (_, _, _) -> {});
+        this(changed, (_, _, _) -> {
+        }, (_, _, _) -> {
+        });
     }
 
     public ControllerInventory(@Nullable Runnable changed, OperationListener inserted, OperationListener extracted) {
@@ -54,7 +53,9 @@ public final class ControllerInventory extends GenericStackInv {
         return availableSlots;
     }
 
-    /** Closing a slot retains its contents through save/load and controller drops. */
+    /**
+     * Closing a slot retains its contents through save/load and controller drops.
+     */
     public void setAvailableSlots(int count) {
         availableSlots = requireSlotCount(count);
     }
@@ -69,7 +70,9 @@ public final class ControllerInventory extends GenericStackInv {
         return isAvailable(slot) && super.isAllowedIn(slot, key);
     }
 
-    /** Trusted direct replacement also reports actual resource deltas; loading uses readFromNBT. */
+    /**
+     * Trusted direct replacement also reports actual resource deltas; loading uses readFromNBT.
+     */
     @Override
     public void setStack(int slot, @Nullable GenericStack stack) {
         Objects.checkIndex(slot, size());
@@ -152,7 +155,9 @@ public final class ControllerInventory extends GenericStackInv {
         writeToChildTag(tag, key);
     }
 
-    /** Parses all entries before replacement. Old item-only saves are explicitly migrated. */
+    /**
+     * Parses all entries before replacement. Old item-only saves are explicitly migrated.
+     */
     @Override
     public void readFromTag(NBTTagList saved) {
         if (!saved.isEmpty() && saved.getTagType() != 10)
@@ -165,7 +170,8 @@ public final class ControllerInventory extends GenericStackInv {
             int slot = Objects.checkIndex(entry.getInteger("Slot"), size());
             GenericStack stack;
             if (entry.hasKey("Key", 10)) {
-                if (!entry.hasKey("Quantity", 4)) throw new IllegalArgumentException("Missing controller resource quantity");
+                if (!entry.hasKey("Quantity", 4))
+                    throw new IllegalArgumentException("Missing controller resource quantity");
                 stack = new GenericStack(ResourceKeyNbt.INSTANCE.decode(entry.getCompoundTag("Key")), entry.getLong("Quantity"));
             } else {
                 if (!entry.hasKey("id", 8)) throw new IllegalArgumentException("Missing controller resource key");
@@ -198,5 +204,10 @@ public final class ControllerInventory extends GenericStackInv {
     @Override
     public void clear() {
         for (int slot = 0; slot < size(); slot++) setStack(slot, null);
+    }
+
+    @FunctionalInterface
+    public interface OperationListener {
+        void accept(AEKey key, long amount, int slot);
     }
 }

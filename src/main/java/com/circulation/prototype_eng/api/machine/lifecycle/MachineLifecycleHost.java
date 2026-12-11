@@ -1,8 +1,7 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
-import com.circulation.prototype_eng.api.machine.ControllerInventory;
-
 import ae2.helpers.externalstorage.GenericStackInv;
+import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;

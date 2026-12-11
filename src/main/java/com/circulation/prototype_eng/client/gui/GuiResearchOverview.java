@@ -7,7 +7,6 @@ import ae2.client.gui.AEBaseGui;
 import ae2.client.gui.Icon;
 import ae2.client.gui.StackWithBounds;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.client.render.GuiItemLighting;
 import com.circulation.prototype_eng.api.client.research.ResearchIcon;
 import com.circulation.prototype_eng.api.research.ResearchDownloadDeliveryPolicy;
 import com.circulation.prototype_eng.api.research.ResearchPermissionPolicy;
@@ -18,6 +17,7 @@ import com.circulation.prototype_eng.api.research.reward.RewardClaim;
 import com.circulation.prototype_eng.api.research.reward.RewardPresentation;
 import com.circulation.prototype_eng.api.research.reward.RewardRenderContext;
 import com.circulation.prototype_eng.api.research.view.ResearchStationView;
+import com.circulation.prototype_eng.client.render.GuiItemLighting;
 import com.circulation.prototype_eng.client.research.ClientResearchCatalog;
 import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.client.research.ResearchOverviewViewState;
@@ -53,8 +53,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.client.config.GuiUtils;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
@@ -151,6 +151,7 @@ import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.EditorSaving;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.EditorSpecialHint;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.EditorTimedOut;
+import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.EffectiveStation;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.Export;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.ExportAllHint;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.ExportFailed;
@@ -233,7 +234,6 @@ import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.SpecialStart;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.Start;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.StartConditions;
-import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.EffectiveStation;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.StationLow;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.Stations;
 import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText.SwitchAutomatic;
@@ -254,8 +254,7 @@ import static com.circulation.prototype_eng.localization.ResearchOverviewGuiText
 @SideOnly(Side.CLIENT)
 @SuppressWarnings("DataFlowIssue") // Page and detail row kinds retain entries from the received definition projection.
 public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
-    private static final double S = 1.7, COL = 92 * S, ROW = 40 * S;
-    private static final int NODE = 44, WIDE = 84, EXP_W = 128, EXP_H = 52, LEFT = 320, SIDE = 352;
+    private static final int NODE = 44, WIDE = 84, EXP_W = 128, EXP_H = 52, LEFT = 320, SIDE = 352;    private static final double S = 1.7, COL = 92 * S, ROW = 40 * S;
     private static final int BASE = 0xcbccd4, LOCKED = 0x8f94a9, MARK = 0xd8a43a;
     private static final long EDITOR_RESPONSE_TIMEOUT_MS = 15_000;
     private static final Slice FRAME = new Slice(new ResourceLocation("ae2", "textures/guis/background.png"), 256, 256, 4, 7);
@@ -263,6 +262,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     private static final Slice BUTTON_HOVER = new Slice(new ResourceLocation("ae2", "textures/guis/button_highlighted.png"), 200, 20, 2, 4);
     private static final ResourceLocation SQUARE = Icon.SMALL_SQUARE_BUTTON_BACKGROUND.texture();
     private static final ResourceLocation SQUARE_HOVER = Icon.SMALL_SQUARE_BUTTON_BACKGROUND_HOVER.texture();
+    private static final int DETAIL_CONTENT_WIDTH = 306;
     private final ObjectArrayList<PageView> pages = new ObjectArrayList<>();
     private final Object2ObjectOpenHashMap<String, PageView> pagesById = new Object2ObjectOpenHashMap<>();
     private final Object2ObjectOpenHashMap<ResourceLocation, PageView> pagesByResearch = new Object2ObjectOpenHashMap<>();
@@ -275,42 +275,12 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     private final GuiClip clip = new GuiClip();
     private final ResearchNodeIconRenderer nodeIcons = new ResearchNodeIconRenderer();
     private final double[] bannerClipA = new double[12], bannerClipB = new double[12];
-    private List<Entry> knownEntries;
-    private List<Database> knownDatabases;
-    private @Nullable ResearchOverviewLayout knownLayout;
-    private @Nullable Entry knownSelected;
-    private @Nullable ResearchContent knownDetailContent;
-    private @Nullable ResourceLocation serverDetail;
-    private boolean detailReady;
-    private boolean detailUnavailable;
-    private @Nullable PageView page;
-    private @Nullable ResourceLocation selected;
-    private @Nullable ResourceLocation forgetting;
     private final ObjectArrayList<DetailRow> detail = new ObjectArrayList<>();
     private final ObjectArrayList<String> footerInfo = new ObjectArrayList<>();
     private final ObjectArrayList<FooterLine> footerLines = new ObjectArrayList<>();
     private final ObjectArrayList<String> pickerRules = new ObjectArrayList<>();
-    private int footerInfoHeight;
     private final ObjectArrayList<Capacity> capacities = new ObjectArrayList<>();
-    private double panX = 340, panY = 120, zoom = 1, screenW, screenH, pixelScale, renderScale, leftTop = 62, leftBottom;
-    private static final int DETAIL_CONTENT_WIDTH = 306;
-    private double detailScroll, detailHeight, bodyTop, bodyBottom, footerTop;
     private final ResearchDisplaySlots materialSlots = new ResearchDisplaySlots();
-    private double pressX, pressY, lastX, lastY, nodeStartX, nodeStartY, dragX, dragY;
-    private long pressedAt, toastUntil;
-    private @Nullable ResourceLocation pressedNode, dragging;
-    private @Nullable Hit pressedHit;
-    private boolean moved, held, canvasDrag, scrollbarDrag, detailDirty = true;
-    private double scrollbarGrab;
-    private double mouseX, mouseY;
-    private String toast = "";
-    private String knownActionResult = "";
-    private long contentRevision = -1;
-    private @Nullable ContextMenu contextMenu;
-    private @Nullable EditorDialog editorDialog;
-    private @Nullable EditorOperation editorOperation;
-    private boolean editorRepeatWasEnabled;
-    private boolean restoreView = true;
     private final RewardRenderContext rewardRendering = new RewardRenderContext() {
         @Override
         public void item(GenericStack stack, double x, double y, double size) {
@@ -327,9 +297,196 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (mouseY >= bodyTop && mouseY <= bodyBottom) GuiResearchOverview.this.tooltip(x, y, width, height, lines);
         }
     };
-
+    private List<Entry> knownEntries;
+    private List<Database> knownDatabases;
+    private @Nullable ResearchOverviewLayout knownLayout;
+    private @Nullable Entry knownSelected;
+    private @Nullable ResearchContent knownDetailContent;
+    private @Nullable ResourceLocation serverDetail;
+    private boolean detailReady;
+    private boolean detailUnavailable;
+    private @Nullable PageView page;
+    private @Nullable ResourceLocation selected;
+    private @Nullable ResourceLocation forgetting;
+    private int footerInfoHeight;
+    private double panX = 340, panY = 120, zoom = 1, screenW, screenH, pixelScale, renderScale, leftTop = 62, leftBottom;
+    private double detailScroll, detailHeight, bodyTop, bodyBottom, footerTop;
+    private double pressX, pressY, lastX, lastY, nodeStartX, nodeStartY, dragX, dragY;
+    private long pressedAt, toastUntil;
+    private @Nullable ResourceLocation pressedNode, dragging;
+    private @Nullable Hit pressedHit;
+    private boolean moved, held, canvasDrag, scrollbarDrag, detailDirty = true;
+    private double scrollbarGrab;
+    private double mouseX, mouseY;
+    private String toast = "";
+    private String knownActionResult = "";
+    private long contentRevision = -1;
+    private @Nullable ContextMenu contextMenu;
+    private @Nullable EditorDialog editorDialog;
+    private @Nullable EditorOperation editorOperation;
+    private boolean editorRepeatWasEnabled;
+    private boolean restoreView = true;
     public GuiResearchOverview(ContainerResearchOverview container, InventoryPlayer player) {
         super(container, player);
+    }
+
+    private static String tr(ResearchOverviewGuiText key, Object... args) {
+        return key.getLocal(args);
+    }
+
+    private static long MinecraftTime() {
+        return Minecraft.getSystemTime();
+    }
+
+    private static boolean unchangedPage(@Nullable ResearchOverviewLayout layout, ResearchOverviewLayout.Page next) {
+        if (layout == null) return false;
+        for (var previous : layout.pages())
+            if (previous.id().equals(next.id())) return previous.page().equals(next.page());
+        return false;
+    }
+
+    private static int clipBannerStripe(double[] points, int count, double edge, boolean after, double[] output) {
+        if (count == 0) return 0;
+        int written = 0;
+        double previousX = points[count - 2], previousY = points[count - 1];
+        double previous = previousX + previousY - edge;
+        for (int i = 0; i < count; i += 2) {
+            double x = points[i], y = points[i + 1], distance = x + y - edge;
+            boolean inside = after ? distance >= 0 : distance <= 0;
+            if (inside != (after ? previous >= 0 : previous <= 0)) {
+                double fraction = previous / (previous - distance);
+                output[written++] = previousX + (x - previousX) * fraction;
+                output[written++] = previousY + (y - previousY) * fraction;
+            }
+            if (inside) {
+                output[written++] = x;
+                output[written++] = y;
+            }
+            previousX = x;
+            previousY = y;
+            previous = distance;
+        }
+        return written;
+    }
+
+    private static void overviewSlot(double x, double y, double size) {
+        fill(x, y, size, size, SLOT);
+        fill(x, y, size, 2, LINE);
+        fill(x, y, 2, size, LINE);
+        fill(x, y + size - 2, size, 2, LIGHT);
+        fill(x + size - 2, y, 2, size, LIGHT);
+    }
+
+    private static String failureMessage(RuntimeException failure) {
+        return failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
+    }
+
+    private static void editorFailure(EditorDialog dialog, String message) {
+        dialog.message = message;
+        dialog.failed = true;
+    }
+
+    private static String percentage(double fraction) {
+        return Math.round(Math.clamp(fraction, 0, 1) * 100) + "%";
+    }
+
+    private static int brighter(int color) {
+        return Math.min(255, Math.round(((color >> 16) & 255) * 1.07F)) << 16
+            | Math.min(255, Math.round(((color >> 8) & 255) * 1.07F)) << 8
+            | Math.min(255, Math.round((color & 255) * 1.07F));
+    }
+
+    private static String amount(AEKey key, long amount) {
+        return key.formatAmount(amount, AmountFormat.FULL);
+    }
+
+    private static void box(double x, double y, double w, double h, int background, int border) {
+        box(x, y, w, h, background, border, 1);
+    }
+
+    private static void box(double x, double y, double w, double h, int background, int border, double size) {
+        fill(x, y, w, h, border);
+        fill(x + size, y + size, w - size * 2, h - size * 2, background);
+    }
+
+    private static void bar(double x, double y, double w, double h, double fraction, int color) {
+        box(x, y, w, h, SLOT, LINE);
+        fill(x + 1, y + 1, (w - 2) * Math.clamp(fraction, 0, 1), h - 2, color);
+    }
+
+    private static void line(double x1, double y1, double x2, double y2, int color) {
+        fill(Math.min(x1, x2) - 1, Math.min(y1, y2) - 1, Math.abs(x2 - x1) + 2, Math.abs(y2 - y1) + 2, color);
+    }
+
+    private static void fill(double x, double y, double w, double h, int color) {
+        alphaFill(x, y, w, h, color, 1);
+    }
+
+    private static void alphaFill(double x, double y, double w, double h, int color, float alpha) {
+        if (w <= 0 || h <= 0) return;
+        GlStateManager.disableTexture2D();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+        var buffer = Tessellator.getInstance().getBuffer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        vertex(buffer, x, y + h, color, alpha);
+        vertex(buffer, x + w, y + h, color, alpha);
+        vertex(buffer, x + w, y, color, alpha);
+        vertex(buffer, x, y, color, alpha);
+        Tessellator.getInstance().draw();
+        GlStateManager.enableTexture2D();
+        GlStateManager.color(1, 1, 1, 1);
+    }
+
+    private static void vertex(BufferBuilder buffer, double x, double y, int color, float alpha) {
+        buffer.pos(x, y, 0).color((color >> 16) & 255, (color >> 8) & 255, color & 255, (int) (alpha * 255)).endVertex();
+    }
+
+    private static void polygon(double[] points, int color) {
+        polygon(points, points.length, color);
+    }
+
+    private static void polygon(double[] points, int count, int color) {
+        if (count < 6) return;
+        GlStateManager.disableTexture2D();
+        var buffer = Tessellator.getInstance().getBuffer();
+        buffer.begin(GL11.GL_POLYGON, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = count - 2; i >= 0; i -= 2) vertex(buffer, points[i], points[i + 1], color, 1);
+        Tessellator.getInstance().draw();
+        GlStateManager.enableTexture2D();
+    }
+
+    private static void circle(double cx, double cy, double radius, int color) {
+        ring(cx, cy, radius, radius, color, 0, 1);
+    }
+
+    private static void ring(double cx, double cy, double radius, double thickness, int color, int progressColor, double fraction) {
+        GlStateManager.disableTexture2D();
+        var buffer = Tessellator.getInstance().getBuffer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < 64; i++) {
+            double a = -Math.PI / 2 + i * Math.PI / 32, b = a + Math.PI / 32, inner = radius - thickness;
+            int segment = progressColor != 0 && i < fraction * 64 ? progressColor : color;
+            vertex(buffer, cx + Math.cos(a) * inner, cy + Math.sin(a) * inner, segment, 1);
+            vertex(buffer, cx + Math.cos(b) * inner, cy + Math.sin(b) * inner, segment, 1);
+            vertex(buffer, cx + Math.cos(b) * radius, cy + Math.sin(b) * radius, segment, 1);
+            vertex(buffer, cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, segment, 1);
+        }
+        Tessellator.getInstance().draw();
+        GlStateManager.enableTexture2D();
+    }
+
+    private static void texture(ResourceLocation resource, double x, double y, double w, double h, double u, double v, double sw, double sh, int tw, int th) {
+        Minecraft.getMinecraft().getTextureManager().bindTexture(resource);
+        GlStateManager.color(1, 1, 1, 1);
+        GlStateManager.enableBlend();
+        var buffer = Tessellator.getInstance().getBuffer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
+        buffer.pos(x, y + h, 0).tex(u / tw, (v + sh) / th).endVertex();
+        buffer.pos(x + w, y + h, 0).tex((u + sw) / tw, (v + sh) / th).endVertex();
+        buffer.pos(x + w, y, 0).tex((u + sw) / tw, v / th).endVertex();
+        buffer.pos(x, y, 0).tex(u / tw, v / th).endVertex();
+        Tessellator.getInstance().draw();
     }
 
     @Override
@@ -369,10 +526,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (editorDialog.first != null) editorDialog.first.updateCursorCounter();
             if (editorDialog.second != null) editorDialog.second.updateCursorCounter();
         }
-    }
-
-    private static String tr(ResearchOverviewGuiText key, Object... args) {
-        return key.getLocal(args);
     }
 
     private int target(Entry entry) {
@@ -609,10 +762,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
     }
 
-    private static long MinecraftTime() {
-        return Minecraft.getSystemTime();
-    }
-
     private void updateDetail(@Nullable Entry entry) {
         var editorId = editorDialog != null && editorDialog.mode == EditorMode.CONTENT ? editorDialog.research : null;
         var targetId = editorId != null ? editorId : entry == null ? null : entry.id();
@@ -686,13 +835,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private boolean addingResearchTo(String pageId) {
         return editorOperation != null && editorOperation.type == EditorOperationType.ADD && pageId.equals(editorOperation.page);
-    }
-
-    private static boolean unchangedPage(@Nullable ResearchOverviewLayout layout, ResearchOverviewLayout.Page next) {
-        if (layout == null) return false;
-        for (var previous : layout.pages())
-            if (previous.id().equals(next.id())) return previous.page().equals(next.page());
-        return false;
     }
 
     private int depth(ResourceLocation id, List<ResourceLocation> members, Object2IntOpenHashMap<ResourceLocation> depths) {
@@ -1104,30 +1246,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
         polygon(new double[]{left + 40, 10, left + 47, 15, left + 40, 20}, container.editorMode() ? WAIT : DARK);
         centeredLabel(banner, left + 55, 0, text, 30, 13, container.editorMode() ? WAIT : TEXT);
-    }
-
-    private static int clipBannerStripe(double[] points, int count, double edge, boolean after, double[] output) {
-        if (count == 0) return 0;
-        int written = 0;
-        double previousX = points[count - 2], previousY = points[count - 1];
-        double previous = previousX + previousY - edge;
-        for (int i = 0; i < count; i += 2) {
-            double x = points[i], y = points[i + 1], distance = x + y - edge;
-            boolean inside = after ? distance >= 0 : distance <= 0;
-            if (inside != (after ? previous >= 0 : previous <= 0)) {
-                double fraction = previous / (previous - distance);
-                output[written++] = previousX + (x - previousX) * fraction;
-                output[written++] = previousY + (y - previousY) * fraction;
-            }
-            if (inside) {
-                output[written++] = x;
-                output[written++] = y;
-            }
-            previousX = x;
-            previousY = y;
-            previous = distance;
-        }
-        return written;
     }
 
     private void drawTopRight() {
@@ -1638,14 +1756,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             double slotX = x + i % columns * 40, slotY = y + slotRow * 40;
             drawRewardSlot(item, slotX, slotY);
         }
-    }
-
-    private static void overviewSlot(double x, double y, double size) {
-        fill(x, y, size, size, SLOT);
-        fill(x, y, size, 2, LINE);
-        fill(x, y, 2, size, LINE);
-        fill(x, y + size - 2, size, 2, LIGHT);
-        fill(x + size - 2, y, 2, size, LIGHT);
     }
 
     private void computeFooter() {
@@ -2473,15 +2583,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         else showToast(tr(ContentSaveFailed, reason));
     }
 
-    private static String failureMessage(RuntimeException failure) {
-        return failure.getCause() == null ? failure.getMessage() : failure.getCause().getMessage();
-    }
-
-    private static void editorFailure(EditorDialog dialog, String message) {
-        dialog.message = message;
-        dialog.failed = true;
-    }
-
     private void dialogKeyTyped(char character, int code) {
         var dialog = editorDialog;
         if (editorOperation != null) return;
@@ -2523,49 +2624,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         held = canvasDrag = scrollbarDrag = false;
         pressedHit = null;
         pressedNode = dragging = null;
-    }
-
-    private record ContextMenu(double x, double y, double worldX, double worldY, @Nullable ResourceLocation research) {
-    }
-
-    private enum EditorMode {PAGE, RESEARCH, CONTENT}
-
-    private enum EditorOperationType {CREATE, ADD, CONTENT, EXPORT}
-
-    private static final class EditorOperation {
-        private final EditorOperationType type;
-        private final @Nullable String page;
-        private final @Nullable EditorDialog dialog;
-        private final @Nullable ResourceLocation research;
-        private final long deadline = MinecraftTime() + EDITOR_RESPONSE_TIMEOUT_MS;
-        private long token, revision;
-        private boolean confirmed;
-
-        private EditorOperation(EditorOperationType type, @Nullable String page, @Nullable EditorDialog dialog) {
-            this.type = type;
-            this.page = page;
-            this.dialog = dialog;
-            this.research = dialog == null ? null : dialog.research;
-        }
-    }
-
-    private static final class EditorDialog {
-        private final EditorMode mode;
-        private @Nullable GuiTextField first, second;
-        private @Nullable ResearchJsonTextEditor editor;
-        private final ObjectArrayList<ResourceLocation> filtered = new ObjectArrayList<>();
-        private final ObjectArrayList<Language> languages = new ObjectArrayList<>();
-        private @Nullable ResourceLocation research;
-        private @Nullable String page;
-        private @Nullable String serverJson;
-        private String loadedJson = "", message = "";
-        private int language = -1, languageScroll, choiceScroll, worldX, worldY;
-        private boolean languagesOpen, failed, stale;
-        private double x, y, w, h;
-
-        private EditorDialog(EditorMode mode) {
-            this.mode = mode;
-        }
     }
 
     private void scrollThumb(double pointerY) {
@@ -2631,20 +2689,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     private void showToast(String text) {
         toast = text;
         toastUntil = MinecraftTime() + 2400;
-    }
-
-    private static String percentage(double fraction) {
-        return Math.round(Math.clamp(fraction, 0, 1) * 100) + "%";
-    }
-
-    private static int brighter(int color) {
-        return Math.min(255, Math.round(((color >> 16) & 255) * 1.07F)) << 16
-            | Math.min(255, Math.round(((color >> 8) & 255) * 1.07F)) << 8
-            | Math.min(255, Math.round((color & 255) * 1.07F));
-    }
-
-    private static String amount(AEKey key, long amount) {
-        return key.formatAmount(amount, AmountFormat.FULL);
     }
 
     private void icon(ResourceLocation id, double x, double y, double size) {
@@ -2781,93 +2825,49 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         FRAME.draw(x, y, w, h);
     }
 
-    private static void box(double x, double y, double w, double h, int background, int border) {
-        box(x, y, w, h, background, border, 1);
+    private enum EditorMode {PAGE, RESEARCH, CONTENT}
+
+    private enum EditorOperationType {CREATE, ADD, CONTENT, EXPORT}
+
+    private enum Kind {TEXT, GAP, HEADING, INFO, RESOURCE, REQUIRED, SLOTS, PROGRESS, REWARD}
+
+    private record ContextMenu(double x, double y, double worldX, double worldY, @Nullable ResourceLocation research) {
     }
 
-    private static void box(double x, double y, double w, double h, int background, int border, double size) {
-        fill(x, y, w, h, border);
-        fill(x + size, y + size, w - size * 2, h - size * 2, background);
-    }
+    private static final class EditorOperation {
+        private final EditorOperationType type;
+        private final @Nullable String page;
+        private final @Nullable EditorDialog dialog;
+        private final @Nullable ResourceLocation research;
+        private final long deadline = MinecraftTime() + EDITOR_RESPONSE_TIMEOUT_MS;
+        private long token, revision;
+        private boolean confirmed;
 
-    private static void bar(double x, double y, double w, double h, double fraction, int color) {
-        box(x, y, w, h, SLOT, LINE);
-        fill(x + 1, y + 1, (w - 2) * Math.clamp(fraction, 0, 1), h - 2, color);
-    }
-
-    private static void line(double x1, double y1, double x2, double y2, int color) {
-        fill(Math.min(x1, x2) - 1, Math.min(y1, y2) - 1, Math.abs(x2 - x1) + 2, Math.abs(y2 - y1) + 2, color);
-    }
-
-    private static void fill(double x, double y, double w, double h, int color) {
-        alphaFill(x, y, w, h, color, 1);
-    }
-
-    private static void alphaFill(double x, double y, double w, double h, int color, float alpha) {
-        if (w <= 0 || h <= 0) return;
-        GlStateManager.disableTexture2D();
-        GlStateManager.enableBlend();
-        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
-        var buffer = Tessellator.getInstance().getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        vertex(buffer, x, y + h, color, alpha);
-        vertex(buffer, x + w, y + h, color, alpha);
-        vertex(buffer, x + w, y, color, alpha);
-        vertex(buffer, x, y, color, alpha);
-        Tessellator.getInstance().draw();
-        GlStateManager.enableTexture2D();
-        GlStateManager.color(1, 1, 1, 1);
-    }
-
-    private static void vertex(BufferBuilder buffer, double x, double y, int color, float alpha) {
-        buffer.pos(x, y, 0).color((color >> 16) & 255, (color >> 8) & 255, color & 255, (int) (alpha * 255)).endVertex();
-    }
-
-    private static void polygon(double[] points, int color) {
-        polygon(points, points.length, color);
-    }
-
-    private static void polygon(double[] points, int count, int color) {
-        if (count < 6) return;
-        GlStateManager.disableTexture2D();
-        var buffer = Tessellator.getInstance().getBuffer();
-        buffer.begin(GL11.GL_POLYGON, DefaultVertexFormats.POSITION_COLOR);
-        for (int i = count - 2; i >= 0; i -= 2) vertex(buffer, points[i], points[i + 1], color, 1);
-        Tessellator.getInstance().draw();
-        GlStateManager.enableTexture2D();
-    }
-
-    private static void circle(double cx, double cy, double radius, int color) {
-        ring(cx, cy, radius, radius, color, 0, 1);
-    }
-
-    private static void ring(double cx, double cy, double radius, double thickness, int color, int progressColor, double fraction) {
-        GlStateManager.disableTexture2D();
-        var buffer = Tessellator.getInstance().getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        for (int i = 0; i < 64; i++) {
-            double a = -Math.PI / 2 + i * Math.PI / 32, b = a + Math.PI / 32, inner = radius - thickness;
-            int segment = progressColor != 0 && i < fraction * 64 ? progressColor : color;
-            vertex(buffer, cx + Math.cos(a) * inner, cy + Math.sin(a) * inner, segment, 1);
-            vertex(buffer, cx + Math.cos(b) * inner, cy + Math.sin(b) * inner, segment, 1);
-            vertex(buffer, cx + Math.cos(b) * radius, cy + Math.sin(b) * radius, segment, 1);
-            vertex(buffer, cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, segment, 1);
+        private EditorOperation(EditorOperationType type, @Nullable String page, @Nullable EditorDialog dialog) {
+            this.type = type;
+            this.page = page;
+            this.dialog = dialog;
+            this.research = dialog == null ? null : dialog.research;
         }
-        Tessellator.getInstance().draw();
-        GlStateManager.enableTexture2D();
     }
 
-    private static void texture(ResourceLocation resource, double x, double y, double w, double h, double u, double v, double sw, double sh, int tw, int th) {
-        Minecraft.getMinecraft().getTextureManager().bindTexture(resource);
-        GlStateManager.color(1, 1, 1, 1);
-        GlStateManager.enableBlend();
-        var buffer = Tessellator.getInstance().getBuffer();
-        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
-        buffer.pos(x, y + h, 0).tex(u / tw, (v + sh) / th).endVertex();
-        buffer.pos(x + w, y + h, 0).tex((u + sw) / tw, (v + sh) / th).endVertex();
-        buffer.pos(x + w, y, 0).tex((u + sw) / tw, v / th).endVertex();
-        buffer.pos(x, y, 0).tex(u / tw, v / th).endVertex();
-        Tessellator.getInstance().draw();
+    private static final class EditorDialog {
+        private final EditorMode mode;
+        private final ObjectArrayList<ResourceLocation> filtered = new ObjectArrayList<>();
+        private final ObjectArrayList<Language> languages = new ObjectArrayList<>();
+        private @Nullable GuiTextField first, second;
+        private @Nullable ResearchJsonTextEditor editor;
+        private @Nullable ResourceLocation research;
+        private @Nullable String page;
+        private @Nullable String serverJson;
+        private String loadedJson = "", message = "";
+        private int language = -1, languageScroll, choiceScroll, worldX, worldY;
+        private boolean languagesOpen, failed, stale;
+        private double x, y, w, h;
+
+        private EditorDialog(EditorMode mode) {
+            this.mode = mode;
+        }
     }
 
     private record Slice(ResourceLocation resource, int width, int height, int cut, int edge) {
@@ -2952,8 +2952,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
     }
 
-    private enum Kind {TEXT, GAP, HEADING, INFO, RESOURCE, REQUIRED, SLOTS, PROGRESS, REWARD}
-
     private record DetailRow(Kind kind, String label, String value, @Nullable List<GenericStack> items, double fraction,
                              double height, int color, double labelWidth, @Nullable RewardCard reward) {
         private DetailRow(Kind kind, String label, String value, @Nullable List<GenericStack> items, double fraction,
@@ -2986,4 +2984,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             this.chosen = chosen;
         }
     }
+
+
 }

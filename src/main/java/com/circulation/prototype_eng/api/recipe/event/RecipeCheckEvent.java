@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.api.recipe.event;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 
 import java.util.LinkedHashMap;
@@ -14,7 +14,8 @@ public final class RecipeCheckEvent extends RecipeEvent {
     }
 
     public void setParallelism(int value) {
-        if (phase() != Phase.PRE || value < 1) throw new IllegalArgumentException("Parallelism changes require a positive PRE value");
+        if (phase() != Phase.PRE || value < 1)
+            throw new IllegalArgumentException("Parallelism changes require a positive PRE value");
         var id = StandardMachineAttributes.PROCESS_PARALLELISM;
         var attributes = process().attributes();
         var previous = attributes.localSnapshot().get(id);
@@ -25,7 +26,8 @@ public final class RecipeCheckEvent extends RecipeEvent {
             }
 
             @Override
-            public void commit() {}
+            public void commit() {
+            }
 
             @Override
             public void rollback() {

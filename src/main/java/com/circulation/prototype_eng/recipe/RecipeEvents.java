@@ -1,23 +1,24 @@
 package com.circulation.prototype_eng.recipe;
 
-import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
+import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import org.jetbrains.annotations.Nullable;
 
 public final class RecipeEvents {
-    private RecipeEvents() {}
+    private RecipeEvents() {
+    }
 
     public static boolean present(RecipeProcess process) {
         var type = process.owner().type();
@@ -66,7 +67,8 @@ public final class RecipeEvents {
                 int current = step++;
                 if (stage == RecipeStage.START) {
                     if (current == 0) return dispatch(new RecipeCheckEvent(process, RecipeEvent.Phase.POST));
-                    if (current == 1 && !process.probing()) return dispatch(new RecipeStartEvent(process, RecipeEvent.Phase.POST));
+                    if (current == 1 && !process.probing())
+                        return dispatch(new RecipeStartEvent(process, RecipeEvent.Phase.POST));
                     return null;
                 }
                 if (current != 0) return null;
@@ -79,14 +81,19 @@ public final class RecipeEvents {
             public RequirementContinuation continuation() {
                 return continuation;
             }
+
             @Override
             public ProcessResult result() {
                 return ProcessResult.SUCCESS;
             }
+
             @Override
-            public void commit() {}
+            public void commit() {
+            }
+
             @Override
-            public void rollback() {}
+            public void rollback() {
+            }
         };
     }
 
@@ -102,7 +109,7 @@ public final class RecipeEvents {
     }
 
     public static @Nullable RecipeFailureEvent failure(RecipeProcess process, RecipeStage stage, ProcessResult result,
-                                                      boolean rejectedByStage) {
+                                                       boolean rejectedByStage) {
         return present(process) ? dispatch(new RecipeFailureEvent(process, stage, result, rejectedByStage)) : null;
     }
 }

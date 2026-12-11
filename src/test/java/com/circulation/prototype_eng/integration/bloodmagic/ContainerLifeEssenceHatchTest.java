@@ -29,7 +29,11 @@ import org.junit.jupiter.api.Test;
 import java.util.Objects;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ContainerLifeEssenceHatchTest {
     @Test
@@ -38,8 +42,15 @@ class ContainerLifeEssenceHatchTest {
         var world = new MenuWorld();
         var profile = new GameProfile(UUID.randomUUID(), "menu_test");
         var player = new EntityPlayer(world, profile) {
-            @Override public boolean isSpectator() { return false; }
-            @Override public boolean isCreative() { return false; }
+            @Override
+            public boolean isSpectator() {
+                return false;
+            }
+
+            @Override
+            public boolean isCreative() {
+                return false;
+            }
         };
         var tile = new BloodMagicHatchTile(BloodMagicHatchTile.Kind.LIFE_ESSENCE);
         tile.setWorld(world);
@@ -55,7 +66,7 @@ class ContainerLifeEssenceHatchTest {
         assertTrue(slot.isItemValid(stack));
         player.inventory.setInventorySlotContents(0, stack);
         int hotbar = menu.inventorySlots.indexOf(menu.inventorySlots.stream()
-            .filter(candidate -> candidate.inventory == player.inventory && candidate.getSlotIndex() == 0).findFirst().orElseThrow());
+                                                                    .filter(candidate -> candidate.inventory == player.inventory && candidate.getSlotIndex() == 0).findFirst().orElseThrow());
 
         menu.transferStackInSlot(player, hotbar);
         assertSame(orb, slot.getStack().getItem());
@@ -119,8 +130,15 @@ class ContainerLifeEssenceHatchTest {
             this.tier = new BloodOrb("menu_test", tier, 5000, 1);
         }
 
-        @Override public @Nullable Binding getBinding(ItemStack stack) { return owner; }
-        @Override public BloodOrb getOrb(ItemStack stack) { return tier; }
+        @Override
+        public @Nullable Binding getBinding(ItemStack stack) {
+            return owner;
+        }
+
+        @Override
+        public BloodOrb getOrb(ItemStack stack) {
+            return tier;
+        }
     }
 
     private static final class MenuWorld extends World {
@@ -131,10 +149,29 @@ class ContainerLifeEssenceHatchTest {
                 new WorldProviderSurface(), new Profiler(), false);
         }
 
-        @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
-        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
-        @Override public @NotNull BlockPos getSpawnPoint() { return BlockPos.ORIGIN; }
-        @Override public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) { return BlockPos.ORIGIN.equals(pos) ? tile : null; }
-        @Override public boolean isBlockModifiable(@NotNull EntityPlayer player, @NotNull BlockPos pos) { return true; }
+        @Override
+        protected @NotNull IChunkProvider createChunkProvider() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
+            return true;
+        }
+
+        @Override
+        public @NotNull BlockPos getSpawnPoint() {
+            return BlockPos.ORIGIN;
+        }
+
+        @Override
+        public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) {
+            return BlockPos.ORIGIN.equals(pos) ? tile : null;
+        }
+
+        @Override
+        public boolean isBlockModifiable(@NotNull EntityPlayer player, @NotNull BlockPos pos) {
+            return true;
+        }
     }
 }

@@ -11,7 +11,9 @@ import io.netty.buffer.ByteBuf;
 public final class CustomClientPacket extends ConnectionClientboundPacket {
     private CustomPacketPayload payload;
 
-    public CustomClientPacket() {}
+    public CustomClientPacket() {
+    }
+
     public CustomClientPacket(CustomPacketPayload payload) {
         this.payload = payload;
     }
@@ -20,13 +22,15 @@ public final class CustomClientPacket extends ConnectionClientboundPacket {
     protected void read(ByteBuf buffer) {
         payload = CustomPacketPayload.read(buffer, PacketDirection.CLIENTBOUND);
     }
+
     @Override
     protected void write(ByteBuf buffer) {
         payload.write(buffer);
     }
 
-    @Override protected void handleClientConnection(Object connection) {
+    @Override
+    protected void handleClientConnection(Object connection) {
         PacketRegistry.INSTANCE.require(payload.id(), PacketDirection.CLIENTBOUND)
-            .receive(payload.bytes(), new PacketContext(PacketDirection.CLIENTBOUND, PrototypeEngineering.proxy.customPacketPlayer()));
+                               .receive(payload.bytes(), new PacketContext(PacketDirection.CLIENTBOUND, PrototypeEngineering.proxy.customPacketPlayer()));
     }
 }

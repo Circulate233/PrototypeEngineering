@@ -20,6 +20,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConstructionEffectPayloadTest {
+    private static Layout layout(BlockPos anchor, boolean dismantle, long start, ConstructionArea area, int cells) {
+        return new Layout(anchor.toLong(), dismantle, start, ConstructionEffectPayload.wireTicks(cells), 1, area);
+    }
+
+    private static ConstructionEffectPayload roundTrip(ConstructionEffectPayload payload) {
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            ConstructionEffectPayload.write(buffer, payload);
+            assertEquals(ConstructionEffectPayload.bytes(payload), buffer.readableBytes());
+            assertTrue(buffer.readableBytes() <= ConstructionEffectPayload.MAX_BYTES);
+            return ConstructionEffectPayload.read(buffer);
+        } finally {
+            buffer.release();
+        }
+    }
+
     @Test
     void geometryRoundTripsAcrossNegativeChunkBoundaries() {
         for (var position : List.of(new BlockPos(-1, 67, -33), new BlockPos(-17, 67, -17),
@@ -53,10 +69,12 @@ class ConstructionEffectPayloadTest {
         var section = ConstructionEffectPayload.Section.at(origin);
         var area = new ConstructionArea(origin, origin.add(24, 15, 14));
         BitSet[] subsets = {new BitSet(), new BitSet(), new BitSet(), new BitSet()};
-        for (int x = 0; x < 25; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 15; z++) {
-            var position = origin.add(x, y, z);
-            subsets[ConstructionEffectPayload.Section.quadrant(position)].set(ConstructionEffectPayload.Section.index(position));
-        }
+        for (int x = 0; x < 25; x++)
+            for (int y = 0; y < 16; y++)
+                for (int z = 0; z < 15; z++) {
+                    var position = origin.add(x, y, z);
+                    subsets[ConstructionEffectPayload.Section.quadrant(position)].set(ConstructionEffectPayload.Section.index(position));
+                }
         int cells = 0;
         int encoded = 0;
         for (int quadrant = 0; quadrant < subsets.length; quadrant++) {
@@ -92,9 +110,9 @@ class ConstructionEffectPayloadTest {
         var layout = new Layout(position.toLong(), true, 90, ConstructionEffectPayload.wireTicks(3), 32, area);
         var snapshot = new ConstructionEffectPayload.Geometry(0, 1, 105, section, quadrant, true, layout,
             cells, fluids, groups, new BitSet(), List.of(
-                new ConstructionEffectPayload.RegionTime(0, 100),
-                new ConstructionEffectPayload.RegionTime(32, 101),
-                new ConstructionEffectPayload.RegionTime(63, 102)));
+            new ConstructionEffectPayload.RegionTime(0, 100),
+            new ConstructionEffectPayload.RegionTime(32, 101),
+            new ConstructionEffectPayload.RegionTime(63, 102)));
 
         var received = (ConstructionEffectPayload.Geometry) roundTrip(snapshot);
         assertArrayEquals(ids, received.cellGroups());
@@ -221,10 +239,6 @@ class ConstructionEffectPayloadTest {
         }
     }
 
-    private static Layout layout(BlockPos anchor, boolean dismantle, long start, ConstructionArea area, int cells) {
-        return new Layout(anchor.toLong(), dismantle, start, ConstructionEffectPayload.wireTicks(cells), 1, area);
-    }
-
     @Test
     void distanceUsesTheOuterBlockFacesAndTheNearestPointInThreeDimensions() {
         var area = new ConstructionArea(new BlockPos(-8, 63, -12), new BlockPos(17, 66, 11));
@@ -237,17 +251,5 @@ class ConstructionEffectPayloadTest {
         assertFalse(area.withinRenderDistance(0, 99.01, 0));
         assertTrue(area.withinRenderDistance(38, 64, 32));
         assertFalse(area.withinRenderDistance(42, 64, 36));
-    }
-
-    private static ConstructionEffectPayload roundTrip(ConstructionEffectPayload payload) {
-        ByteBuf buffer = Unpooled.buffer();
-        try {
-            ConstructionEffectPayload.write(buffer, payload);
-            assertEquals(ConstructionEffectPayload.bytes(payload), buffer.readableBytes());
-            assertTrue(buffer.readableBytes() <= ConstructionEffectPayload.MAX_BYTES);
-            return ConstructionEffectPayload.read(buffer);
-        } finally {
-            buffer.release();
-        }
     }
 }

@@ -2,13 +2,13 @@ package com.circulation.prototype_eng.integration.recipeimport.tconstruct;
 
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.tconstruct.AlloyRecipePool;
-import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 import slimeknights.tconstruct.library.TinkerRegistry;
 import slimeknights.tconstruct.library.smeltery.AlloyRecipe;
 

@@ -23,6 +23,11 @@ import thaumcraft.common.tiles.essentia.TileJarFillable;
 record EssentiaWorldStorage(WorldServer world, BlockPos pos, EnumFacing side)
     implements StackImportStrategy, StackExportStrategy, ExternalStorageStrategy {
 
+    private static int space(TileJarFillable jar, Aspect aspect, long amount) {
+        return amount > 0 && (jar.amount == 0 || jar.aspect == aspect) && jar.doesContainerAccept(aspect)
+            ? (int) Math.clamp(TileJarFillable.CAPACITY - jar.amount, 0L, amount) : 0;
+    }
+
     private @Nullable TileJarFillable jar() {
         if (side != EnumFacing.UP || !world.isBlockLoaded(pos)) return null;
         return world.getTileEntity(pos) instanceof TileJarFillable jar && !jar.isInvalid() ? jar : null;
@@ -44,7 +49,8 @@ record EssentiaWorldStorage(WorldServer world, BlockPos pos, EnumFacing side)
         long accepted = network.insert(key, moved, Actionable.MODULATE, source);
         if (accepted < moved) {
             int remaining = jar.addToContainer(aspect, (int) (moved - accepted));
-            if (remaining > 0) PrototypeEngineering.LOGGER.error("Failed to return {} essentia to jar at {}", remaining, pos);
+            if (remaining > 0)
+                PrototypeEngineering.LOGGER.error("Failed to return {} essentia to jar at {}", remaining, pos);
         }
         if (accepted == 0) return false;
         context.reduceOperationsRemaining(Math.max(1, accepted / key.getAmountPerOperation()));
@@ -64,7 +70,8 @@ record EssentiaWorldStorage(WorldServer world, BlockPos pos, EnumFacing side)
         int remainder = jar.addToContainer(essentia.aspect(), (int) extracted);
         if (remainder > 0) {
             long restored = network.insert(key, remainder, Actionable.MODULATE, source);
-            if (restored != remainder) PrototypeEngineering.LOGGER.error("Failed to return {} essentia to AE after exporting to {}", remainder - restored, pos);
+            if (restored != remainder)
+                PrototypeEngineering.LOGGER.error("Failed to return {} essentia to AE after exporting to {}", remainder - restored, pos);
         }
         return extracted - remainder;
     }
@@ -78,25 +85,23 @@ record EssentiaWorldStorage(WorldServer world, BlockPos pos, EnumFacing side)
             : accepted - jar.addToContainer(essentia.aspect(), accepted);
     }
 
-    private static int space(TileJarFillable jar, Aspect aspect, long amount) {
-        return amount > 0 && (jar.amount == 0 || jar.aspect == aspect) && jar.doesContainerAccept(aspect)
-            ? (int) Math.clamp(TileJarFillable.CAPACITY - jar.amount, 0L, amount) : 0;
-    }
-
     @Override
     public @Nullable MEStorage createWrapper(boolean extractableOnly, Runnable changed) {
         return jar() == null ? null : new JarPort(this, extractableOnly, changed);
     }
 
-    private record JarPort(EssentiaWorldStorage target, boolean extractableOnly, Runnable changed) implements MEStorage {
-        @Override public long insert(AEKey key, long amount, Actionable mode, IActionSource source) {
+    private record JarPort(EssentiaWorldStorage target, boolean extractableOnly,
+                           Runnable changed) implements MEStorage {
+        @Override
+        public long insert(AEKey key, long amount, Actionable mode, IActionSource source) {
             if (extractableOnly) return 0;
             long moved = target.push(key, amount, mode);
             if (moved > 0 && mode == Actionable.MODULATE) changed.run();
             return moved;
         }
 
-        @Override public long extract(AEKey key, long amount, Actionable mode, IActionSource source) {
+        @Override
+        public long extract(AEKey key, long amount, Actionable mode, IActionSource source) {
             var jar = target.jar();
             if (amount <= 0 || jar == null || !(key instanceof EssentiaKey essentia)) return 0;
             int moved = (int) Math.min(amount, jar.containerContains(essentia.aspect()));
@@ -107,11 +112,16 @@ record EssentiaWorldStorage(WorldServer world, BlockPos pos, EnumFacing side)
             return moved;
         }
 
-        @Override public void getAvailableStacks(KeyCounter out) {
+        @Override
+        public void getAvailableStacks(KeyCounter out) {
             var jar = target.jar();
-            if (jar != null && jar.aspect != null && jar.amount > 0) out.add(ThaumcraftIntegration.key(jar.aspect), jar.amount);
+            if (jar != null && jar.aspect != null && jar.amount > 0)
+                out.add(ThaumcraftIntegration.key(jar.aspect), jar.amount);
         }
 
-        @Override public ITextComponent getDescription() { return EssentiaKey.TYPE.getDescription(); }
+        @Override
+        public ITextComponent getDescription() {
+            return EssentiaKey.TYPE.getDescription();
+        }
     }
 }

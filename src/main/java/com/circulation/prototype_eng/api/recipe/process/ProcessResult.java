@@ -1,12 +1,12 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
-import java.util.Objects;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
-
-import java.util.List;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
+
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Expected business results. Argument lists are borrowed immutable values for the result's lifetime;
@@ -27,6 +27,11 @@ public sealed interface ProcessResult {
         return destructRecipe ? new Failure(message) : new Blocked(message, true);
     }
 
+    private static ITextComponent text(String reason, List<String> arguments, String json) {
+        return json.isEmpty() ? new TextComponentTranslation(reason, arguments.toArray())
+            : Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(json), "Process message");
+    }
+
     default boolean failed() {
         return this instanceof Failure || this instanceof Blocked blocked && blocked.failed();
     }
@@ -39,11 +44,6 @@ public sealed interface ProcessResult {
         };
     }
 
-    private static ITextComponent text(String reason, List<String> arguments, String json) {
-        return json.isEmpty() ? new TextComponentTranslation(reason, arguments.toArray())
-            : Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(json), "Process message");
-    }
-
     enum Success implements ProcessResult {INSTANCE}
 
     record Blocked(String reason, List<String> arguments, String messageJson, boolean failed) implements ProcessResult {
@@ -51,7 +51,8 @@ public sealed interface ProcessResult {
             Objects.requireNonNull(reason);
             Objects.requireNonNull(arguments);
             Objects.requireNonNull(messageJson);
-            if (!messageJson.isEmpty()) Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson), "Message JSON");
+            if (!messageJson.isEmpty())
+                Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson), "Message JSON");
         }
 
         public Blocked(String reason, List<String> arguments, String messageJson) {
@@ -71,7 +72,6 @@ public sealed interface ProcessResult {
         }
 
 
-
         public Blocked(String reason) {
             this(reason, ObjectLists.emptyList());
         }
@@ -82,7 +82,8 @@ public sealed interface ProcessResult {
             Objects.requireNonNull(reason);
             Objects.requireNonNull(arguments);
             Objects.requireNonNull(messageJson);
-            if (!messageJson.isEmpty()) Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson), "Message JSON");
+            if (!messageJson.isEmpty())
+                Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson), "Message JSON");
         }
 
         public Failure(String reason, List<String> arguments) {
@@ -92,7 +93,6 @@ public sealed interface ProcessResult {
         public Failure(ITextComponent message) {
             this("", List.of(), ITextComponent.Serializer.componentToJson(message));
         }
-
 
 
         public Failure(String reason) {

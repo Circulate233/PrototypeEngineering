@@ -97,6 +97,13 @@ public final class BinomialSampler {
             : Long.bitCount(random.nextLong() >>> (Long.SIZE - n)));
     }
 
+    private static double stirlingCorrection(int k) {
+        if (k < STIRLING_CORRECTIONS.length) return STIRLING_CORRECTIONS[k];
+        double inverse = 1 / (k + 1.0);
+        double square = inverse * inverse;
+        return (1.0 / 12 - (1.0 / 360 - square / 1260) * square) * inverse;
+    }
+
     /**
      * Stable log1p keeps tiny p meaningful even when 1-p rounds to one. The descending tail stops
      * below double precision, as in Boost's inversion, rather than looping after CDF roundoff.
@@ -277,13 +284,6 @@ public final class BinomialSampler {
                 }
             }
         }
-    }
-
-    private static double stirlingCorrection(int k) {
-        if (k < STIRLING_CORRECTIONS.length) return STIRLING_CORRECTIONS[k];
-        double inverse = 1 / (k + 1.0);
-        double square = inverse * inverse;
-        return (1.0 / 12 - (1.0 / 360 - square / 1260) * square) * inverse;
     }
 
     /**

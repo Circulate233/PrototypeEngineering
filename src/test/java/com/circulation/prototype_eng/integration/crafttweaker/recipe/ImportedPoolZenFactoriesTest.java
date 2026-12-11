@@ -13,12 +13,12 @@ import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import org.junit.jupiter.api.Test;
 import stanhebben.zenscript.ZenModule;
 import stanhebben.zenscript.ZenParsedFile;
+import stanhebben.zenscript.ZenTokener;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 import stanhebben.zenscript.impl.GenericCompileEnvironment;
 import stanhebben.zenscript.impl.GenericErrorLogger;
 import stanhebben.zenscript.impl.GenericRegistry;
-import stanhebben.zenscript.ZenTokener;
 import stanhebben.zenscript.symbols.SymbolType;
 
 import java.io.ByteArrayOutputStream;
@@ -61,13 +61,13 @@ class ImportedPoolZenFactoriesTest {
             var declaration = declarations.get(i);
             var type = Class.forName(declaration.zenClassName());
             var factory = Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> method.getName().equals("create") && method.getParameterCount() == 4)
-                .findFirst().orElseThrow();
+                                .filter(method -> method.getName().equals("create") && method.getParameterCount() == 4)
+                                .findFirst().orElseThrow();
             var callback = factory.getParameterTypes()[3];
             if (callbacks.add(callback)) registry.registerNativeClass(callback);
             registry.registerNativeClass(type);
             var handler = Arrays.stream(callback.getMethods()).filter(method -> Modifier.isAbstract(method.getModifiers()))
-                .findFirst().orElseThrow();
+                                .findFirst().orElseThrow();
             script.append("import ").append(type.getAnnotation(ZenClass.class).value()).append(" as Imported").append(i).append(";\n");
             body.append("var pool").append(i).append(" = Imported").append(i).append(".create(\"expanded_imports:")
                 .append(declaration.modid()).append('_').append(i).append("\", \"pool.title\", \"v1\", function(");

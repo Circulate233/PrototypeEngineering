@@ -45,7 +45,8 @@ public record RewardGroup(ResourceLocation id, ObjectList<RewardChild> children,
         var rendered = new ObjectArrayList<RewardPresentation>(children.size());
         for (var child : children) {
             rendered.add(switch (child) {
-                case RewardChild.Item item -> new ItemRewardPresentation(new GenericStack(item.resource(), item.amount()));
+                case RewardChild.Item item ->
+                    new ItemRewardPresentation(new GenericStack(item.resource(), item.amount()));
                 case RewardChild.Event event -> new TextRewardPresentation(event.id().toString());
             });
         }

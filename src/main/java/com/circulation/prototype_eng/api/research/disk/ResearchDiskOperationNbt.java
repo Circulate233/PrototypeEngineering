@@ -1,11 +1,11 @@
 package com.circulation.prototype_eng.api.research.disk;
 
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
-import com.circulation.prototype_eng.api.research.ResearchDataCenters;
-import com.circulation.prototype_eng.api.research.download.ResearchDownloadMaterial;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
-import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryFragmentNbt;
+import com.circulation.prototype_eng.api.research.ResearchDataCenters;
 import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryFragment;
+import com.circulation.prototype_eng.api.research.delivery.ItemDeliveryFragmentNbt;
+import com.circulation.prototype_eng.api.research.download.ResearchDownloadMaterial;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;

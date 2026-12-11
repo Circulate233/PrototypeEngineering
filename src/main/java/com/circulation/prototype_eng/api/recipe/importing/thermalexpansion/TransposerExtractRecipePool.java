@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class TransposerExtractRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int energy, int secondaryChance);
-    }
-
     @SuppressWarnings("unused")
     public TransposerExtractRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class TransposerExtractRecipePool extends ImportedRecipePool {
     @Override
     public TransposerExtractRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new TransposerExtractRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int energy, int secondaryChance);
     }
 }

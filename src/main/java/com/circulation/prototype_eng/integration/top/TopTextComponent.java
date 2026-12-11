@@ -27,19 +27,26 @@ public final class TopTextComponent implements IElement {
     public int getID() {
         return elementId;
     }
+
     @Override
     public void toBytes(ByteBuf data) {
         TextComponents.writeToPacket(new PacketBuffer(data), text);
     }
-    @Override @SideOnly(Side.CLIENT)
+
+    @Override
+    @SideOnly(Side.CLIENT)
     public void render(int x, int y) {
         Minecraft.getMinecraft().fontRenderer.drawString(text.getFormattedText(), x, y, 0xff5555);
     }
-    @Override @SideOnly(Side.CLIENT)
+
+    @Override
+    @SideOnly(Side.CLIENT)
     public int getWidth() {
         return Minecraft.getMinecraft().fontRenderer.getStringWidth(text.getFormattedText());
     }
-    @Override @SideOnly(Side.CLIENT)
+
+    @Override
+    @SideOnly(Side.CLIENT)
     public int getHeight() {
         return Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT;
     }

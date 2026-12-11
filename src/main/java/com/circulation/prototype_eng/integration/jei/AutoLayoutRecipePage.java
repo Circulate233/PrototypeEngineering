@@ -1,15 +1,15 @@
 package com.circulation.prototype_eng.integration.jei;
 
 import ae2.api.client.AEKeyRendering;
-import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
-import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiPatternRecipe;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDecorator;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiRenderOptions;
 import com.circulation.prototype_eng.api.client.jei.JeiSlot;
+import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiVisuals;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiPage;
@@ -315,8 +315,10 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 for (var slot : explanation.icons()) {
                     int y = geometry.informationY + slot.y();
                     switch (slot.ingredient()) {
-                        case JeiRecipeDisplay.BloodMagic blood -> JeiBloodMagicIngredients.slot(layout, bloodSlot++, blood, slot.x(), y);
-                        case JeiRecipeDisplay.Starlight starlight -> JeiStarlightIngredients.slot(layout, starlightSlot++, starlight, slot.x(), y);
+                        case JeiRecipeDisplay.BloodMagic blood ->
+                            JeiBloodMagicIngredients.slot(layout, bloodSlot++, blood, slot.x(), y);
+                        case JeiRecipeDisplay.Starlight starlight ->
+                            JeiStarlightIngredients.slot(layout, starlightSlot++, starlight, slot.x(), y);
                     }
                 }
             }
@@ -345,7 +347,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             }
             resources(minecraft, panels.inputGroups(panel), geometry.inputs);
             resources(minecraft, panels.outputGroups(panel), geometry.outputs);
-            for (var slot : explanation.icons()) EMPTY_SLOT.draw(minecraft, slot.x(), geometry.informationY + slot.y(), 18, 18);
+            for (var slot : explanation.icons())
+                EMPTY_SLOT.draw(minecraft, slot.x(), geometry.informationY + slot.y(), 18, 18);
             var elements6 = explanation.paragraphs();
             for (int index6 = 0; index6 < elements6.size(); index6++) {
                 var paragraph = elements6.get(index6);

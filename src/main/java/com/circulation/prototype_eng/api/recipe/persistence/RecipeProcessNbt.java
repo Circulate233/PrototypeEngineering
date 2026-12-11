@@ -101,14 +101,6 @@ public final class RecipeProcessNbt {
         stableStructure = source.stableStructure;
     }
 
-    /**
-     * Rebinds frozen codecs to an updated definition of the same recipe. Custom validators must
-     * accept the new definition; their captured callbacks are retained unchanged.
-     */
-    public RecipeProcessNbt withRecipe(MachineRecipe recipe) {
-        return recipe == this.recipe ? this : new RecipeProcessNbt(this, recipe);
-    }
-
     public static Builder builder(MachineRecipe recipe, String revision) {
         return new Builder(recipe, revision);
     }
@@ -173,6 +165,14 @@ public final class RecipeProcessNbt {
         }
         return new CrossRecipeBatch.Timing(new UUID(tag.getLong("Most"), tag.getLong("Least")),
             tag.getInteger("Duration"), tag.getInteger("Parallelism"), tag.getInteger("MaterialOffset"), offsets);
+    }
+
+    /**
+     * Rebinds frozen codecs to an updated definition of the same recipe. Custom validators must
+     * accept the new definition; their captured callbacks are retained unchanged.
+     */
+    public RecipeProcessNbt withRecipe(MachineRecipe recipe) {
+        return recipe == this.recipe ? this : new RecipeProcessNbt(this, recipe);
     }
 
     /**

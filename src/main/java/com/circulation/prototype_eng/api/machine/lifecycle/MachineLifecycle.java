@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.api.machine.lifecycle;
 
-import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;

@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.tconstruct;
 
 import com.circulation.prototype_eng.api.recipe.importing.tconstruct.AlloyRecipePool;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeCreateCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import crafttweaker.annotations.ZenRegister;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;

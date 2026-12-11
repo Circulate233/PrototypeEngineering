@@ -1,19 +1,19 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.thaumcraft;
 
-import com.circulation.prototype_eng.api.recipe.importing.thaumcraft.InfusionRecipePool;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thaumcraft.InfusionRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
+import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.minecraft.CraftTweakerMC;
 import crafttweaker.mc1120.data.NBTConverter;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.item.ItemStack;
-import thaumcraft.api.aspects.AspectList;
-import crafttweaker.annotations.ZenRegister;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
+import thaumcraft.api.aspects.AspectList;
 
 @SuppressWarnings("unused")
 @ZenRegister

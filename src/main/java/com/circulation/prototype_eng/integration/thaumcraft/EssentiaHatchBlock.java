@@ -33,7 +33,22 @@ public final class EssentiaHatchBlock extends HatchBlock<EssentiaHatchTile> impl
         setDefaultState(getOrientationStrategy().setFacing(blockState.getBaseState(), EnumFacing.DOWN));
     }
 
-    @Override public IOrientationStrategy getOrientationStrategy() { return OrientationStrategies.facing(); }
+    static @Nullable Aspect singleAspect(@Nullable AspectList aspects) {
+        return aspects == null || aspects.size() != 1 ? null : aspects.getAspects()[0];
+    }
+
+    private static TextComponentTranslation aspectName(@Nullable Aspect aspect) {
+        return new TextComponentTranslation(aspect == null ? "chat.prototype_eng.essentia_hatch.none" : aspect.getName());
+    }
+
+    private static boolean canEdit(EntityPlayer player, BlockPos pos, EnumFacing face, ItemStack held) {
+        return player.world.isBlockModifiable(player, pos) && player.canPlayerEdit(pos, face, held);
+    }
+
+    @Override
+    public IOrientationStrategy getOrientationStrategy() {
+        return OrientationStrategies.facing();
+    }
 
     @Override
     protected EssentiaHatchTile createHatch(World world, IBlockState state) {
@@ -42,7 +57,10 @@ public final class EssentiaHatchBlock extends HatchBlock<EssentiaHatchTile> impl
         return tile;
     }
 
-    @Override protected NBTTagCompound itemDropData(EssentiaHatchTile tile) { return tile.saveForItemDrop(); }
+    @Override
+    protected NBTTagCompound itemDropData(EssentiaHatchTile tile) {
+        return tile.saveForItemDrop();
+    }
 
     @Override
     public boolean applyLabel(EntityPlayer player, BlockPos pos, EnumFacing face, ItemStack stack) {
@@ -89,17 +107,5 @@ public final class EssentiaHatchBlock extends HatchBlock<EssentiaHatchTile> impl
                 new TextComponentTranslation("chat.prototype_eng.essentia_hatch.face." + tile.getForward().getName())));
         }
         return true;
-    }
-
-    static @Nullable Aspect singleAspect(@Nullable AspectList aspects) {
-        return aspects == null || aspects.size() != 1 ? null : aspects.getAspects()[0];
-    }
-
-    private static TextComponentTranslation aspectName(@Nullable Aspect aspect) {
-        return new TextComponentTranslation(aspect == null ? "chat.prototype_eng.essentia_hatch.none" : aspect.getName());
-    }
-
-    private static boolean canEdit(EntityPlayer player, BlockPos pos, EnumFacing face, ItemStack held) {
-        return player.world.isBlockModifiable(player, pos) && player.canPlayerEdit(pos, face, held);
     }
 }

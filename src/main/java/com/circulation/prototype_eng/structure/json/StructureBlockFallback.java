@@ -7,7 +7,8 @@ final class StructureBlockFallback {
     static final ResourceLocation BEDROCK = new ResourceLocation("minecraft", "bedrock");
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/structures");
 
-    private StructureBlockFallback() {}
+    private StructureBlockFallback() {
+    }
 
     static void report(StructureJsonParameters location, ResourceLocation block, RuntimeException failure) {
         LOGGER.log(System.Logger.Level.WARNING, location.source() + " " + location.path()

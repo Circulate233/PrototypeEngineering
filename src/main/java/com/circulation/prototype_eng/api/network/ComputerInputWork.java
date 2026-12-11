@@ -22,7 +22,6 @@ import java.util.List;
  */
 @SuppressWarnings("DataFlowIssue")
 public final class ComputerInputWork implements MachineLifecycleListener {
-    private static final ResourceLocation SYSTEM_ID = new ResourceLocation("prototype_eng", "computer_input_work");
     public static final ComponentType<MachineInstance, ComputerInputWork> TYPE = new ComponentType<>(
         new ResourceLocation("prototype_eng", "computer_input_recipes"), ComputerInputWork::new,
         List.of(new ComponentSystem<>() {
@@ -64,6 +63,7 @@ public final class ComputerInputWork implements MachineLifecycleListener {
             return work;
         }
     };
+    private static final ResourceLocation SYSTEM_ID = new ResourceLocation("prototype_eng", "computer_input_work");
     private final MachineInstance owner;
     private final List<ComputerInputRecipe> recipes;
     private final RecipeProcess[] processes;

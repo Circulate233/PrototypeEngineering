@@ -41,6 +41,14 @@ public final class MachineComputerComponents implements MachineLifecycleListener
     private NetworkComputerComponentInventory cached;
     private long compositionVersion;
 
+    private MachineComputerComponents(MachineInstance owner,
+                                      NetworkComputerComponentRegistry registry,
+                                      @Nullable Function<MachineInstance, Sources> source) {
+        this.owner = owner;
+        this.registry = registry;
+        this.source = source;
+    }
+
     /**
      * Compares component identity, quantity and supply; material balances and reservations do not change composition.
      */
@@ -58,6 +66,19 @@ public final class MachineComputerComponents implements MachineLifecycleListener
                 || a.definition().concurrencyPerItem() != b.definition().concurrencyPerItem()) return false;
         }
         return true;
+    }
+
+    public static ComponentType<MachineInstance, MachineComputerComponents> component(ResourceLocation id, NetworkComputerComponentRegistry registry) {
+        return new ComponentType<>(id, owner -> new MachineComputerComponents(owner, registry, null), List.of());
+    }
+
+    /**
+     * Special hosts supply stable views of their physical slots, sharing the underlying StorageContext across aliases.
+     */
+    @SuppressWarnings("unused") // Public external warehouse source.
+    public static ComponentType<MachineInstance, MachineComputerComponents> component(ResourceLocation id, NetworkComputerComponentRegistry registry,
+                                                                                      Function<MachineInstance, Sources> source) {
+        return new ComponentType<>(id, owner -> new MachineComputerComponents(owner, registry, source), List.of());
     }
 
     public long compositionVersion() {
@@ -135,27 +156,6 @@ public final class MachineComputerComponents implements MachineLifecycleListener
         observed.clear();
         bindings = null;
         dirty = true;
-    }
-
-    private MachineComputerComponents(MachineInstance owner,
-                                      NetworkComputerComponentRegistry registry,
-                                      @Nullable Function<MachineInstance, Sources> source) {
-        this.owner = owner;
-        this.registry = registry;
-        this.source = source;
-    }
-
-    public static ComponentType<MachineInstance, MachineComputerComponents> component(ResourceLocation id, NetworkComputerComponentRegistry registry) {
-        return new ComponentType<>(id, owner -> new MachineComputerComponents(owner, registry, null), List.of());
-    }
-
-    /**
-     * Special hosts supply stable views of their physical slots, sharing the underlying StorageContext across aliases.
-     */
-    @SuppressWarnings("unused") // Public external warehouse source.
-    public static ComponentType<MachineInstance, MachineComputerComponents> component(ResourceLocation id, NetworkComputerComponentRegistry registry,
-                                                                                      Function<MachineInstance, Sources> source) {
-        return new ComponentType<>(id, owner -> new MachineComputerComponents(owner, registry, source), List.of());
     }
 
     /**

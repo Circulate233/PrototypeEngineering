@@ -1,11 +1,8 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
-import com.circulation.prototype_eng.recipe.RecipeEvents;
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import java.util.BitSet;
-import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.overlay.RecipeOverlays;
 import com.circulation.prototype_eng.api.recipe.probability.ChanceMath;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -21,6 +18,8 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveState;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
+import com.circulation.prototype_eng.recipe.RecipeEvents;
+import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -30,13 +29,53 @@ import net.minecraft.nbt.NBTTagString;
 import net.minecraftforge.common.util.Constants;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.BitSet;
 import java.util.List;
 import java.util.Set;
 
-/** Final products belong to a single execution, including END retries and reloads. */
+/**
+ * Final products belong to a single execution, including END retries and reloads.
+ */
 public final class RecipeOutputs {
-    private record Plan(Set<String> paths, List<GenericStack> inputs, List<GenericStack> stacks, BitSet voidable) {}
     private @Nullable Plan plan;
+
+    private static <C> void collect(RecipeProcess process, RecipeRequirement<C> declaration, @Nullable RequirementPath parent,
+                                    Set<String> paths, List<GenericStack> outputs, Set<GenericStack> voidable) {
+        if (declaration.type() != RecipeRequirements.SELECTIVE && declaration.type() != RecipeRequirements.RESOURCES
+            && declaration.type() != RecipeRequirements.RANDOM_AMOUNT) return;
+        var path = declaration.path(parent);
+        var overlays = process.components().get(RecipeOverlays.TYPE);
+        var requirement = overlays == null ? declaration : overlays.resolve(declaration, path);
+        if (requirement.type() == RecipeRequirements.SELECTIVE && requirement.payload() instanceof SelectiveRequirement selective) {
+            var state = process.components().get(SelectiveState.TYPE);
+            var choice = state == null ? null : state.selection(path);
+            if (choice != null && choice.index() >= 0)
+                collect(process, selective.candidates().get(choice.index()), path, paths, outputs, voidable);
+            return;
+        }
+        if (requirement.type() == RecipeRequirements.RANDOM_AMOUNT && requirement.payload() instanceof RandomResourceAmount range && !range.input()) {
+            paths.add(path.toString());
+            long count = range.sample(process.random("amount:" + path), RecipeParallelism.effective(process));
+            if (count > 0) outputs.add(new GenericStack(range.key(), count));
+            return;
+        }
+        if (requirement.type() != RecipeRequirements.RESOURCES || !(requirement.payload() instanceof ResourceRequirement resource))
+            return;
+        paths.add(path.toString());
+        if (resource.outputs().isEmpty() && resource.randomOutputs() == null) return;
+        String salt = "resource:" + path + ":" + RecipeStage.END;
+        int parallel = RecipeParallelism.effective(process);
+        double chance = resource.chance().effective(process);
+        long times = chance == 100 ? parallel : ChanceMath.sampleTimes(process.random(salt), parallel, chance, process.probabilityTuning());
+        var amounts = ResourceRequirementSystem.scaled(resource.outputs(), times);
+        if (resource.randomOutputs() != null && resource.randomOutputs().hasOutputs())
+            ResourceRequirementSystem.randomOutputs(process, resource.randomOutputs(), salt, times, amounts);
+        for (var entry : amounts.object2LongEntrySet()) {
+            var value = new GenericStack(entry.getKey(), entry.getLongValue());
+            outputs.add(value);
+            if (resource.voidExcessOutputs()) voidable.add(value);
+        }
+    }
 
     public boolean owns(RequirementPath path) {
         return plan != null && plan.paths.contains(path.toString());
@@ -72,42 +111,6 @@ public final class RecipeOutputs {
         var policy = new BitSet(outputs.size());
         for (int i = 0; i < outputs.size(); i++) if (voidable.contains(outputs.get(i))) policy.set(i);
         plan = new Plan(paths, process.heldInputs(), List.copyOf(outputs), policy);
-    }
-
-    private static <C> void collect(RecipeProcess process, RecipeRequirement<C> declaration, @Nullable RequirementPath parent,
-                                    Set<String> paths, List<GenericStack> outputs, Set<GenericStack> voidable) {
-        if (declaration.type() != RecipeRequirements.SELECTIVE && declaration.type() != RecipeRequirements.RESOURCES
-            && declaration.type() != RecipeRequirements.RANDOM_AMOUNT) return;
-        var path = declaration.path(parent);
-        var overlays = process.components().get(RecipeOverlays.TYPE);
-        var requirement = overlays == null ? declaration : overlays.resolve(declaration, path);
-        if (requirement.type() == RecipeRequirements.SELECTIVE && requirement.payload() instanceof SelectiveRequirement selective) {
-            var state = process.components().get(SelectiveState.TYPE);
-            var choice = state == null ? null : state.selection(path);
-            if (choice != null && choice.index() >= 0) collect(process, selective.candidates().get(choice.index()), path, paths, outputs, voidable);
-            return;
-        }
-        if (requirement.type() == RecipeRequirements.RANDOM_AMOUNT && requirement.payload() instanceof RandomResourceAmount range && !range.input()) {
-            paths.add(path.toString());
-            long count = range.sample(process.random("amount:" + path), RecipeParallelism.effective(process));
-            if (count > 0) outputs.add(new GenericStack(range.key(), count));
-            return;
-        }
-        if (requirement.type() != RecipeRequirements.RESOURCES || !(requirement.payload() instanceof ResourceRequirement resource)) return;
-        paths.add(path.toString());
-        if (resource.outputs().isEmpty() && resource.randomOutputs() == null) return;
-        String salt = "resource:" + path + ":" + RecipeStage.END;
-        int parallel = RecipeParallelism.effective(process);
-        double chance = resource.chance().effective(process);
-        long times = chance == 100 ? parallel : ChanceMath.sampleTimes(process.random(salt), parallel, chance, process.probabilityTuning());
-        var amounts = ResourceRequirementSystem.scaled(resource.outputs(), times);
-        if (resource.randomOutputs() != null && resource.randomOutputs().hasOutputs())
-            ResourceRequirementSystem.randomOutputs(process, resource.randomOutputs(), salt, times, amounts);
-        for (var entry : amounts.object2LongEntrySet()) {
-            var value = new GenericStack(entry.getKey(), entry.getLongValue());
-            outputs.add(value);
-            if (resource.voidExcessOutputs()) voidable.add(value);
-        }
     }
 
     public RequirementTransaction deliver(RecipeProcess process) {
@@ -157,7 +160,11 @@ public final class RecipeOutputs {
         var stacks = codec.readStacks(entries);
         ResourceRequirement.validateStacks(stacks);
         var policy = new BitSet(stacks.size());
-        for (int i = 0; i < entries.tagCount(); i++) if (entries.getCompoundTagAt(i).getBoolean("VoidExcess")) policy.set(i);
+        for (int i = 0; i < entries.tagCount(); i++)
+            if (entries.getCompoundTagAt(i).getBoolean("VoidExcess")) policy.set(i);
         plan = new Plan(paths, List.copyOf(codec.readStacks(tag.getTagList("Inputs", Constants.NBT.TAG_COMPOUND))), stacks, policy);
+    }
+
+    private record Plan(Set<String> paths, List<GenericStack> inputs, List<GenericStack> stacks, BitSet voidable) {
     }
 }

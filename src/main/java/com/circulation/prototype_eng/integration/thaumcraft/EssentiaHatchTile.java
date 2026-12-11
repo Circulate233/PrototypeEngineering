@@ -25,8 +25,8 @@ import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
-import net.minecraft.world.WorldServer;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -52,20 +52,45 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
     private @Nullable Aspect clientLabel;
 
     @SuppressWarnings("unused") // Forge loads tiles through the no-argument constructor.
-    public EssentiaHatchTile() { this(true); }
+    public EssentiaHatchTile() {
+        this(true);
+    }
 
     EssentiaHatchTile(boolean input) {
         this.input = input;
         storage = createStorage();
     }
 
+    private static @Nullable Aspect aspect(@Nullable AEKey key) {
+        return key == null ? null : (Aspect) key.getReadOnlyStack();
+    }
+
+    private static void packageEssentia(List<GenericStack> stacks, List<ItemStack> drops) {
+        for (var stack : stacks) GenericResourcePackageItem.addDrop(stack.what(), stack.amount(), drops);
+    }
+
+    private static void writeAspect(PacketBuffer data, @Nullable Aspect aspect) {
+        data.writeString(aspect == null ? "" : aspect.getTag());
+    }
+
     private UnboundedResourceBuffer createStorage() {
         return new UnboundedResourceBuffer(ThaumcraftIntegration.keyType(), ThaumcraftIntegration.capacity(), () -> dirty.set(true));
     }
 
-    @Override public @Nullable UnboundedResourceBuffer input() { return input ? storage : null; }
-    @Override public @Nullable UnboundedResourceBuffer output() { return input ? null : storage; }
-    @Override public boolean isValid() { return !isInvalid() && storage.isValid(); }
+    @Override
+    public @Nullable UnboundedResourceBuffer input() {
+        return input ? storage : null;
+    }
+
+    @Override
+    public @Nullable UnboundedResourceBuffer output() {
+        return input ? null : storage;
+    }
+
+    @Override
+    public boolean isValid() {
+        return !isInvalid() && storage.isValid();
+    }
 
     int capacity() {
         return world != null && world.isRemote ? clientCapacity : ThaumcraftIntegration.capacity();
@@ -89,15 +114,29 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         return !isInvalid() && storage.setInsertionFilter(aspect == null ? null : ThaumcraftIntegration.key(aspect));
     }
 
-    private static @Nullable Aspect aspect(@Nullable AEKey key) {
-        return key == null ? null : (Aspect) key.getReadOnlyStack();
+    @Override
+    public boolean isConnectable(@Nullable EnumFacing face) {
+        return face == getForward() && !isInvalid();
     }
 
-    @Override public boolean isConnectable(@Nullable EnumFacing face) { return face == getForward() && !isInvalid(); }
-    @Override public boolean canInputFrom(EnumFacing face) { return input && isConnectable(face); }
-    @Override public boolean canOutputTo(EnumFacing face) { return !input && isConnectable(face); }
-    @Override public void setSuction(Aspect aspect, int amount) { }
-    @Override public int getMinimumSuction() { return RESERVOIR_SUCTION; }
+    @Override
+    public boolean canInputFrom(EnumFacing face) {
+        return input && isConnectable(face);
+    }
+
+    @Override
+    public boolean canOutputTo(EnumFacing face) {
+        return !input && isConnectable(face);
+    }
+
+    @Override
+    public void setSuction(Aspect aspect, int amount) {
+    }
+
+    @Override
+    public int getMinimumSuction() {
+        return RESERVOIR_SUCTION;
+    }
 
     @Override
     public boolean onCasterRightClick(World world, ItemStack caster, EntityPlayer player, BlockPos clicked, EnumFacing face, EnumHand hand) {
@@ -127,7 +166,9 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         }
     }
 
-    private int reservoirSuction() { return label() == null ? RESERVOIR_SUCTION : FILTERED_SUCTION; }
+    private int reservoirSuction() {
+        return label() == null ? RESERVOIR_SUCTION : FILTERED_SUCTION;
+    }
 
     @Override
     public @Nullable Aspect getEssentiaType(EnumFacing face) {
@@ -142,7 +183,8 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
             if (filter != null) {
                 return (requested == null || requested == aspect(filter)) && storage.availableAmount(filter) > 0 ? aspect(filter) : null;
             }
-            if (requested != null) return storage.availableAmount(ThaumcraftIntegration.key(requested)) > 0 ? requested : null;
+            if (requested != null)
+                return storage.availableAmount(ThaumcraftIntegration.key(requested)) > 0 ? requested : null;
             return aspect(storage.firstAvailableKey());
         } finally {
             context.unlock();
@@ -176,7 +218,8 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
     }
 
     private int transfer(AEKey key, long amount, Actionable mode, boolean insert, boolean exact) {
-        if (amount <= 0 || isInvalid() || input != insert || world != null && world.isRemote && mode == Actionable.MODULATE) return 0;
+        if (amount <= 0 || isInvalid() || input != insert || world != null && world.isRemote && mode == Actionable.MODULATE)
+            return 0;
         var context = storage.context();
         if (!context.tryOrdinaryLock()) return 0;
         try {
@@ -258,34 +301,6 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         return super.getCapability(capability, side);
     }
 
-    private record Port(EssentiaHatchTile tile, EnumFacing side) implements MEStorage {
-        @Override public long insert(AEKey key, long amount, Actionable mode, IActionSource source) {
-            return tile.canInputFrom(side) ? tile.transfer(key, amount, mode, true, false) : 0;
-        }
-
-        @Override public long extract(AEKey key, long amount, Actionable mode, IActionSource source) {
-            return tile.canOutputTo(side) ? tile.transfer(key, amount, mode, false, false) : 0;
-        }
-
-        @Override public void getAvailableStacks(KeyCounter out) {
-            var context = tile.storage.context();
-            if (!tile.canOutputTo(side) || !context.tryOrdinaryLock()) return;
-            try {
-                var filter = tile.storage.insertionFilter();
-                if (filter == null) {
-                    for (var entry : tile.storage.snapshot().available().object2LongEntrySet()) out.add(entry.getKey(), entry.getLongValue());
-                } else {
-                    long amount = tile.storage.availableAmount(filter);
-                    if (amount > 0) out.add(filter, amount);
-                }
-            } finally {
-                context.unlock();
-            }
-        }
-
-        @Override public ITextComponent getDescription() { return ThaumcraftIntegration.keyType().getDescription(); }
-    }
-
     @Override
     public void saveAdditional(@NotNull NBTTagCompound tag) {
         super.saveAdditional(tag);
@@ -342,12 +357,19 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         }
     }
 
-    private static void packageEssentia(List<GenericStack> stacks, List<ItemStack> drops) {
-        for (var stack : stacks) GenericResourcePackageItem.addDrop(stack.what(), stack.amount(), drops);
+    @Override
+    protected void setRemoved() {
+        storage.context().invalidate();
+        flushChanges();
+        super.setRemoved();
     }
 
-    @Override protected void setRemoved() { storage.context().invalidate(); flushChanges(); super.setRemoved(); }
-    @Override protected void onChunkUnloaded() { storage.context().invalidate(); flushChanges(); super.onChunkUnloaded(); }
+    @Override
+    protected void onChunkUnloaded() {
+        storage.context().invalidate();
+        flushChanges();
+        super.onChunkUnloaded();
+    }
 
     @Override
     protected void clearRemoved() {
@@ -377,10 +399,6 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         }
     }
 
-    private static void writeAspect(PacketBuffer data, @Nullable Aspect aspect) {
-        data.writeString(aspect == null ? "" : aspect.getTag());
-    }
-
     @Override
     protected boolean readFromStream(ByteBuf data) {
         boolean redraw = super.readFromStream(data);
@@ -392,5 +410,40 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
         clientAspect = Aspect.getAspect(packet.readString(Short.MAX_VALUE));
         clientLabel = Aspect.getAspect(packet.readString(Short.MAX_VALUE));
         return redraw;
+    }
+
+    private record Port(EssentiaHatchTile tile, EnumFacing side) implements MEStorage {
+        @Override
+        public long insert(AEKey key, long amount, Actionable mode, IActionSource source) {
+            return tile.canInputFrom(side) ? tile.transfer(key, amount, mode, true, false) : 0;
+        }
+
+        @Override
+        public long extract(AEKey key, long amount, Actionable mode, IActionSource source) {
+            return tile.canOutputTo(side) ? tile.transfer(key, amount, mode, false, false) : 0;
+        }
+
+        @Override
+        public void getAvailableStacks(KeyCounter out) {
+            var context = tile.storage.context();
+            if (!tile.canOutputTo(side) || !context.tryOrdinaryLock()) return;
+            try {
+                var filter = tile.storage.insertionFilter();
+                if (filter == null) {
+                    for (var entry : tile.storage.snapshot().available().object2LongEntrySet())
+                        out.add(entry.getKey(), entry.getLongValue());
+                } else {
+                    long amount = tile.storage.availableAmount(filter);
+                    if (amount > 0) out.add(filter, amount);
+                }
+            } finally {
+                context.unlock();
+            }
+        }
+
+        @Override
+        public ITextComponent getDescription() {
+            return ThaumcraftIntegration.keyType().getDescription();
+        }
     }
 }

@@ -24,6 +24,11 @@ final class ManaHatchRenderer extends TileEntitySpecialRenderer<ManaHatchTile> {
     private static final double SURFACE_TOP = 12 / 16.0 - 1.0 / 1024;
     private final FloatBuffer color = BufferUtils.createFloatBuffer(4);
 
+    private static int currentShader() {
+        return OpenGlHelper.openGL21 ? GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
+            : ARBShaderObjects.glGetHandleARB(ARBShaderObjects.GL_PROGRAM_OBJECT_ARB);
+    }
+
     @Override
     public void render(@NotNull ManaHatchTile tile, double x, double y, double z, float partialTicks, int destroyStage, float alpha) {
         int amount = tile.getCurrentMana();
@@ -80,10 +85,5 @@ final class ManaHatchRenderer extends TileEntitySpecialRenderer<ManaHatchTile> {
             GlStateManager.bindTexture(previousTexture);
             GlStateManager.setActiveTexture(activeTexture);
         }
-    }
-
-    private static int currentShader() {
-        return OpenGlHelper.openGL21 ? GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
-            : ARBShaderObjects.glGetHandleARB(ARBShaderObjects.GL_PROGRAM_OBJECT_ARB);
     }
 }

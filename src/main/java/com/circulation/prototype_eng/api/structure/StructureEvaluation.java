@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.structure;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 

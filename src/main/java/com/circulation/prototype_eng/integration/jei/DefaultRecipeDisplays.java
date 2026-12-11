@@ -3,17 +3,17 @@ package com.circulation.prototype_eng.integration.jei;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
-import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
-import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
+import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import com.circulation.prototype_eng.localization.JeiText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -119,7 +119,8 @@ public class DefaultRecipeDisplays {
 
     private static void addLifeEssence(JeiRecipeDisplay.Builder display, JeiRecipeDisplay.Role role,
                                        int amount, boolean perTick, JeiText timing) {
-        if (amount > 0) display.bloodMagic(new JeiRecipeDisplay.BloodMagic(null, role, amount, perTick, 0, List.of(of(timing))));
+        if (amount > 0)
+            display.bloodMagic(new JeiRecipeDisplay.BloodMagic(null, role, amount, perTick, 0, List.of(of(timing))));
     }
 
     private static void addStarlight(JeiRecipeDisplay.Builder display, JeiRecipeDisplay.Role role, int amount, JeiText timing) {

@@ -24,17 +24,11 @@ import java.util.UUID;
  * Real server-player single-slot material writes, backed by exact vanilla player-file evidence.
  */
 public final class MinecraftResearchDownloadInventory implements ResearchDownloadInventory {
-    @Override
-    public boolean machineInventory() {
-        return false;
-    }
-
     static final String STORE = "download_material_receipts";
     private static final String NAMESPACE = "prototype_eng";
     private final EntityPlayerMP player;
     private final InventoryPlayer inventory;
     private final MinecraftServer server;
-
     public MinecraftResearchDownloadInventory(EntityPlayerMP player) {
         this.player = player;
         inventory = player.inventory;
@@ -77,6 +71,11 @@ public final class MinecraftResearchDownloadInventory implements ResearchDownloa
         if (receipt.status() != ResearchDownloadMaterial.Status.COMMITTED) {
             throw new IllegalStateException("Download material receipt is not committed");
         }
+    }
+
+    @Override
+    public boolean machineInventory() {
+        return false;
     }
 
     @Override

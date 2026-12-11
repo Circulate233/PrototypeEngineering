@@ -1,15 +1,16 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
-import crafttweaker.annotations.ZenRegister;
-import ae2.api.integrations.igtooltip.TooltipContext;
 import ae2.api.integrations.igtooltip.TooltipBuilder;
-import stanhebben.zenscript.annotations.*;
+import ae2.api.integrations.igtooltip.TooltipContext;
 import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistry;
 import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
+import crafttweaker.annotations.ZenRegister;
+import crafttweaker.mc1120.data.NBTConverter;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
-import crafttweaker.mc1120.data.NBTConverter;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Locale;
 import java.util.Objects;

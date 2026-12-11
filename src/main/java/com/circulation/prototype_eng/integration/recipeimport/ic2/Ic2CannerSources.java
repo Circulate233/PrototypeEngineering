@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.integration.recipeimport.ic2;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.CannerBottleRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.ic2.CannerEnrichRecipePool;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
@@ -43,8 +43,8 @@ public final class Ic2CannerSources {
     }
 
     static List<MachineRecipe> bottles(ResourceLocation poolId,
-        Iterable<? extends ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack>> sources,
-        @Nullable CannerBottleRecipePool.OnCreate onCreate) {
+                                       Iterable<? extends ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack>> sources,
+                                       @Nullable CannerBottleRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack>>();
         sources.forEach(ordered::add);
         ordered.sort(Comparator.comparing(source -> inputKey(source.getInput().container) + inputKey(source.getInput().fill)
@@ -65,8 +65,8 @@ public final class Ic2CannerSources {
     }
 
     static List<MachineRecipe> enrichments(ResourceLocation poolId,
-        Iterable<? extends ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack>> sources,
-        @Nullable CannerEnrichRecipePool.OnCreate onCreate) {
+                                           Iterable<? extends ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack>> sources,
+                                           @Nullable CannerEnrichRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack>>();
         sources.forEach(ordered::add);
         ordered.sort(Comparator.comparing(source -> source.getInput().fluid.writeToNBT(new NBTTagCompound())
@@ -87,7 +87,7 @@ public final class Ic2CannerSources {
     }
 
     private static RecipeBuilder bottle(ResourceLocation id,
-        ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack> source) {
+                                        ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack> source) {
         var recipe = new RecipeBuilder(id, 200);
         var resources = new ResourceRequirement(List.of(), List.of(), List.of(),
             List.of(RecipeImportSupport.item(source.getOutput())), false, ResourceChance.ALWAYS, null, List.of(),
@@ -99,7 +99,7 @@ public final class Ic2CannerSources {
     }
 
     private static RecipeBuilder enrich(ResourceLocation id,
-        ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack> source) {
+                                        ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack> source) {
         var recipe = new RecipeBuilder(id, 200);
         var resources = new ResourceRequirement(List.of(RecipeImportSupport.fluid(source.getInput().fluid)), List.of(), List.of(),
             List.of(RecipeImportSupport.fluid(source.getOutput())), false, ResourceChance.ALWAYS, null, List.of(),

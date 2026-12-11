@@ -1,12 +1,11 @@
 package com.circulation.prototype_eng.api.research.delivery;
 
-import org.jetbrains.annotations.Nullable;
-
 import ae2.api.stacks.AEKey;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
 import net.minecraft.nbt.NBTTagCompound;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 

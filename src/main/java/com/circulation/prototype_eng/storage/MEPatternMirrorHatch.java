@@ -27,6 +27,37 @@ import java.util.List;
  * this binding; replacement never redirects acquired work or cleanup to another assembly.
  */
 public final class MEPatternMirrorHatch implements ResourceHatch {
+    private static final ResourceStorage.ReservationCapture INVALID_CAPTURE = new ResourceStorage.ReservationCapture() {
+        @Override
+        public boolean advance(RecipeWorkBudget budget) {
+            return true;
+        }
+
+        @Override
+        public ReservationResult result() {
+            return ReservationResult.INVALID_STORAGE;
+        }
+
+        @Override
+        public long amount() {
+            return 0;
+        }
+
+        @Override
+        public boolean hasObligations() {
+            return false;
+        }
+
+        @Override
+        public boolean cancel(RecipeWorkBudget budget) {
+            return true;
+        }
+
+        @Override
+        public ResourceReservation.Resolution resolution() {
+            return ResourceReservation.Resolution.ROLLED_BACK;
+        }
+    };
     private final MEPatternAssemblyStorage source;
     private final StorageAlias output;
     private volatile boolean active = true;
@@ -79,100 +110,6 @@ public final class MEPatternMirrorHatch implements ResourceHatch {
         captured = new Partitions(source.inputPartitions(), source.inputColor());
         partitions = captured;
         return captured;
-    }
-
-    private final class Partitions {
-        private final List<? extends ResourceHatch> original;
-        private final AEColor color;
-        private final ResourceInputGroup group;
-        private final List<ResourceHatch> ports;
-        private final @Nullable ResourceStorage input;
-
-        private Partitions(List<? extends ResourceHatch> original, AEColor color) {
-            this.original = original;
-            this.color = color;
-            group = new ResourceInputGroup(color);
-            var captured = new ObjectArrayList<ResourceHatch>(original.size());
-            ResourceStorage rootInput = null;
-            var sourceInput = source.input();
-            for (int index = 0; index < original.size(); index++) {
-                var port = new Port(original.get(index), this);
-                captured.add(port);
-                if (port.input.delegate == sourceInput) rootInput = port.input;
-            }
-            ports = captured;
-            input = rootInput;
-        }
-
-        private boolean current() {
-            return source.inputPartitions() == original && source.inputColor() == color;
-        }
-    }
-
-    private final class Port implements ResourceHatch, ResourceRecipeObserver {
-        private final ResourceHatch original;
-        private final ResourceRecipeObserver observer;
-        private final Partitions publication;
-        private final ResourceInputGroup group;
-        private final StorageAlias input;
-
-        private Port(ResourceHatch original, Partitions publication) {
-            this.original = original;
-            observer = (ResourceRecipeObserver) original;
-            this.publication = publication;
-            group = original.inputGroup();
-            input = new StorageAlias(original.input(), this);
-        }
-
-        @Override
-        public ResourceInputGroup inputGroup() {
-            return group;
-        }
-
-        @Override
-        public boolean sharedInput() {
-            return original.sharedInput();
-        }
-
-        @Override
-        public ResourceStorage input() {
-            return input;
-        }
-
-        @Override
-        public @NotNull ResourceStorage output() {
-            return output;
-        }
-
-        @Override
-        public boolean isValid() {
-            return active && publication.current() && original.isValid();
-        }
-
-        @Override
-        public Object observerIdentity() {
-            return observer.observerIdentity();
-        }
-
-        @Override
-        public void attached(RecipeProcess process) {
-            observer.attached(process);
-        }
-
-        @Override
-        public void detached(RecipeProcess process) {
-            observer.detached(process);
-        }
-
-        @Override
-        public void inputsCommitted(RecipeProcess process, RecipeStage stage, AEKey2LongMap amounts) {
-            observer.inputsCommitted(process, stage, amounts);
-        }
-
-        @Override
-        public void stageCommitted(RecipeProcess process, RecipeStage stage) {
-            observer.stageCommitted(process, stage);
-        }
     }
 
     private record StorageAlias(ResourceStorage delegate, ResourceHatch access) implements ResourceStorage {
@@ -410,35 +347,97 @@ public final class MEPatternMirrorHatch implements ResourceHatch {
         }
     }
 
-    private static final ResourceStorage.ReservationCapture INVALID_CAPTURE = new ResourceStorage.ReservationCapture() {
-        @Override
-        public boolean advance(RecipeWorkBudget budget) {
-            return true;
+    private final class Partitions {
+        private final List<? extends ResourceHatch> original;
+        private final AEColor color;
+        private final ResourceInputGroup group;
+        private final List<ResourceHatch> ports;
+        private final @Nullable ResourceStorage input;
+
+        private Partitions(List<? extends ResourceHatch> original, AEColor color) {
+            this.original = original;
+            this.color = color;
+            group = new ResourceInputGroup(color);
+            var captured = new ObjectArrayList<ResourceHatch>(original.size());
+            ResourceStorage rootInput = null;
+            var sourceInput = source.input();
+            for (int index = 0; index < original.size(); index++) {
+                var port = new Port(original.get(index), this);
+                captured.add(port);
+                if (port.input.delegate == sourceInput) rootInput = port.input;
+            }
+            ports = captured;
+            input = rootInput;
+        }
+
+        private boolean current() {
+            return source.inputPartitions() == original && source.inputColor() == color;
+        }
+    }
+
+    private final class Port implements ResourceHatch, ResourceRecipeObserver {
+        private final ResourceHatch original;
+        private final ResourceRecipeObserver observer;
+        private final Partitions publication;
+        private final ResourceInputGroup group;
+        private final StorageAlias input;
+
+        private Port(ResourceHatch original, Partitions publication) {
+            this.original = original;
+            observer = (ResourceRecipeObserver) original;
+            this.publication = publication;
+            group = original.inputGroup();
+            input = new StorageAlias(original.input(), this);
         }
 
         @Override
-        public ReservationResult result() {
-            return ReservationResult.INVALID_STORAGE;
+        public ResourceInputGroup inputGroup() {
+            return group;
         }
 
         @Override
-        public long amount() {
-            return 0;
+        public boolean sharedInput() {
+            return original.sharedInput();
         }
 
         @Override
-        public boolean hasObligations() {
-            return false;
+        public ResourceStorage input() {
+            return input;
         }
 
         @Override
-        public boolean cancel(RecipeWorkBudget budget) {
-            return true;
+        public @NotNull ResourceStorage output() {
+            return output;
         }
 
         @Override
-        public ResourceReservation.Resolution resolution() {
-            return ResourceReservation.Resolution.ROLLED_BACK;
+        public boolean isValid() {
+            return active && publication.current() && original.isValid();
         }
-    };
+
+        @Override
+        public Object observerIdentity() {
+            return observer.observerIdentity();
+        }
+
+        @Override
+        public void attached(RecipeProcess process) {
+            observer.attached(process);
+        }
+
+        @Override
+        public void detached(RecipeProcess process) {
+            observer.detached(process);
+        }
+
+        @Override
+        public void inputsCommitted(RecipeProcess process, RecipeStage stage, AEKey2LongMap amounts) {
+            observer.inputsCommitted(process, stage, amounts);
+        }
+
+        @Override
+        public void stageCommitted(RecipeProcess process, RecipeStage stage) {
+            observer.stageCommitted(process, stage);
+        }
+    }
 }

@@ -33,7 +33,7 @@ public final class ProbeInfoRegistry {
     }
 
     public synchronized <T extends TileEntity> void registerBlockEntity(Class<T> type, Mode mode, ServerDataProvider<? super T> dataProvider,
-                                                                       BodyProvider<? super T> bodyProvider) {
+                                                                        BodyProvider<? super T> bodyProvider) {
         requireRegistration();
         Objects.requireNonNull(type, "Block entity type");
         var registration = new Registration<T>("tile:" + type.getName(), mode, dataProvider, bodyProvider);
@@ -115,14 +115,16 @@ public final class ProbeInfoRegistry {
         if (target instanceof MachineControllerHost host && context.serverData().hasKey(MACHINE_TYPE, Constants.NBT.TAG_STRING)) {
             var type = new ResourceLocation(context.serverData().getString(MACHINE_TYPE));
             var registration = machines.get(type);
-            if (registration == null) throw new IllegalStateException("Unregistered captured tooltip machine type: " + type);
+            if (registration == null)
+                throw new IllegalStateException("Unregistered captured tooltip machine type: " + type);
             registration.buildTooltip(host, context, tooltip, providers);
         }
     }
 
     public enum Mode {APPEND, REPLACE}
 
-    private record Registration<T>(String scope, Mode mode, ServerDataProvider<? super T> dataProvider, BodyProvider<? super T> bodyProvider) {
+    private record Registration<T>(String scope, Mode mode, ServerDataProvider<? super T> dataProvider,
+                                   BodyProvider<? super T> bodyProvider) {
         private Registration {
             Objects.requireNonNull(mode, "Display mode");
             Objects.requireNonNull(dataProvider, "Server data provider");

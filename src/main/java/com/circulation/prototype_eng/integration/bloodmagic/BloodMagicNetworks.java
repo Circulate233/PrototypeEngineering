@@ -16,7 +16,8 @@ public final class BloodMagicNetworks {
     private static final Reference2ObjectOpenHashMap<World, Long2ObjectOpenHashMap<EnumMap<WillType, BloodMagicBalance>>> AURAS =
         new Reference2ObjectOpenHashMap<>();
 
-    private BloodMagicNetworks() {}
+    private BloodMagicNetworks() {
+    }
 
     static BloodMagicBalance soul(UUID owner) {
         return SOULS.computeIfAbsent(owner, ignored -> new BloodMagicBalance());

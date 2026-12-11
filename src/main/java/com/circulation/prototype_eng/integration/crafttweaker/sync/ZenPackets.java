@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.crafttweaker.sync;
 
-import com.circulation.prototype_eng.api.sync.PacketDirection;
 import com.circulation.prototype_eng.api.sync.PacketCodec;
+import com.circulation.prototype_eng.api.sync.PacketDirection;
 import com.circulation.prototype_eng.api.sync.PacketRegistry;
 import com.circulation.prototype_eng.api.sync.PacketType;
 import crafttweaker.annotations.ZenRegister;
@@ -13,13 +13,16 @@ import stanhebben.zenscript.annotations.ZenMethod;
 @ZenRegister
 @ZenClass("mods.prototype_eng.sync.Packets")
 public final class ZenPackets {
-    private ZenPackets() {}
+    private ZenPackets() {
+    }
 
-    @ZenMethod public static ZenPacketType registerClientbound(String id, ZenPacketHandler handler) {
+    @ZenMethod
+    public static ZenPacketType registerClientbound(String id, ZenPacketHandler handler) {
         return register(id, PacketDirection.CLIENTBOUND, handler);
     }
 
-    @ZenMethod public static ZenPacketType registerServerbound(String id, ZenPacketHandler handler) {
+    @ZenMethod
+    public static ZenPacketType registerServerbound(String id, ZenPacketHandler handler) {
         return register(id, PacketDirection.SERVERBOUND, handler);
     }
 
@@ -27,7 +30,8 @@ public final class ZenPackets {
     @SuppressWarnings("unchecked")
     public static ZenPacketType get(String id) {
         var type = PacketRegistry.INSTANCE.require(new ResourceLocation(id));
-        if (type.payloadType() != byte[].class) throw new IllegalArgumentException("Packet does not use the script buffer codec: " + id);
+        if (type.payloadType() != byte[].class)
+            throw new IllegalArgumentException("Packet does not use the script buffer codec: " + id);
         return new ZenPacketType((PacketType<byte[]>) type);
     }
 
@@ -37,7 +41,9 @@ public final class ZenPackets {
             public void encode(PacketBuffer buffer, byte[] value) {
                 buffer.writeBytes(value);
             }
-            @Override public byte[] decode(PacketBuffer buffer) {
+
+            @Override
+            public byte[] decode(PacketBuffer buffer) {
                 var bytes = new byte[buffer.readableBytes()];
                 buffer.readBytes(bytes);
                 return bytes;

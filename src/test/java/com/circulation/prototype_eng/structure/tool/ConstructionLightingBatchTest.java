@@ -34,6 +34,10 @@ class ConstructionLightingBatchTest {
         Bootstrap.register();
     }
 
+    private static void write(TestChunk chunk, ConstructionLightingBatch batch, BlockPos pos, IBlockState after) {
+        assertTrue(ConstructionPlacement.write(chunk.getWorld(), pos, chunk, chunk.getBlockState(pos), after, batch));
+    }
+
     @Test
     void intermediateWritesAndRollbackUseTheFinalChunkStateAtAFullCoordinate() {
         var world = new TestWorld();
@@ -191,10 +195,6 @@ class ConstructionLightingBatchTest {
         assertTrue(other.checks.isEmpty());
         assertTrue(other.notifications.isEmpty());
         assertFalse(batch.hasPending());
-    }
-
-    private static void write(TestChunk chunk, ConstructionLightingBatch batch, BlockPos pos, IBlockState after) {
-        assertTrue(ConstructionPlacement.write(chunk.getWorld(), pos, chunk, chunk.getBlockState(pos), after, batch));
     }
 
     private record LightCheck(EnumSkyBlock type, BlockPos pos) {

@@ -128,8 +128,8 @@ public final class PreviewEmbeddedInput {
     }
 
     private static final class Active {
-        private GuiScreen host;
         private final StructurePreviewPanel panel;
+        private GuiScreen host;
         private int x, y;
         private long touched;
 

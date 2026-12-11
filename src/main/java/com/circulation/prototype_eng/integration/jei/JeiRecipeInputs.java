@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
@@ -13,6 +11,7 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.input.Mouse;
 
 /**

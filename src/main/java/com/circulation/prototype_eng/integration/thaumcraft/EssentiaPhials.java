@@ -25,6 +25,10 @@ final class EssentiaPhials implements ContainerItemStrategy<EssentiaKey, Essenti
         return aspect != null && aspects.getAmount(aspect) == AMOUNT ? aspect : null;
     }
 
+    private static @Nullable Context find(EntityPlayer player, int slot, ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() == ItemsTC.phial ? new Context(player, slot) : null;
+    }
+
     @Override
     public @Nullable GenericStack getContainedStack(ItemStack stack) {
         var aspect = filledAspect(stack);
@@ -41,10 +45,6 @@ final class EssentiaPhials implements ContainerItemStrategy<EssentiaKey, Essenti
         return find(player, slot, player.inventory.getStackInSlot(slot));
     }
 
-    private static @Nullable Context find(EntityPlayer player, int slot, ItemStack stack) {
-        return !stack.isEmpty() && stack.getItem() == ItemsTC.phial ? new Context(player, slot) : null;
-    }
-
     @Override
     public long extract(Context context, EssentiaKey key, long amount, Actionable mode) {
         var stack = context.stack();
@@ -56,14 +56,26 @@ final class EssentiaPhials implements ContainerItemStrategy<EssentiaKey, Essenti
     @Override
     public long insert(Context context, EssentiaKey key, long amount, Actionable mode) {
         var stack = context.stack();
-        if (stack.isEmpty() || stack.getItem() != ItemsTC.phial || stack.getMetadata() != 0 || !context.accepts(amount, mode)) return 0;
+        if (stack.isEmpty() || stack.getItem() != ItemsTC.phial || stack.getMetadata() != 0 || !context.accepts(amount, mode))
+            return 0;
         if (mode == Actionable.MODULATE) context.replaceOne(stack, ItemPhial.makeFilledPhial(key.aspect()));
         return AMOUNT;
     }
 
-    @Override public void playFillSound(EntityPlayer player, EssentiaKey key) { player.playSound(SoundsTC.jar, 1, 1); }
-    @Override public void playEmptySound(EntityPlayer player, EssentiaKey key) { player.playSound(SoundsTC.jar, 1, 1); }
-    @Override public @Nullable GenericStack getExtractableContent(Context context) { return getContainedStack(context.stack()); }
+    @Override
+    public void playFillSound(EntityPlayer player, EssentiaKey key) {
+        player.playSound(SoundsTC.jar, 1, 1);
+    }
+
+    @Override
+    public void playEmptySound(EntityPlayer player, EssentiaKey key) {
+        player.playSound(SoundsTC.jar, 1, 1);
+    }
+
+    @Override
+    public @Nullable GenericStack getExtractableContent(Context context) {
+        return getContainedStack(context.stack());
+    }
 
     record Context(EntityPlayer player, int slot) {
         ItemStack stack() {

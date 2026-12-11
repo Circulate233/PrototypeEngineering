@@ -12,8 +12,8 @@ import net.minecraft.util.ResourceLocation;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenMethod;
 
-import java.util.List;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * An author's declaration table. Same-name definitions affect subsequent lookups only; consumers
@@ -42,6 +42,12 @@ public final class ZenRecipeBindings {
     @ZenMethod
     public static synchronized ZenRecipeBindings scope(String id) {
         return SCOPES.computeIfAbsent(ZenRecipeSupport.id(id), _ -> new ZenRecipeBindings());
+    }
+
+    private static List<ZenRecipe> currentRecipes(List<ZenRecipePool> pools) {
+        var result = new ObjectArrayList<ZenRecipe>();
+        for (int i = 0; i < pools.size(); i++) result.addAll(pools.get(i).recipes());
+        return result;
     }
 
     private void requireDeclarations() {
@@ -158,12 +164,6 @@ public final class ZenRecipeBindings {
         frozen = true;
     }
 
-    private static List<ZenRecipe> currentRecipes(List<ZenRecipePool> pools) {
-        var result = new ObjectArrayList<ZenRecipe>();
-        for (int i = 0; i < pools.size(); i++) result.addAll(pools.get(i).recipes());
-        return result;
-    }
-
     private void installCodecs(List<ZenRecipe> current, List<ZenRecipe> history) {
         var codecs = new ObjectArrayList<RecipeProcessNbt>(current.size() + history.size());
         for (int i = 0; i < current.size(); i++) codecs.add(current.get(i).codec());
@@ -171,7 +171,9 @@ public final class ZenRecipeBindings {
         resolver.install(resolver.prepare(resolver.snapshot(), codecs));
     }
 
-    /** Initial declarations for this scope; running hosts use the recipe source's canonical resolver. */
+    /**
+     * Initial declarations for this scope; running hosts use the recipe source's canonical resolver.
+     */
     public RecipeProcessCodecs resolver() {
         return resolver;
     }

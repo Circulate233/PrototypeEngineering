@@ -38,7 +38,8 @@ record GasInventoryAdapter(GenericInternalInventory inventory) implements IGasHa
         if (execute) inventory.beginBatch();
         try {
             for (int slot = 0, size = inventory.size(); slot < size && remaining > 0; slot++) {
-                if (!(inventory.getKey(slot) instanceof GasKey key) || selected != null && !selected.equals(key)) continue;
+                if (!(inventory.getKey(slot) instanceof GasKey key) || selected != null && !selected.equals(key))
+                    continue;
                 long extracted = inventory.extract(slot, key, remaining, mode);
                 if (extracted > 0) {
                     selected = key;

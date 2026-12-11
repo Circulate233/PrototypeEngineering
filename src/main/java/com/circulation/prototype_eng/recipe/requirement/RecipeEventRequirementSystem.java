@@ -11,6 +11,17 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransacti
 import java.util.Objects;
 
 public final class RecipeEventRequirementSystem implements RecipeRequirementSystem<RecipeEventRequirement> {
+    private static RequirementTransaction acquire(RecipeProcess process, RecipeRequirement<RecipeEventRequirement> requirement,
+                                                  RecipeStage stage) {
+        if (process.probing() || requirement.payload().stage() != stage) return RequirementTransaction.SUCCESS;
+        try {
+            return Objects.requireNonNull(requirement.payload().handler().acquire(process, stage), "Recipe event transaction");
+        } catch (RuntimeException | Error failure) {
+            PrototypeEngineering.LOGGER.error("Recipe event {} failed for {} at {}", requirement.id(), process.recipe().id(), stage, failure);
+            throw failure;
+        }
+    }
+
     @Override
     public Object crossRecipeTickIo(RecipeEventRequirement payload) {
         return payload.stage() == RecipeStage.TICK ? payload : null;
@@ -29,16 +40,5 @@ public final class RecipeEventRequirementSystem implements RecipeRequirementSyst
     @Override
     public RequirementTransaction end(RecipeProcess process, RecipeRequirement<RecipeEventRequirement> requirement) {
         return acquire(process, requirement, RecipeStage.END);
-    }
-
-    private static RequirementTransaction acquire(RecipeProcess process, RecipeRequirement<RecipeEventRequirement> requirement,
-                                                  RecipeStage stage) {
-        if (process.probing() || requirement.payload().stage() != stage) return RequirementTransaction.SUCCESS;
-        try {
-            return Objects.requireNonNull(requirement.payload().handler().acquire(process, stage), "Recipe event transaction");
-        } catch (RuntimeException | Error failure) {
-            PrototypeEngineering.LOGGER.error("Recipe event {} failed for {} at {}", requirement.id(), process.recipe().id(), stage, failure);
-            throw failure;
-        }
     }
 }

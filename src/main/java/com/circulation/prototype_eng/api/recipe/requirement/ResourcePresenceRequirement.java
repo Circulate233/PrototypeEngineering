@@ -6,7 +6,9 @@ import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import java.util.List;
 import java.util.Objects;
 
-/** START availability checks shared by all parallels, without consuming or retaining resources. */
+/**
+ * START availability checks shared by all parallels, without consuming or retaining resources.
+ */
 public record ResourcePresenceRequirement(ResourceRequirement resources) {
     public ResourcePresenceRequirement {
         Objects.requireNonNull(resources, "Presence resources");

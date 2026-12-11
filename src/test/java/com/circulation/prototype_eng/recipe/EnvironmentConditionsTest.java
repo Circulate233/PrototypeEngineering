@@ -33,11 +33,30 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnvironmentConditionsTest {
     private static final ResourceLocation CONDITION = new ResourceLocation("fixture", "condition");
     private static final BlockPos CONTROLLER = new BlockPos(35, 74, -12);
+
+    private static void assertBlocked(MachineInstance machine, RecipeRequirement<?> requirement, RecipeText reason) {
+        var result = assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.probeStart(process(machine, requirement)));
+        assertEquals(reason.getTranslationKey(), result.reason());
+    }
+
+    private static RecipeProcess process(MachineInstance machine, RecipeRequirement<?>... conditions) {
+        return new RecipeProcess(machine, new MachineRecipe(new ResourceLocation("fixture", "recipe"), 1, List.of(conditions)), 1);
+    }
+
+    private static MachineInstance machine(EnvironmentWorld world) {
+        var machine = new MachineInstance();
+        new MachineLifecycle(machine, new Host(world, new MachineIdentity(CONDITION, 17, CONTROLLER), Thread.currentThread()),
+            new MachineLifecycleRegistry());
+        return machine;
+    }
 
     @Test
     void coordinatePresetsUseTheControllerAndNeedNoHatches() {
@@ -90,24 +109,12 @@ class EnvironmentConditionsTest {
         assertBlocked(new MachineInstance(), EnvironmentConditions.day(CONDITION), RecipeText.EnvironmentUnavailable);
     }
 
-    private static void assertBlocked(MachineInstance machine, RecipeRequirement<?> requirement, RecipeText reason) {
-        var result = assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.probeStart(process(machine, requirement)));
-        assertEquals(reason.getTranslationKey(), result.reason());
-    }
-
-    private static RecipeProcess process(MachineInstance machine, RecipeRequirement<?>... conditions) {
-        return new RecipeProcess(machine, new MachineRecipe(new ResourceLocation("fixture", "recipe"), 1, List.of(conditions)), 1);
-    }
-
-    private static MachineInstance machine(EnvironmentWorld world) {
-        var machine = new MachineInstance();
-        new MachineLifecycle(machine, new Host(world, new MachineIdentity(CONDITION, 17, CONTROLLER), Thread.currentThread()),
-            new MachineLifecycleRegistry());
-        return machine;
-    }
-
-    private record Host(EnvironmentWorld world, MachineIdentity identity, Thread owner) implements MachineLifecycleHost {
-        @Override public void requireServerThread() { assertSame(owner, Thread.currentThread()); }
+    private record Host(EnvironmentWorld world, MachineIdentity identity,
+                        Thread owner) implements MachineLifecycleHost {
+        @Override
+        public void requireServerThread() {
+            assertSame(owner, Thread.currentThread());
+        }
     }
 
     private static final class EnvironmentWorld extends World {
@@ -123,15 +130,40 @@ class EnvironmentConditionsTest {
             provider.setDimension(17);
         }
 
-        @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
-        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
-        @Override public @NotNull Biome getBiome(@NotNull BlockPos pos) {
+        @Override
+        protected @NotNull IChunkProvider createChunkProvider() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
+            return true;
+        }
+
+        @Override
+        public @NotNull Biome getBiome(@NotNull BlockPos pos) {
             biomeQuery = pos.toImmutable();
             return CONTROLLER.equals(pos) ? Biomes.DESERT : Biomes.PLAINS;
         }
-        @Override public long getWorldTime() { return time; }
-        @Override public boolean isDaytime() { return day; }
-        @Override public boolean isRaining() { return rain; }
-        @Override public boolean isThundering() { return thunder; }
+
+        @Override
+        public long getWorldTime() {
+            return time;
+        }
+
+        @Override
+        public boolean isDaytime() {
+            return day;
+        }
+
+        @Override
+        public boolean isRaining() {
+            return rain;
+        }
+
+        @Override
+        public boolean isThundering() {
+            return thunder;
+        }
     }
 }

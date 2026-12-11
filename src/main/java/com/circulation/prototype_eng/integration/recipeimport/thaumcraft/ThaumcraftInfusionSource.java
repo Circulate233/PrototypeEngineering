@@ -4,10 +4,9 @@ import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.thaumcraft.InfusionRecipePool;
-import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
@@ -20,6 +19,7 @@ import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.oredict.OreDictionary;
+import org.jetbrains.annotations.Nullable;
 import thaumcraft.api.ThaumcraftApi;
 import thaumcraft.api.crafting.InfusionRecipe;
 
@@ -77,10 +77,12 @@ public final class ThaumcraftInfusionSource {
         } else if (output instanceof Object[] nbtOutput && nbtOutput.length == 2
             && nbtOutput[0] instanceof String tag && nbtOutput[1] instanceof NBTBase value) {
             var mainCandidates = main.getMatchingStacks();
-            if (mainCandidates.length == 0) throw new IllegalArgumentException("NBT infusion has no main input candidates");
+            if (mainCandidates.length == 0)
+                throw new IllegalArgumentException("NBT infusion has no main input candidates");
             for (int candidateIndex = 0; candidateIndex < mainCandidates.length; candidateIndex++) {
                 var inputStack = mainCandidates[candidateIndex];
-                if (inputStack.isEmpty()) throw new IllegalArgumentException("NBT infusion contains an empty input candidate");
+                if (inputStack.isEmpty())
+                    throw new IllegalArgumentException("NBT infusion contains an empty input candidate");
                 if (inputStack.getMetadata() == OreDictionary.WILDCARD_VALUE)
                     throw new IllegalArgumentException("NBT infusion requires concrete input metadata");
                 var outputStack = inputStack.copy();

@@ -1,16 +1,16 @@
 package com.circulation.prototype_eng.api.recipe.requirement;
 
-import com.circulation.prototype_eng.recipe.requirement.RandomAmountSystem;
 import com.circulation.prototype_eng.Tags;
-import com.circulation.prototype_eng.recipe.requirement.RecipeConditionSystem;
-import com.circulation.prototype_eng.recipe.requirement.InventoryInputSystem;
 import com.circulation.prototype_eng.recipe.requirement.AttributeRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CatalystRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CheckpointRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.EnergyRequirementSystem;
-import com.circulation.prototype_eng.recipe.requirement.ResourceRequirementSystem;
-import com.circulation.prototype_eng.recipe.requirement.ResourcePresenceRequirementSystem;
+import com.circulation.prototype_eng.recipe.requirement.InventoryInputSystem;
+import com.circulation.prototype_eng.recipe.requirement.RandomAmountSystem;
+import com.circulation.prototype_eng.recipe.requirement.RecipeConditionSystem;
 import com.circulation.prototype_eng.recipe.requirement.RecipeEventRequirementSystem;
+import com.circulation.prototype_eng.recipe.requirement.ResourcePresenceRequirementSystem;
+import com.circulation.prototype_eng.recipe.requirement.ResourceRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.SelectiveRequirementSystem;
 import net.minecraft.util.ResourceLocation;
 

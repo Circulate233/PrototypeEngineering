@@ -54,18 +54,6 @@ public final class StructureJsonLoader {
         return new StructureJsonLoader(List.of());
     }
 
-    /** Configured definitions replace bundled JSON definitions with the same structure ID. */
-    public StructureJsonLoader withResources(ModResources resources) {
-        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
-        resources.visit("structures", (source, _, reader) -> add(combined, StructureJsonParameters.read(source, reader)));
-        if (combined.isEmpty()) return this;
-        for (int i = 0; i < definitions.size(); i++) {
-            var definition = definitions.get(i);
-            combined.put(definition.id, definition);
-        }
-        return new StructureJsonLoader(new ObjectArrayList<>(combined.values()));
-    }
-
     /**
      * Empty directories are a valid pure library; no sample machines or registry calls occur here.
      */
@@ -301,6 +289,20 @@ public final class StructureJsonLoader {
             }
         }
         return new StructureDisplay(data.key == null ? defaultKey : data.key, new ObjectArrayList<>(choices), replaced ? null : data.tileNbt);
+    }
+
+    /**
+     * Configured definitions replace bundled JSON definitions with the same structure ID.
+     */
+    public StructureJsonLoader withResources(ModResources resources) {
+        var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
+        resources.visit("structures", (source, _, reader) -> add(combined, StructureJsonParameters.read(source, reader)));
+        if (combined.isEmpty()) return this;
+        for (int i = 0; i < definitions.size(); i++) {
+            var definition = definitions.get(i);
+            combined.put(definition.id, definition);
+        }
+        return new StructureJsonLoader(new ObjectArrayList<>(combined.values()));
     }
 
     /**

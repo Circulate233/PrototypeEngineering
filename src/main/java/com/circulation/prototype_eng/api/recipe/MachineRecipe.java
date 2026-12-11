@@ -27,11 +27,6 @@ import java.util.Set;
 public final class MachineRecipe {
     private final List<RecipeResultEvent> resultEvents;
     private final List<RecipeEventBinding<?>> events;
-
-    public List<RecipeEventBinding<?>> events() {
-        return events;
-    }
-
     private final ResourceLocation id;
     private final int durationTicks;
     private final Set<ResourceLocation> recipeGroups;
@@ -39,7 +34,6 @@ public final class MachineRecipe {
     private final List<RecipeRequirement<?>> orderedRequirements;
     private final int maxConcurrentThreads;
     private final RecipeParallelismSelection parallelismSelection;
-
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements) {
         this(id, durationTicks, requirements, ObjectSets.emptySet());
     }
@@ -105,6 +99,10 @@ public final class MachineRecipe {
             grouped.computeIfAbsent(requirement.type(), ignored -> new ObjectArrayList<>(6)).add(requirement);
         }
         this.requirements = grouped;
+    }
+
+    public List<RecipeEventBinding<?>> events() {
+        return events;
     }
 
     public List<RecipeResultEvent> resultEvents() {

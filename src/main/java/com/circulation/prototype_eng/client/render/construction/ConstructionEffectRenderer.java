@@ -65,6 +65,10 @@ public final class ConstructionEffectRenderer {
     private ConstructionEffectRenderer() {
     }
 
+    private static double interpolate(double factor, double min, double max) {
+        return min + (max - min) * factor;
+    }
+
     public void receive(Minecraft mc, ConstructionEffectPayload payload) {
         if (mc.world == null || mc.world.provider.getDimension() != payload.dimension()) return;
         useWorld(mc.world, mc.player);
@@ -254,7 +258,8 @@ public final class ConstructionEffectRenderer {
         double now = tick + (double) partial;
         Frustum frustum = null;
         for (var task : tasks.values()) {
-            if (task.hidden || task.slices.isEmpty() || !task.area.withinRenderDistance(viewerX, viewerY, viewerZ)) continue;
+            if (task.hidden || task.slices.isEmpty() || !task.area.withinRenderDistance(viewerX, viewerY, viewerZ))
+                continue;
             double wire = task.wireOpacity(now);
             boolean prepareWire = task.prepareOutline(now);
             boolean prepareShell = task.prepareShell(now);
@@ -340,9 +345,5 @@ public final class ConstructionEffectRenderer {
             if (slice.prepareWire && !meshes.build(slice, (byte) 0, deadline, vbo)) return;
             if (slice.prepareShell && !meshes.build(slice, SOLID, deadline, vbo)) return;
         }
-    }
-
-    private static double interpolate(double factor, double min, double max) {
-        return min + (max - min) * factor;
     }
 }

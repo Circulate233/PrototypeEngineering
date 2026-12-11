@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.minecraft;
 
 import com.circulation.prototype_eng.api.recipe.importing.minecraft.FurnaceRecipePool;
-import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBuilder;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import crafttweaker.annotations.ZenRegister;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;

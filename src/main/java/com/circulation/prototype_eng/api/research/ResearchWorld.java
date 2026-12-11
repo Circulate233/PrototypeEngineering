@@ -190,6 +190,38 @@ public final class ResearchWorld {
         return new ResearchDiskImportResult(status, id, null);
     }
 
+    private static void commitEditorChange(ReversibleTransaction prepared) {
+        try {
+            prepared.commit();
+            prepared.complete();
+        } catch (RuntimeException | Error failure) {
+            if (prepared.resolution() == ReversibleTransaction.Resolution.REVERSIBLE) prepared.rollback();
+            throw failure;
+        }
+    }
+
+    private static int effectiveDownloadLevel(ResearchDefinition definition, int raw, TeamResearchView cloud) {
+        if (cloud.blacklistedResearchIds().contains(definition.id())) return 0;
+        int candidate = raw;
+        while (candidate > 0) {
+            var stage = definition.stageForLevel(candidate);
+            boolean allowed = true;
+            for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
+                if (cloud.completedLevel(prerequisite.getKey()) < prerequisite.getIntValue()) {
+                    allowed = false;
+                    break;
+                }
+            }
+            if (allowed) return candidate;
+            candidate = stage.firstLevel() - 1;
+        }
+        return 0;
+    }
+
+    private static boolean sameDownloadInventory(ResearchDownloadOperation.Intent intent, @Nullable ResearchDataCenters.Target target) {
+        return intent.machineInventory() ? target != null && target.equals(intent.target()) : target == null;
+    }
+
     private List<TeamProgress> teamSnapshot() {
         if (capturedTeams == null) capturedTeams = new ObjectArrayList<>(teams.values());
         return capturedTeams;
@@ -313,16 +345,6 @@ public final class ResearchWorld {
             persist();
             return ResearchLevelResult.APPLIED;
         });
-    }
-
-    private static void commitEditorChange(ReversibleTransaction prepared) {
-        try {
-            prepared.commit();
-            prepared.complete();
-        } catch (RuntimeException | Error failure) {
-            if (prepared.resolution() == ReversibleTransaction.Resolution.REVERSIBLE) prepared.rollback();
-            throw failure;
-        }
     }
 
     public ResearchLevelResult setAllForEditor(OwnerTeamResolution membership, ResearchPermissionContext permission,
@@ -1030,24 +1052,6 @@ public final class ResearchWorld {
             effectiveDownloadLevel(definition, evaluated.teamLevelAfter(), cloud));
     }
 
-    private static int effectiveDownloadLevel(ResearchDefinition definition, int raw, TeamResearchView cloud) {
-        if (cloud.blacklistedResearchIds().contains(definition.id())) return 0;
-        int candidate = raw;
-        while (candidate > 0) {
-            var stage = definition.stageForLevel(candidate);
-            boolean allowed = true;
-            for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
-                if (cloud.completedLevel(prerequisite.getKey()) < prerequisite.getIntValue()) {
-                    allowed = false;
-                    break;
-                }
-            }
-            if (allowed) return candidate;
-            candidate = stage.firstLevel() - 1;
-        }
-        return 0;
-    }
-
     /**
      * Retry original obligations. A false authorization preserves PREPARED without guessing revocation.
      */
@@ -1084,10 +1088,6 @@ public final class ResearchWorld {
             }
             return result;
         });
-    }
-
-    private static boolean sameDownloadInventory(ResearchDownloadOperation.Intent intent, @Nullable ResearchDataCenters.Target target) {
-        return intent.machineInventory() ? target != null && target.equals(intent.target()) : target == null;
     }
 
     private ResearchDownloadResult advanceDownload(UUID id, ResearchDownloadInventory inventory, ItemDeliveryAdapter delivery,

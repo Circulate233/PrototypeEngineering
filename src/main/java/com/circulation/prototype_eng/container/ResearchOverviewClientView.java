@@ -109,7 +109,8 @@ public final class ResearchOverviewClientView {
     }
 
     void receiveDetail(long sequence, ResourceLocation id, long token, long revision, @Nullable ResearchOverviewDetail next) {
-        if (sequence != contextSequence || token != detailRequest || !id.equals(requested) || revision < detailRevision) return;
+        if (sequence != contextSequence || token != detailRequest || !id.equals(requested) || revision < detailRevision)
+            return;
         dropDetail();
         detailRevision = revision;
         var cached = byId.get(id);
@@ -153,11 +154,6 @@ public final class ResearchOverviewClientView {
     public @Nullable EditResult editResult() {
         return editResult;
     }
-
-    public record EditResult(long token, long revision, EditStatus status) {
-    }
-
-    public enum EditStatus { SAVED, STALE, ERROR }
 
     public List<ResearchOverviewPacket.Queue> queue() {
         return queue;
@@ -243,5 +239,10 @@ public final class ResearchOverviewClientView {
 
     public @Nullable UUID playerId() {
         return environment.playerId();
+    }
+
+    public enum EditStatus {SAVED, STALE, ERROR}
+
+    public record EditResult(long token, long revision, EditStatus status) {
     }
 }

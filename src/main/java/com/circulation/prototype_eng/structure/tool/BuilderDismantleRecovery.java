@@ -73,6 +73,10 @@ public final class BuilderDismantleRecovery extends WorldSavedData {
         return result;
     }
 
+    static void stop() {
+        PENDING.clear();
+    }
+
     void retain(ItemStack stack) {
         stacks.add(stack);
         markDirty();
@@ -101,10 +105,6 @@ public final class BuilderDismantleRecovery extends WorldSavedData {
             }
         }
         return stacks.isEmpty() ? Result.EMPTY : Result.PENDING;
-    }
-
-    static void stop() {
-        PENDING.clear();
     }
 
     @Override

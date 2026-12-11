@@ -17,7 +17,8 @@ import net.minecraft.nbt.NBTBase;
 import java.util.List;
 
 public final class ZenImportData {
-    private ZenImportData() {}
+    private ZenImportData() {
+    }
 
     public static IData[] extras(List<?> values) {
         var result = new IData[values.size()];
@@ -43,7 +44,8 @@ public final class ZenImportData {
                 yield new DataList(items, true);
             }
             case null -> throw new IllegalArgumentException("Recipe extra value is null");
-            default -> throw new IllegalArgumentException("Unsupported recipe extra type: " + value.getClass().getName());
+            default ->
+                throw new IllegalArgumentException("Unsupported recipe extra type: " + value.getClass().getName());
         };
     }
 }

@@ -110,6 +110,13 @@ final class BuilderStructureTree {
         Gui.drawRect(x + width - 1, y, x + width, y + 14, color);
     }
 
+    static boolean sameSelectionData(@Nullable NBTTagCompound previous, NBTTagCompound current) {
+        return previous == current || previous != null
+            && Objects.equals(previous.getTag("MaterialSelections"), current.getTag("MaterialSelections"))
+            && Objects.equals(previous.getTag("CellMaterialSelections"), current.getTag("CellMaterialSelections"))
+            && Objects.equals(previous.getTag("SliceSelections"), current.getTag("SliceSelections"));
+    }
+
     void onMaterialReplacement(Consumer<StructureDisplay> listener) {
         materialReplacement = listener;
     }
@@ -174,13 +181,6 @@ final class BuilderStructureTree {
 
     private boolean open(Row row) {
         return expanded.getOrDefault(row.id, row.kind == 0);
-    }
-
-    static boolean sameSelectionData(@Nullable NBTTagCompound previous, NBTTagCompound current) {
-        return previous == current || previous != null
-            && Objects.equals(previous.getTag("MaterialSelections"), current.getTag("MaterialSelections"))
-            && Objects.equals(previous.getTag("CellMaterialSelections"), current.getTag("CellMaterialSelections"))
-            && Objects.equals(previous.getTag("SliceSelections"), current.getTag("SliceSelections"));
     }
 
     private void refresh(StructureCatalogView current, ResourceLocation id, BlockOrientation orientation) {

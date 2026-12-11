@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.network;
 
-import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget.LeaseStatus;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget.Operation;

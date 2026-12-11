@@ -46,6 +46,15 @@ public final class DefaultRecipePool implements RecipePool {
         this.existingJeiPageId = existingJeiPageId;
     }
 
+    private DefaultRecipePool(DefaultRecipePool source, @Nullable String categoryUid) {
+        id = source.id;
+        translationKey = source.translationKey;
+        recipes = source.recipes;
+        machines = source.machines;
+        inputIndex = source.inputIndex;
+        existingJeiPageId = categoryUid;
+    }
+
     @Override
     public ResourceLocation id() {
         return id;
@@ -96,15 +105,6 @@ public final class DefaultRecipePool implements RecipePool {
      */
     public DefaultRecipePool withExistingJeiPage(@Nullable String categoryUid) {
         return new DefaultRecipePool(this, categoryUid);
-    }
-
-    private DefaultRecipePool(DefaultRecipePool source, @Nullable String categoryUid) {
-        id = source.id;
-        translationKey = source.translationKey;
-        recipes = source.recipes;
-        machines = source.machines;
-        inputIndex = source.inputIndex;
-        existingJeiPageId = categoryUid;
     }
 
     @Override

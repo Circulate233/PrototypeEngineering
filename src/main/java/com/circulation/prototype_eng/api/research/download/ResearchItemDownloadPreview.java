@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.api.research.download;
 
-import net.minecraft.util.ResourceLocation;
 import com.circulation.prototype_eng.api.research.ResearchDataCenters;
+import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;

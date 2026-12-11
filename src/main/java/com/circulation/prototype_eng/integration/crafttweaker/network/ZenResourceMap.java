@@ -1,11 +1,12 @@
 package com.circulation.prototype_eng.integration.crafttweaker.network;
 
-import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputingResource;
-import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.network.ResourceMap")

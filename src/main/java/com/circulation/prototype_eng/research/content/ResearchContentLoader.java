@@ -7,8 +7,8 @@ import com.circulation.prototype_eng.api.research.content.ResearchContentResourc
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -48,6 +48,140 @@ public final class ResearchContentLoader {
         root = configRoot.toAbsolutePath().normalize().resolve("prototype_eng/research_content");
         this.resources = Objects.requireNonNull(resources);
         this.translations = translations;
+    }
+
+    private static BaseData baseData(ResourceLocation id, JsonObject data, ResearchVisibility defaultVisibility) {
+        var parsed = parseContent(id, data);
+        var visibility = !data.has("visibility") ? defaultVisibility : switch (data.get("visibility").getAsString()) {
+            case "always" -> ResearchVisibility.ALWAYS;
+            case "after_prerequisites" -> ResearchVisibility.AFTER_PREREQUISITES;
+            case "after_completion" -> ResearchVisibility.AFTER_COMPLETION;
+            default ->
+                throw new IllegalArgumentException("Unknown visibility for " + id + ": " + data.get("visibility"));
+        };
+        return new BaseData(data.toString(), new ResearchOverviewLayout.Node(parsed.title(), parsed.icon()), visibility);
+    }
+
+    static String formatJson(String text) {
+        return GSON.toJson(GSON.fromJson(text, JsonObject.class));
+    }
+
+    private static ResearchContent parseContent(ResourceLocation id, JsonObject data) {
+        var description = new ObjectArrayList<String>();
+        if (data.has("description")) {
+            var lines = data.getAsJsonArray("description");
+            for (int index = 0; index < lines.size(); index++) description.add(lines.get(index).getAsString());
+        }
+        var rewards = new Object2ObjectOpenHashMap<ResourceLocation, ResearchContent.Reward>();
+        if (data.has("rewards")) {
+            for (var entry : data.getAsJsonObject("rewards").entrySet()) {
+                var rewardId = new ResourceLocation(entry.getKey());
+                var reward = entry.getValue().getAsJsonObject();
+                rewards.put(rewardId, new ResearchContent.Reward(text(reward, "title", rewardId.toString()), text(reward, "description", "")));
+            }
+        }
+        return new ResearchContent(text(data, "title", id.toString()), text(data, "summary", ""),
+            description, data.has("icon") ? data.getAsJsonObject("icon") : null, rewards);
+    }
+
+    private static int pagePriority(JsonElement value) {
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Research page priority must be an integer");
+        }
+        return value.getAsBigDecimal().intValueExact();
+    }
+
+    private static JsonObject pageJson(String namespace, ResearchPage page) {
+        var data = new JsonObject();
+        data.addProperty("priority", page.order());
+        data.addProperty("layout", page.manual() ? "manual" : "auto");
+        if (page.title() != null) data.addProperty("title", page.title());
+        if (page.researches() != null) {
+            var members = new JsonArray();
+            for (int i = 0; i < page.researches().size(); i++) members.add(page.researches().get(i).toString());
+            data.add("researches", members);
+        }
+        var positions = new JsonObject();
+        for (var entry : page.positions().object2ObjectEntrySet()) {
+            var point = new JsonArray();
+            point.add(entry.getValue().x());
+            point.add(entry.getValue().y());
+            var id = entry.getKey().contains(":") ? new ResourceLocation(entry.getKey()) : new ResourceLocation(namespace, entry.getKey());
+            positions.add(id.toString(), point);
+        }
+        data.add("positions", positions);
+        return data;
+    }
+
+    private static void write(Path path, JsonObject data) throws IOException {
+        Files.createDirectories(path.getParent());
+        var temporary = Files.createTempFile(path.getParent(), ".research-", ".tmp");
+        try {
+            Files.writeString(temporary, GSON.toJson(data) + System.lineSeparator(), StandardCharsets.UTF_8);
+            Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static String text(JsonObject data, String name, String fallback) {
+        return data.has(name) ? data.get(name).getAsString() : fallback;
+    }
+
+    public static JsonObject overlay(JsonObject target, JsonObject source) {
+        if (target == source || source.entrySet().isEmpty()) return target;
+        var result = new JsonObject();
+        for (var entry : target.entrySet()) result.add(entry.getKey(), entry.getValue());
+        for (var entry : source.entrySet()) {
+            var existing = target.get(entry.getKey());
+            if (existing instanceof JsonObject object && entry.getValue() instanceof JsonObject replacement)
+                result.add(entry.getKey(), overlay(object, replacement));
+            else result.add(entry.getKey(), entry.getValue());
+        }
+        return result;
+    }
+
+    private static void overlayText(JsonObject target, JsonObject source) {
+        for (var entry : source.entrySet()) {
+            switch (entry.getKey()) {
+                case "title", "summary", "description" -> target.add(entry.getKey(), entry.getValue());
+                case "rewards" -> {
+                    var current = target.getAsJsonObject("rewards");
+                    if (current == null) {
+                        current = new JsonObject();
+                        target.add("rewards", current);
+                    }
+                    target.add("rewards", overlay(current, entry.getValue().getAsJsonObject()));
+                }
+                default -> {
+                }
+            }
+        }
+    }
+
+    private static JsonObject read(Path path) {
+        try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            var data = GSON.fromJson(reader, JsonObject.class);
+            if (data == null) throw new IllegalArgumentException("Expected a JSON object");
+            return data;
+        } catch (IOException | RuntimeException failure) {
+            throw failed(path, failure);
+        }
+    }
+
+    private static @Nullable JsonObject readEffective(Path configured, @Nullable JsonObject data) {
+        if (Files.exists(configured)) {
+            var override = read(configured);
+            if (data == null) data = override;
+            else data = overlay(data, override);
+        }
+        return data;
+    }
+
+    private static IllegalStateException failed(Path path, Throwable failure) {
+        var message = "Research content operation failed at " + path;
+        LOGGER.log(System.Logger.Level.ERROR, message, failure);
+        return new IllegalStateException(message, failure);
     }
 
     public ResearchContentLoader reloaded() {
@@ -122,42 +256,6 @@ public final class ResearchContentLoader {
         }
     }
 
-    private static BaseData baseData(ResourceLocation id, JsonObject data, ResearchVisibility defaultVisibility) {
-        var parsed = parseContent(id, data);
-        var visibility = !data.has("visibility") ? defaultVisibility : switch (data.get("visibility").getAsString()) {
-            case "always" -> ResearchVisibility.ALWAYS;
-            case "after_prerequisites" -> ResearchVisibility.AFTER_PREREQUISITES;
-            case "after_completion" -> ResearchVisibility.AFTER_COMPLETION;
-            default -> throw new IllegalArgumentException("Unknown visibility for " + id + ": " + data.get("visibility"));
-        };
-        return new BaseData(data.toString(), new ResearchOverviewLayout.Node(parsed.title(), parsed.icon()), visibility);
-    }
-
-    static String formatJson(String text) {
-        return GSON.toJson(GSON.fromJson(text, JsonObject.class));
-    }
-
-    record BaseData(String json, ResearchOverviewLayout.Node node, ResearchVisibility visibility) {
-    }
-
-    private static ResearchContent parseContent(ResourceLocation id, JsonObject data) {
-        var description = new ObjectArrayList<String>();
-        if (data.has("description")) {
-            var lines = data.getAsJsonArray("description");
-            for (int index = 0; index < lines.size(); index++) description.add(lines.get(index).getAsString());
-        }
-        var rewards = new Object2ObjectOpenHashMap<ResourceLocation, ResearchContent.Reward>();
-        if (data.has("rewards")) {
-            for (var entry : data.getAsJsonObject("rewards").entrySet()) {
-                var rewardId = new ResourceLocation(entry.getKey());
-                var reward = entry.getValue().getAsJsonObject();
-                rewards.put(rewardId, new ResearchContent.Reward(text(reward, "title", rewardId.toString()), text(reward, "description", "")));
-            }
-        }
-        return new ResearchContent(text(data, "title", id.toString()), text(data, "summary", ""),
-            description, data.has("icon") ? data.getAsJsonObject("icon") : null, rewards);
-    }
-
     public Path contentPath(String language, ResourceLocation id) {
         var directory = root.resolve(language).resolve(id.getNamespace());
         var path = directory.resolve(id.getPath() + ".json").normalize();
@@ -194,13 +292,6 @@ public final class ResearchContentLoader {
         } catch (RuntimeException failure) {
             throw failed(file, failure);
         }
-    }
-
-    private static int pagePriority(JsonElement value) {
-        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
-            throw new IllegalArgumentException("Research page priority must be an integer");
-        }
-        return value.getAsBigDecimal().intValueExact();
     }
 
     public void exportPage(String namespace, ResearchPage page) {
@@ -242,28 +333,6 @@ public final class ResearchContentLoader {
             }
             throw failure;
         }
-    }
-
-    private static JsonObject pageJson(String namespace, ResearchPage page) {
-        var data = new JsonObject();
-        data.addProperty("priority", page.order());
-        data.addProperty("layout", page.manual() ? "manual" : "auto");
-        if (page.title() != null) data.addProperty("title", page.title());
-        if (page.researches() != null) {
-            var members = new JsonArray();
-            for (int i = 0; i < page.researches().size(); i++) members.add(page.researches().get(i).toString());
-            data.add("researches", members);
-        }
-        var positions = new JsonObject();
-        for (var entry : page.positions().object2ObjectEntrySet()) {
-            var point = new JsonArray();
-            point.add(entry.getValue().x());
-            point.add(entry.getValue().y());
-            var id = entry.getKey().contains(":") ? new ResourceLocation(entry.getKey()) : new ResourceLocation(namespace, entry.getKey());
-            positions.add(id.toString(), point);
-        }
-        data.add("positions", positions);
-        return data;
     }
 
     /**
@@ -345,65 +414,10 @@ public final class ResearchContentLoader {
         }
     }
 
-    private static void write(Path path, JsonObject data) throws IOException {
-        Files.createDirectories(path.getParent());
-        var temporary = Files.createTempFile(path.getParent(), ".research-", ".tmp");
-        try {
-            Files.writeString(temporary, GSON.toJson(data) + System.lineSeparator(), StandardCharsets.UTF_8);
-            Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
-    }
-
     private Path pagePath(String namespace) {
         if (!NAMESPACE.matcher(namespace).matches() || namespace.equals(".") || namespace.equals(".."))
             throw new IllegalArgumentException("Invalid research page namespace: " + namespace);
         return root.resolve("data").resolve(namespace + ".json");
-    }
-
-    private static String text(JsonObject data, String name, String fallback) {
-        return data.has(name) ? data.get(name).getAsString() : fallback;
-    }
-
-    public static JsonObject overlay(JsonObject target, JsonObject source) {
-        if (target == source || source.entrySet().isEmpty()) return target;
-        var result = new JsonObject();
-        for (var entry : target.entrySet()) result.add(entry.getKey(), entry.getValue());
-        for (var entry : source.entrySet()) {
-            var existing = target.get(entry.getKey());
-            if (existing instanceof JsonObject object && entry.getValue() instanceof JsonObject replacement)
-                result.add(entry.getKey(), overlay(object, replacement));
-            else result.add(entry.getKey(), entry.getValue());
-        }
-        return result;
-    }
-
-    private static void overlayText(JsonObject target, JsonObject source) {
-        for (var entry : source.entrySet()) {
-            switch (entry.getKey()) {
-                case "title", "summary", "description" -> target.add(entry.getKey(), entry.getValue());
-                case "rewards" -> {
-                    var current = target.getAsJsonObject("rewards");
-                    if (current == null) {
-                        current = new JsonObject();
-                        target.add("rewards", current);
-                    }
-                    target.add("rewards", overlay(current, entry.getValue().getAsJsonObject()));
-                }
-                default -> { }
-            }
-        }
-    }
-
-    private static JsonObject read(Path path) {
-        try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            var data = GSON.fromJson(reader, JsonObject.class);
-            if (data == null) throw new IllegalArgumentException("Expected a JSON object");
-            return data;
-        } catch (IOException | RuntimeException failure) {
-            throw failed(path, failure);
-        }
     }
 
     private @Nullable JsonObject readContent(ResourceLocation id, String language) {
@@ -415,18 +429,6 @@ public final class ResearchContentLoader {
         @Nullable JsonObject read(ResourceLocation id, String language);
     }
 
-    private static @Nullable JsonObject readEffective(Path configured, @Nullable JsonObject data) {
-        if (Files.exists(configured)) {
-            var override = read(configured);
-            if (data == null) data = override;
-            else data = overlay(data, override);
-        }
-        return data;
-    }
-
-    private static IllegalStateException failed(Path path, Throwable failure) {
-        var message = "Research content operation failed at " + path;
-        LOGGER.log(System.Logger.Level.ERROR, message, failure);
-        return new IllegalStateException(message, failure);
+    record BaseData(String json, ResearchOverviewLayout.Node node, ResearchVisibility visibility) {
     }
 }

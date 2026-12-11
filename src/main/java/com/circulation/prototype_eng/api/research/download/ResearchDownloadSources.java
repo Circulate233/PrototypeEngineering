@@ -18,8 +18,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.util.Constants;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -103,6 +103,10 @@ public final class ResearchDownloadSources {
     private static void rethrow(@Nullable Throwable failure) {
         if (failure instanceof RuntimeException runtime) throw runtime;
         if (failure instanceof Error error) throw error;
+    }
+
+    private static boolean legacyTeamSource(Plan plan) {
+        return plan.policy() == ResearchDownloadDeliveryPolicy.ITEM_ONLY && plan.memberChanges().isEmpty();
     }
 
     /**
@@ -334,10 +338,6 @@ public final class ResearchDownloadSources {
             requireSourceLevel(definition, plan.teamBeforeLevel());
     }
 
-    private static boolean legacyTeamSource(Plan plan) {
-        return plan.policy() == ResearchDownloadDeliveryPolicy.ITEM_ONLY && plan.memberChanges().isEmpty();
-    }
-
     private void requireTeam(String teamId, TeamOwnedResearch team) {
         if (team.registry() != registry || !teamId.equals(team.teamId())) {
             throw new IllegalArgumentException("Download sources belong to another team or registry");
@@ -502,6 +502,19 @@ public final class ResearchDownloadSources {
     }
 
     private final class PlanCodec implements NbtCodec<Plan> {
+        private static NBTTagList changes(List<MemberChange> changes) {
+            var list = new NBTTagList();
+            for (int index = 0; index < changes.size(); index++) {
+                var change = changes.get(index);
+                var tag = new NBTTagCompound();
+                tag.setString("Member", change.memberId().toString());
+                tag.setInteger("Before", change.beforeLevel());
+                tag.setInteger("After", change.afterLevel());
+                list.appendTag(tag);
+            }
+            return list;
+        }
+
         @Override
         public NBTTagCompound encode(Plan plan) {
             validate(plan);
@@ -522,19 +535,6 @@ public final class ResearchDownloadSources {
             tag.setTag("Members", members);
             tag.setTag("Changes", changes(plan.memberChanges()));
             return tag;
-        }
-
-        private static NBTTagList changes(List<MemberChange> changes) {
-            var list = new NBTTagList();
-            for (int index = 0; index < changes.size(); index++) {
-                var change = changes.get(index);
-                var tag = new NBTTagCompound();
-                tag.setString("Member", change.memberId().toString());
-                tag.setInteger("Before", change.beforeLevel());
-                tag.setInteger("After", change.afterLevel());
-                list.appendTag(tag);
-            }
-            return list;
         }
 
         @Override

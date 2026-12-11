@@ -1,11 +1,10 @@
 package com.circulation.prototype_eng.api.recipe;
 
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
-import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
-import java.util.function.Consumer;
-import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventHandler;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
@@ -21,6 +20,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Pool-wide additions. Existing input definitions remain intact so provider discovery stays valid.

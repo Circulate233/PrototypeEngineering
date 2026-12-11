@@ -1,14 +1,15 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
-import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
 import ae2.api.integrations.igtooltip.TooltipBuilder;
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
 import com.circulation.prototype_eng.integration.top.TopIntegration;
-import crafttweaker.api.item.IItemStack;
+import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.entity.IEntity;
+import crafttweaker.api.item.IItemStack;
 import crafttweaker.api.minecraft.CraftTweakerMC;
 import net.minecraft.util.ResourceLocation;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenMethod;
 
 import java.util.Objects;
 

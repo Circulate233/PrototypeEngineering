@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class GrindstoneRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, String sourceId);
-    }
-
     public GrindstoneRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
     }
@@ -32,5 +27,10 @@ public final class GrindstoneRecipePool extends ImportedRecipePool {
     @Override
     public GrindstoneRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new GrindstoneRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, String sourceId);
     }
 }

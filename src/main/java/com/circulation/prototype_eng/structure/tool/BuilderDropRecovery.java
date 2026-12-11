@@ -12,11 +12,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
-import net.minecraftforge.items.ItemHandlerHelper;
-import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -77,6 +77,46 @@ public final class BuilderDropRecovery implements AutoCloseable {
         };
     }
 
+    @SuppressWarnings("DataFlowIssue")
+    private static ItemStack insert(@Nullable ConstructionMEAccess ae, ItemStack stack) {
+        if (ae == null || stack.isEmpty()) return stack;
+        if (GenericResourcePackageItem.isPackage(stack)) {
+            var resource = GenericResourcePackageItem.unwrap(stack);
+            long inserted = ae.insert(resource.what(), resource.amount());
+            return inserted == 0 ? stack : inserted == resource.amount() ? ItemStack.EMPTY
+                : GenericResourcePackageItem.wrap(resource.what(), resource.amount() - inserted);
+        }
+        stack.shrink((int) ae.insert(AEItemKey.of(stack), stack.getCount()));
+        return stack;
+    }
+
+    static ItemStack recover(EntityPlayer player, @Nullable ConstructionMEAccess ae, ItemStack stack) {
+        return recoverInventory(player, insert(ae, stack));
+    }
+
+    private static ItemStack recoverInventory(EntityPlayer player, ItemStack stack) {
+        if (stack.isEmpty()) return stack;
+        if (player.isCreative())
+            return ItemHandlerHelper.insertItemStacked(new PlayerMainInvWrapper(player.inventory), stack, false);
+        player.inventory.addItemStackToInventory(stack);
+        return stack;
+    }
+
+    static void give(EntityPlayer player, ItemStack stack, @Nullable Consumer<ItemStack> overflow) {
+        if (stack.isEmpty()) return;
+        if (overflow != null) {
+            var remaining = recoverInventory(player, stack);
+            if (!remaining.isEmpty()) overflow.accept(remaining);
+            return;
+        }
+        player.inventory.addItemStackToInventory(stack);
+        if (stack.isEmpty()) return;
+        var entity = new EntityItem(player.world, player.posX, player.posY, player.posZ, stack);
+        entity.motionX = entity.motionY = entity.motionZ = 0;
+        entity.setDefaultPickupDelay();
+        player.world.spawnEntity(entity);
+    }
+
     private boolean playerAvailable() {
         return player.isEntityAlive() && player.world == world && player.connection.netManager.isChannelOpen();
     }
@@ -97,45 +137,6 @@ public final class BuilderDropRecovery implements AutoCloseable {
             }
         }
         player.inventory.markDirty();
-    }
-
-    @SuppressWarnings("DataFlowIssue")
-    private static ItemStack insert(@Nullable ConstructionMEAccess ae, ItemStack stack) {
-        if (ae == null || stack.isEmpty()) return stack;
-        if (GenericResourcePackageItem.isPackage(stack)) {
-            var resource = GenericResourcePackageItem.unwrap(stack);
-            long inserted = ae.insert(resource.what(), resource.amount());
-            return inserted == 0 ? stack : inserted == resource.amount() ? ItemStack.EMPTY
-                : GenericResourcePackageItem.wrap(resource.what(), resource.amount() - inserted);
-        }
-        stack.shrink((int) ae.insert(AEItemKey.of(stack), stack.getCount()));
-        return stack;
-    }
-
-    static ItemStack recover(EntityPlayer player, @Nullable ConstructionMEAccess ae, ItemStack stack) {
-        return recoverInventory(player, insert(ae, stack));
-    }
-
-    private static ItemStack recoverInventory(EntityPlayer player, ItemStack stack) {
-        if (stack.isEmpty()) return stack;
-        if (player.isCreative()) return ItemHandlerHelper.insertItemStacked(new PlayerMainInvWrapper(player.inventory), stack, false);
-        player.inventory.addItemStackToInventory(stack);
-        return stack;
-    }
-
-    static void give(EntityPlayer player, ItemStack stack, @Nullable Consumer<ItemStack> overflow) {
-        if (stack.isEmpty()) return;
-        if (overflow != null) {
-            var remaining = recoverInventory(player, stack);
-            if (!remaining.isEmpty()) overflow.accept(remaining);
-            return;
-        }
-        player.inventory.addItemStackToInventory(stack);
-        if (stack.isEmpty()) return;
-        var entity = new EntityItem(player.world, player.posX, player.posY, player.posZ, stack);
-        entity.motionX = entity.motionY = entity.motionZ = 0;
-        entity.setDefaultPickupDelay();
-        player.world.spawnEntity(entity);
     }
 
     @Override

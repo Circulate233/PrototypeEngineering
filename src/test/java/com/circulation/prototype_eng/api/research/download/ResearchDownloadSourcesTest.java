@@ -51,6 +51,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class ResearchDownloadSourcesTest {
+    private static final UUID FIRST = new UUID(1, 1);
+    private static final UUID SECOND = new UUID(1, 2);
+    private static final UUID THIRD = new UUID(1, 3);
+    private static final UUID OPERATION = new UUID(3, 1);
+    private static final UUID FOREIGN_OPERATION = new UUID(3, 2);
+    private static final ResourceLocation PERSONAL = new ResourceLocation("test_download_sources", "personal");
+    private static final ResourceLocation TEAM = new ResourceLocation("test_download_sources", "team");
+    private static final ResourceLocation SPECIAL = new ResourceLocation("test_download_sources", "special");
+    private static final ResourceLocation OTHER_PERSONAL = new ResourceLocation("test_download_sources", "other_personal");
+    private static final ResourceLocation OTHER_TEAM = new ResourceLocation("test_download_sources", "other_team");
+
+    private static ResearchDownloadSources.Prepared ready(ResearchDownloadSources.Preparation preparation) {
+        assertEquals(READY, preparation.status());
+        return Objects.requireNonNull(preparation.prepared());
+    }
+
+    private static OwnerTeamResolution membership() {
+        return OwnerTeamResolution.resolved(FIRST, "team", OwnerTeamType.PLAYER,
+            new ObjectOpenHashSet<>(ObjectList.of(FIRST, SECOND)), FIRST);
+    }
+
     @Test
     void itemOnlyDownloadReservesAndConsumesEachPersonalSourceAfterPlanReload() {
         var fixture = new Fixture(1);
@@ -99,27 +120,6 @@ class ResearchDownloadSourcesTest {
             assertEquals(0, fixture.team.completedLevel(TEAM));
             assertEquals(retainedPersonalLevel ? 2 : 0, fixture.players.get(FIRST).completedLevel(TEAM));
         }
-    }
-
-    private static final UUID FIRST = new UUID(1, 1);
-    private static final UUID SECOND = new UUID(1, 2);
-    private static final UUID THIRD = new UUID(1, 3);
-    private static final UUID OPERATION = new UUID(3, 1);
-    private static final UUID FOREIGN_OPERATION = new UUID(3, 2);
-    private static final ResourceLocation PERSONAL = new ResourceLocation("test_download_sources", "personal");
-    private static final ResourceLocation TEAM = new ResourceLocation("test_download_sources", "team");
-    private static final ResourceLocation SPECIAL = new ResourceLocation("test_download_sources", "special");
-    private static final ResourceLocation OTHER_PERSONAL = new ResourceLocation("test_download_sources", "other_personal");
-    private static final ResourceLocation OTHER_TEAM = new ResourceLocation("test_download_sources", "other_team");
-
-    private static ResearchDownloadSources.Prepared ready(ResearchDownloadSources.Preparation preparation) {
-        assertEquals(READY, preparation.status());
-        return Objects.requireNonNull(preparation.prepared());
-    }
-
-    private static OwnerTeamResolution membership() {
-        return OwnerTeamResolution.resolved(FIRST, "team", OwnerTeamType.PLAYER,
-            new ObjectOpenHashSet<>(ObjectList.of(FIRST, SECOND)), FIRST);
     }
 
     @Test

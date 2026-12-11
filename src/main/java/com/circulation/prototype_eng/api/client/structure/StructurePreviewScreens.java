@@ -1,8 +1,5 @@
 package com.circulation.prototype_eng.api.client.structure;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import ae2.api.orientation.BlockOrientation;
 import ae2.client.gui.AEBaseGui;
 import ae2.container.AEBaseContainer;
@@ -16,6 +13,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
@@ -46,7 +45,7 @@ public final class StructurePreviewScreens {
         var external = machine == null ? StructurePreviewScreensAnchor.externalAt(id, anchor) : null;
         var view = external == null ? new StructurePreviewView(service, id, settings, machine)
             : new StructurePreviewView(service, settings.withOrientation(external.orientation()), external.anchorState(),
-                Objects.requireNonNull(external.external()));
+            Objects.requireNonNull(external.external()));
         if (service.request(id, view.settings()) == null) return false;
         view.anchor(anchor);
         var navigation = PreviewScreenTransitions.capture(service);

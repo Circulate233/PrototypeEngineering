@@ -14,18 +14,17 @@ import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import ic2.api.recipe.IRecipeInput;
 import ic2.api.recipe.MachineRecipe;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -43,6 +42,49 @@ class Ic2RecipeSourcesTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
+    }
+
+    private static MachineRecipe<IRecipeInput, Collection<ItemStack>> source(List<ItemStack> candidates, int amount,
+                                                                             NBTTagCompound metadata) {
+        var input = new IRecipeInput() {
+            @Override
+            public boolean matches(ItemStack stack) {
+                if (stack.getCount() < amount || !stack.hasTagCompound()
+                    || !"accepted".equals(Objects.requireNonNull(stack.getTagCompound()).getString("grade")))
+                    return false;
+                for (var candidate : candidates) if (candidate.isItemEqual(stack)) return true;
+                return false;
+            }
+
+            @Override
+            public int getAmount() {
+                return amount;
+            }
+
+            @Override
+            public List<ItemStack> getInputs() {
+                return candidates;
+            }
+        };
+        return new MachineRecipe<>(input, List.of(new ItemStack(Items.DIAMOND, 2)), metadata);
+    }
+
+    private static ItemStack tagged(ItemStack stack, String value) {
+        var tag = new NBTTagCompound();
+        tag.setString("grade", value);
+        stack.setTagCompound(tag);
+        return stack;
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode) {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(AEKeyType.items(), 64);
+        return new BufferedResourceHatch(mode, 2, capacities, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("ic2_import_test", path);
     }
 
     @Test
@@ -153,48 +195,5 @@ class Ic2RecipeSourcesTest {
             () -> Ic2RecipeSources.convertAll(id("failed"), "compressor", List.of(ordinary), (_, _) -> {
                 throw failure;
             })));
-    }
-
-    private static MachineRecipe<IRecipeInput, Collection<ItemStack>> source(List<ItemStack> candidates, int amount,
-                                                                             NBTTagCompound metadata) {
-        var input = new IRecipeInput() {
-            @Override
-            public boolean matches(ItemStack stack) {
-                if (stack.getCount() < amount || !stack.hasTagCompound()
-                    || !"accepted".equals(Objects.requireNonNull(stack.getTagCompound()).getString("grade")))
-                    return false;
-                for (var candidate : candidates) if (candidate.isItemEqual(stack)) return true;
-                return false;
-            }
-
-            @Override
-            public int getAmount() {
-                return amount;
-            }
-
-            @Override
-            public List<ItemStack> getInputs() {
-                return candidates;
-            }
-        };
-        return new MachineRecipe<>(input, List.of(new ItemStack(Items.DIAMOND, 2)), metadata);
-    }
-
-    private static ItemStack tagged(ItemStack stack, String value) {
-        var tag = new NBTTagCompound();
-        tag.setString("grade", value);
-        stack.setTagCompound(tag);
-        return stack;
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode) {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(AEKeyType.items(), 64);
-        return new BufferedResourceHatch(mode, 2, capacities, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("ic2_import_test", path);
     }
 }

@@ -16,10 +16,6 @@ import java.lang.reflect.Type;
 public final class HatchBloomMetadata extends IMetadataSectionCTM.Serializer {
     private final boolean bloomLayerAvailable;
 
-    public static void register() {
-        Minecraft.getMinecraft().metadataSerializer.registerMetadataSectionType(new HatchBloomMetadata(), IMetadataSectionCTM.class);
-    }
-
     public HatchBloomMetadata() {
         boolean available = false;
         for (var layer : ExternalEnumValues.BLOCK_RENDER_LAYERS) {
@@ -31,10 +27,8 @@ public final class HatchBloomMetadata extends IMetadataSectionCTM.Serializer {
         bloomLayerAvailable = available;
     }
 
-    @Override
-    public IMetadataSectionCTM deserialize(JsonElement section, Type type, JsonDeserializationContext context) {
-        if (!bloomLayerAvailable) normalize(section.getAsJsonObject());
-        return super.deserialize(section, type, context);
+    public static void register() {
+        Minecraft.getMinecraft().metadataSerializer.registerMetadataSectionType(new HatchBloomMetadata(), IMetadataSectionCTM.class);
     }
 
     private static void normalize(JsonObject metadata) {
@@ -45,5 +39,11 @@ public final class HatchBloomMetadata extends IMetadataSectionCTM.Serializer {
         if (!(layer instanceof JsonPrimitive name) || !name.isString() || !"BLOOM".equals(name.getAsString()))
             return;
         metadata.addProperty("layer", "CUTOUT");
+    }
+
+    @Override
+    public IMetadataSectionCTM deserialize(JsonElement section, Type type, JsonDeserializationContext context) {
+        if (!bloomLayerAvailable) normalize(section.getAsJsonObject());
+        return super.deserialize(section, type, context);
     }
 }

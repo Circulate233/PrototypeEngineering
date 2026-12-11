@@ -18,8 +18,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -43,6 +43,33 @@ class Ic2AdditionalRecipeSourcesTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
+    }
+
+    private static IRecipeInput input(ItemStack accepted, int amount) {
+        return new IRecipeInput() {
+            @Override
+            public boolean matches(ItemStack stack) {
+                return stack.getCount() >= amount && stack.isItemEqual(accepted);
+            }
+
+            @Override
+            public int getAmount() {
+                return amount;
+            }
+
+            @Override
+            public List<ItemStack> getInputs() {
+                return List.of(accepted);
+            }
+        };
+    }
+
+    private static ResourceRequirement resources(MachineRecipe recipe) {
+        return (ResourceRequirement) Objects.requireNonNull(recipe.requirements().get(RecipeRequirements.RESOURCES)).getFirst().payload();
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("ic2_additional_test", path);
     }
 
     @Test
@@ -165,32 +192,5 @@ class Ic2AdditionalRecipeSourcesTest {
         assertEquals(metadata.getInteger("fluid"), materials.inputsPerTick().getFirst().amount());
         assertSame(FluidName.air.getInstance(), ((AEFluidKey) materials.inputsPerTick().getFirst().what()).getFluid());
         assertEquals(source.getInput().getAmount(), materials.dynamicInputs().getFirst().amount());
-    }
-
-    private static IRecipeInput input(ItemStack accepted, int amount) {
-        return new IRecipeInput() {
-            @Override
-            public boolean matches(ItemStack stack) {
-                return stack.getCount() >= amount && stack.isItemEqual(accepted);
-            }
-
-            @Override
-            public int getAmount() {
-                return amount;
-            }
-
-            @Override
-            public List<ItemStack> getInputs() {
-                return List.of(accepted);
-            }
-        };
-    }
-
-    private static ResourceRequirement resources(MachineRecipe recipe) {
-        return (ResourceRequirement) Objects.requireNonNull(recipe.requirements().get(RecipeRequirements.RESOURCES)).getFirst().payload();
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("ic2_additional_test", path);
     }
 }

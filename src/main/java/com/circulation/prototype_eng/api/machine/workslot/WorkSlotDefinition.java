@@ -27,13 +27,6 @@ public record WorkSlotDefinition(String name, Set<ResourceLocation> allowedRecip
         this(name, allowedRecipeGroups, true, WorkSlotRestartPolicy.LOCKED_RETRY);
     }
 
-    /**
-     * Shared compatibility rule for scanning, direct admission and restoration.
-     */
-    public boolean accepts(MachineRecipe recipe) {
-        return accepts(allowedRecipeGroups, recipe);
-    }
-
     static boolean accepts(Set<ResourceLocation> allowedRecipeGroups, MachineRecipe recipe) {
         if (allowedRecipeGroups.isEmpty()) {
             return true;
@@ -44,5 +37,12 @@ public record WorkSlotDefinition(String name, Set<ResourceLocation> allowedRecip
             }
         }
         return false;
+    }
+
+    /**
+     * Shared compatibility rule for scanning, direct admission and restoration.
+     */
+    public boolean accepts(MachineRecipe recipe) {
+        return accepts(allowedRecipeGroups, recipe);
     }
 }

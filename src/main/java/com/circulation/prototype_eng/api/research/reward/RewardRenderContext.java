@@ -5,7 +5,9 @@ import ae2.api.stacks.GenericStack;
 import java.util.List;
 
 public interface RewardRenderContext {
-    /** Draws a square stack slot with its amount and hover text. */
+    /**
+     * Draws a square stack slot with its amount and hover text.
+     */
     void item(GenericStack stack, double x, double y, double size);
 
     default void item(GenericStack stack, double x, double y) {

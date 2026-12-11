@@ -10,7 +10,8 @@ import org.lwjgl.opengl.GL15;
 import java.nio.FloatBuffer;
 
 record ConstructionGlState(boolean atlasTexture, boolean lightmapTexture, int activeTexture, int arrayBuffer,
-                           int matrixMode, boolean lighting, boolean cull, boolean blend, boolean depth, boolean depthMask, boolean alpha,
+                           int matrixMode, boolean lighting, boolean cull, boolean blend, boolean depth,
+                           boolean depthMask, boolean alpha,
                            int depthFunc, int blendSrc, int blendDst, int alphaSrc, int alphaDst,
                            boolean polygonOffset, float factor, float units,
                            float lineWidth, float red, float green, float blue, float opacity) {

@@ -2,9 +2,9 @@ package com.circulation.prototype_eng.network;
 
 import com.circulation.prototype_eng.api.sync.PacketDirection;
 import com.circulation.prototype_eng.api.sync.PacketRegistry;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
-import io.netty.buffer.ByteBuf;
 
 public record CustomPacketPayload(ResourceLocation id, byte[] bytes) {
     public static CustomPacketPayload read(ByteBuf data, PacketDirection direction) {

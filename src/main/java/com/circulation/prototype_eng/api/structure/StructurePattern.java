@@ -200,12 +200,6 @@ public final class StructurePattern {
         };
     }
 
-    public record CheckResult(StructurePredicateResult status, @Nullable BlockPos mismatchPosition) {
-        public CheckResult {
-            if (mismatchPosition != null) mismatchPosition = mismatchPosition.toImmutable();
-        }
-    }
-
     public StructureOperation<CheckResult> beginDetailedMatch(StructureSnapshot snapshot, BlockPos origin, BlockPos controller) {
         var iterator = blocks.fastIterator();
         return new StructureOperation<>() {
@@ -249,5 +243,11 @@ public final class StructurePattern {
 
     public StructureBounds at(BlockPos origin) {
         return new StructureBounds(add(origin, bounds.min()), add(origin, bounds.max()));
+    }
+
+    public record CheckResult(StructurePredicateResult status, @Nullable BlockPos mismatchPosition) {
+        public CheckResult {
+            if (mismatchPosition != null) mismatchPosition = mismatchPosition.toImmutable();
+        }
     }
 }

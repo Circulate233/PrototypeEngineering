@@ -13,7 +13,8 @@ import java.util.IdentityHashMap;
 import java.util.Objects;
 
 public final class ThaumcraftClientIntegration {
-    private ThaumcraftClientIntegration() {}
+    private ThaumcraftClientIntegration() {
+    }
 
     public static void registerRendering() {
         if (!ThaumcraftIntegration.hasThaumicEnergistics())
@@ -27,14 +28,19 @@ public final class ThaumcraftClientIntegration {
             return icons.computeIfAbsent(key.aspect(), aspect -> Objects.requireNonNull(AEItemKey.of(ItemPhial.makeFilledPhial(aspect))));
         }
 
-        @Override public void drawInGui(Minecraft minecraft, int x, int y, EssentiaKey key) {
+        @Override
+        public void drawInGui(Minecraft minecraft, int x, int y, EssentiaKey key) {
             AEKeyRendering.drawInGui(minecraft, x, y, icon(key));
         }
 
-        @Override public void drawOnBlockFace(EssentiaKey key, float scale, int combinedLight, World world) {
+        @Override
+        public void drawOnBlockFace(EssentiaKey key, float scale, int combinedLight, World world) {
             AEKeyRendering.drawOnBlockFace(icon(key), scale, combinedLight, world);
         }
 
-        @Override public ITextComponent getDisplayName(EssentiaKey key) { return key.getDisplayName(); }
+        @Override
+        public ITextComponent getDisplayName(EssentiaKey key) {
+            return key.getDisplayName();
+        }
     }
 }

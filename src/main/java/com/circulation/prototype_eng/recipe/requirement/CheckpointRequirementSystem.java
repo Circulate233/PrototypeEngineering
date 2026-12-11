@@ -53,7 +53,7 @@ public final class CheckpointRequirementSystem implements RecipeRequirementSyste
         var tick = Objects.requireNonNull(process.tickContext(), "Checkpoint requires an active tick");
         boolean crossed = checkpoint.scaleWithProcess()
             ? Math.max(tick.progressBefore(), process.state().highestProgress()) < checkpoint.time()
-                && tick.progressAfter() >= checkpoint.time()
+            && tick.progressAfter() >= checkpoint.time()
             : tick.indexBefore() < checkpoint.time() && tick.indexAfter() >= checkpoint.time();
         return crossed ? acquireLifecycle(process, checkpoint.requirement(), tick) : RequirementTransaction.SUCCESS;
     }

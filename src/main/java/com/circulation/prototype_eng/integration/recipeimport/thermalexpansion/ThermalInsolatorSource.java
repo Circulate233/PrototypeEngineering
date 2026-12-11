@@ -3,11 +3,10 @@ package com.circulation.prototype_eng.integration.recipeimport.thermalexpansion;
 import ae2.api.stacks.GenericStack;
 import cofh.thermalexpansion.util.managers.machine.InsolatorManager;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.InsolatorRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.InsolatorTreeRecipePool;
-import org.jetbrains.annotations.Nullable;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
@@ -18,6 +17,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -43,12 +43,12 @@ public final class ThermalInsolatorSource {
 
     @SuppressWarnings("SameParameterValue")
     static List<MachineRecipe> convertAll(ResourceLocation poolId, boolean tree,
-                                                             Collection<InsolatorManager.InsolatorRecipe> sources) {
+                                          Collection<InsolatorManager.InsolatorRecipe> sources) {
         return convertAll(poolId, tree, sources, null);
     }
 
     static List<MachineRecipe> convertAll(ResourceLocation poolId, boolean tree,
-        Collection<InsolatorManager.InsolatorRecipe> sources, @Nullable CreationHandler onCreate) {
+                                          Collection<InsolatorManager.InsolatorRecipe> sources, @Nullable CreationHandler onCreate) {
         var ordered = new ObjectArrayList<OrderedSource>(sources.size());
         for (var source : sources) {
             if ((source.getType() == InsolatorManager.Type.TREE) != tree) continue;
@@ -59,7 +59,7 @@ public final class ThermalInsolatorSource {
                 appendStack(key, source.getPrimaryOutput());
                 appendStack(key, source.getSecondaryOutput());
                 key.append(source.getEnergy()).append(':').append(source.getWater()).append(':')
-                    .append(source.getSecondaryOutputChance()).append(':').append(source.hasFertilizer());
+                   .append(source.getSecondaryOutputChance()).append(':').append(source.hasFertilizer());
                 ordered.add(new OrderedSource(key.toString(), source));
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected Thermal Insolator source while sorting pool {}", poolId, exception);
@@ -85,9 +85,6 @@ public final class ThermalInsolatorSource {
     private static void appendStack(StringBuilder key, ItemStack stack) {
         String value = stack.getCount() + ":" + stack.getMetadata() + ":" + stack.serializeNBT();
         key.append(value.length()).append(':').append(value);
-    }
-
-    private record OrderedSource(String key, InsolatorManager.InsolatorRecipe source) {
     }
 
     public static MachineRecipe convert(ResourceLocation id, InsolatorManager.InsolatorRecipe source) {
@@ -131,5 +128,8 @@ public final class ThermalInsolatorSource {
     @FunctionalInterface
     interface CreationHandler {
         boolean create(RecipeBuilder recipe, int energy, int water, int secondaryChance, boolean hasFertilizer);
+    }
+
+    private record OrderedSource(String key, InsolatorManager.InsolatorRecipe source) {
     }
 }

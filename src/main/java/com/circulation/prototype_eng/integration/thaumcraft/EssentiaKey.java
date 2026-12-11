@@ -19,11 +19,13 @@ import java.util.List;
 final class EssentiaKey extends AEKey {
     static final AEKeyType TYPE = new AEKeyType(new ResourceLocation("thaumicenergistics", "essentia"),
         EssentiaKey.class, new TextComponentTranslation("resource.prototype_eng.essentia")) {
-        @Override public AEKey readFromPacket(PacketBuffer input) {
+        @Override
+        public AEKey readFromPacket(PacketBuffer input) {
             return new EssentiaKey(requireAspect(input.readString(Short.MAX_VALUE)));
         }
 
-        @Override public AEKey loadKeyFromTag(NBTTagCompound tag) {
+        @Override
+        public AEKey loadKeyFromTag(NBTTagCompound tag) {
             return new EssentiaKey(requireAspect(tag.getString("Aspect")));
         }
     };
@@ -42,17 +44,53 @@ final class EssentiaKey extends AEKey {
         return aspect;
     }
 
-    Aspect aspect() { return aspect; }
+    Aspect aspect() {
+        return aspect;
+    }
 
-    @Override public AEKeyType getType() { return TYPE; }
-    @Override public AEKey dropSecondary() { return this; }
-    @Override public Object getPrimaryKey() { return tag; }
-    @Override public ResourceLocation getId() { return new ResourceLocation("thaumcraft", tag); }
-    @Override public Object getReadOnlyStack() { return aspect; }
-    @Override public void writeToPacket(PacketBuffer data) { data.writeString(tag); }
-    @Override protected ITextComponent computeDisplayName() { return new TextComponentTranslation(aspect.getName()); }
-    @Override public void addDrops(long amount, List<ItemStack> drops, World world, BlockPos pos) { }
-    @Override public @Nullable NBTBase get(String name) { return null; }
+    @Override
+    public AEKeyType getType() {
+        return TYPE;
+    }
+
+    @Override
+    public AEKey dropSecondary() {
+        return this;
+    }
+
+    @Override
+    public Object getPrimaryKey() {
+        return tag;
+    }
+
+    @Override
+    public ResourceLocation getId() {
+        return new ResourceLocation("thaumcraft", tag);
+    }
+
+    @Override
+    public Object getReadOnlyStack() {
+        return aspect;
+    }
+
+    @Override
+    public void writeToPacket(PacketBuffer data) {
+        data.writeString(tag);
+    }
+
+    @Override
+    protected ITextComponent computeDisplayName() {
+        return new TextComponentTranslation(aspect.getName());
+    }
+
+    @Override
+    public void addDrops(long amount, List<ItemStack> drops, World world, BlockPos pos) {
+    }
+
+    @Override
+    public @Nullable NBTBase get(String name) {
+        return null;
+    }
 
     @Override
     public NBTTagCompound toTag() {
@@ -61,6 +99,13 @@ final class EssentiaKey extends AEKey {
         return nbt;
     }
 
-    @Override public boolean equals(Object other) { return other instanceof EssentiaKey key && tag.equals(key.tag); }
-    @Override public int hashCode() { return tag.hashCode(); }
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof EssentiaKey key && tag.equals(key.tag);
+    }
+
+    @Override
+    public int hashCode() {
+        return tag.hashCode();
+    }
 }

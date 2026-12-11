@@ -2,7 +2,9 @@ package com.circulation.prototype_eng.integration.crafttweaker.network;
 
 import com.circulation.prototype_eng.api.network.NetworkResourceState;
 import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenGetter;
+import stanhebben.zenscript.annotations.ZenSetter;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.network.Values")

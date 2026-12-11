@@ -18,7 +18,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("DataFlowIssue") // Test setup establishes successful admission or capture before reading the result.
 class ManualResearchTest {
@@ -107,13 +110,13 @@ class ManualResearchTest {
     private static final class Fixture {
         final ResearchRegistry registry = new ResearchRegistry();
         final Map<UUID, PlayerResearchState> players = Map.of(PLAYER, new PlayerResearchState(PLAYER));
+        final boolean deferProgress;
         TeamResearchQueue queue;
         TeamOwnedResearch team;
         TeamResearchQueue.Entry entry;
         ManualResearch runtime;
         ManualResearch.CheckpointState saved;
         boolean failSave, failProgress;
-        final boolean deferProgress;
         int durableSaves, progressedSaves;
 
         Fixture(long duration) {

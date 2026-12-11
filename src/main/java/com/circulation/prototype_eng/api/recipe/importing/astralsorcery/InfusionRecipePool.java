@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class InfusionRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, String sourceId);
-    }
-
     public InfusionRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
     }
@@ -32,5 +27,10 @@ public final class InfusionRecipePool extends ImportedRecipePool {
     @Override
     public InfusionRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new InfusionRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, String sourceId);
     }
 }

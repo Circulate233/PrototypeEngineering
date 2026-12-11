@@ -63,6 +63,35 @@ class ConfiguredRecipePoolTest {
             new GenericStack(OUTPUT, 1), Set.of(id("original_group")));
     }
 
+    private static RequirementTransaction transaction(int[] balance, List<String> calls) {
+        return new RequirementTransaction() {
+            private boolean committed;
+
+            @Override
+            public ProcessResult result() {
+                return ProcessResult.SUCCESS;
+            }
+
+            @Override
+            public void commit() {
+                balance[0]++;
+                committed = true;
+                calls.add("commit");
+            }
+
+            @Override
+            public void complete() {
+                calls.add("complete");
+            }
+
+            @Override
+            public void rollback() {
+                if (committed) balance[0]--;
+                calls.add("rollback");
+            }
+        };
+    }
+
     @Test
     void commonRequirementsApplyToAppendedDefinitionsAndKeepSingleInputDiscoveryAcrossFreeze() {
         var original = entry("first");
@@ -71,7 +100,7 @@ class ConfiguredRecipePoolTest {
             new ResourceRequirement(List.of(new GenericStack(AUXILIARY, 3)), List.of()));
         var source = new SimpleRecipePool(id("simple"), "simple.title", List.of(original));
         var pool = source.withConfiguration(RecipeConfiguration.builder().addRequirement(common)
-            .recipeGroups(List.of(id("configured_group"))).durationTicks(2).maxConcurrentThreads(3).build())
+                                                               .recipeGroups(List.of(id("configured_group"))).durationTicks(2).maxConcurrentThreads(3).build())
                          .withExistingJeiPage("external:common");
         var first = pool.recipes().getFirst();
         var appended = pool.prepareRecipe(second.recipe());
@@ -254,35 +283,6 @@ class ConfiguredRecipePoolTest {
         assertEquals(List.of("acquire:START", "blocked_rollback", "rollback"), calls);
     }
 
-    private static RequirementTransaction transaction(int[] balance, List<String> calls) {
-        return new RequirementTransaction() {
-            private boolean committed;
-
-            @Override
-            public ProcessResult result() {
-                return ProcessResult.SUCCESS;
-            }
-
-            @Override
-            public void commit() {
-                balance[0]++;
-                committed = true;
-                calls.add("commit");
-            }
-
-            @Override
-            public void complete() {
-                calls.add("complete");
-            }
-
-            @Override
-            public void rollback() {
-                if (committed) balance[0]--;
-                calls.add("rollback");
-            }
-        };
-    }
-
     @Test
     void opaqueCommonStartBehaviorCanSupplyTheOriginalInputWithoutBeingRemovedByAnOldInputIndex() {
         var capacity = new Reference2LongArrayMap<AEKeyType>();
@@ -337,7 +337,7 @@ class ConfiguredRecipePoolTest {
             new ResourceRequirement(List.of(), List.of()));
         var pool = new DefaultRecipePool(id("conflict"), "conflict.title", List.of());
         var configuration = RecipeConfiguration.builder().addRequirement(conflicting)
-            .auxiliaryInputs(List.of(new GenericStack(AUXILIARY, 1))).build();
+                                               .auxiliaryInputs(List.of(new GenericStack(AUXILIARY, 1))).build();
         assertThrows(IllegalArgumentException.class, () -> pool.withConfiguration(configuration));
     }
 }

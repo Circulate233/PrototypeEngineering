@@ -14,6 +14,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConstructionSurfaceTest {
+    private static Set<Segment> edges(List<Point> vertices) {
+        Set<Segment> result = new HashSet<>();
+        for (int i = 0; i < vertices.size(); i += 2)
+            assertTrue(result.add(new Segment(vertices.get(i), vertices.get(i + 1))));
+        return result;
+    }
+
+    private static List<Point> mesh(Set<Point> blocks, Set<Point> fluids, int baseX, int baseY, byte material) {
+        var surface = new ConstructionSurface();
+        List<Point> vertices = new ArrayList<>();
+        boolean finished;
+        do {
+            finished = surface.step((x, y, z) -> {
+                var point = new Point(x + baseX, y + baseY, z);
+                return blocks.contains(point) ? SOLID : fluids.contains(point) ? FLUID : 0;
+            }, material, (x, y, z) -> vertices.add(new Point(x + baseX, y + baseY, z)));
+        } while (!finished);
+        return vertices;
+    }
+
     @Test
     void adjacentCellsMakeOnlyTheTwelveEdgesAndSixFacesOfABox() {
         var blocks = Set.of(new Point(4, 3, 4), new Point(5, 3, 4));
@@ -61,25 +81,6 @@ class ConstructionSurfaceTest {
         var fluids = Set.of(new Point(6, 4, 5));
         assertEquals(6, mesh(blocks, fluids, 0, 0, SOLID).size() / 4);
         assertEquals(5, mesh(blocks, fluids, 0, 0, FLUID).size() / 4);
-    }
-
-    private static Set<Segment> edges(List<Point> vertices) {
-        Set<Segment> result = new HashSet<>();
-        for (int i = 0; i < vertices.size(); i += 2) assertTrue(result.add(new Segment(vertices.get(i), vertices.get(i + 1))));
-        return result;
-    }
-
-    private static List<Point> mesh(Set<Point> blocks, Set<Point> fluids, int baseX, int baseY, byte material) {
-        var surface = new ConstructionSurface();
-        List<Point> vertices = new ArrayList<>();
-        boolean finished;
-        do {
-            finished = surface.step((x, y, z) -> {
-                var point = new Point(x + baseX, y + baseY, z);
-                return blocks.contains(point) ? SOLID : fluids.contains(point) ? FLUID : 0;
-            }, material, (x, y, z) -> vertices.add(new Point(x + baseX, y + baseY, z)));
-        } while (!finished);
-        return vertices;
     }
 
     private record Point(int x, int y, int z) {

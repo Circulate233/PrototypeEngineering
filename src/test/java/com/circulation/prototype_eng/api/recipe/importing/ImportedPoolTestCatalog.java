@@ -3,7 +3,8 @@ package com.circulation.prototype_eng.api.recipe.importing;
 import java.util.List;
 
 public final class ImportedPoolTestCatalog {
-    private ImportedPoolTestCatalog() {}
+    private ImportedPoolTestCatalog() {
+    }
 
     public static List<PoolType> types() {
         return List.of(

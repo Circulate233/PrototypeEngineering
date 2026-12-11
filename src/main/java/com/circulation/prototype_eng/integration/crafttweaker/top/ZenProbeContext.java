@@ -1,12 +1,13 @@
 package com.circulation.prototype_eng.integration.crafttweaker.top;
 
-import crafttweaker.annotations.ZenRegister;
-import stanhebben.zenscript.annotations.*;
 import ae2.api.integrations.igtooltip.TooltipContext;
+import crafttweaker.annotations.ZenRegister;
 import crafttweaker.api.data.IData;
-import crafttweaker.api.player.IPlayer;
 import crafttweaker.api.minecraft.CraftTweakerMC;
+import crafttweaker.api.player.IPlayer;
 import crafttweaker.mc1120.data.NBTConverter;
+import stanhebben.zenscript.annotations.ZenClass;
+import stanhebben.zenscript.annotations.ZenGetter;
 
 @ZenRegister
 @ZenClass("mods.prototype_eng.top.Context")

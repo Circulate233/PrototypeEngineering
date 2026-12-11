@@ -3,7 +3,6 @@ package com.circulation.prototype_eng.integration.botania;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKeyTypes;
 import ae2.api.stacks.GenericStack;
-import com.mojang.authlib.GameProfile;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
@@ -19,6 +18,7 @@ import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.recipe.RecipeStageExecutor;
+import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.player.EntityPlayer;
@@ -29,10 +29,10 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.EnumHand;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.GameType;
 import net.minecraft.world.World;
@@ -59,7 +59,11 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ManaHatchTransferTest {
     private static final ManaKey KEY = ManaKey.INSTANCE;
@@ -160,7 +164,10 @@ class ManaHatchTransferTest {
         var source = new ManaHatchTile(1, HatchMode.OUTPUT, KEY);
         var input = new ManaHatchTile(1, HatchMode.INPUT, KEY);
         var target = new Spreader(100) {
-            @Override public void recieveMana(int mana) { super.recieveMana(Math.min(mana, 30)); }
+            @Override
+            public void recieveMana(int mana) {
+                super.recieveMana(Math.min(mana, 30));
+            }
         };
         var neighbor = new Spreader(40);
         var targetLoaded = new AtomicBoolean(true);
@@ -180,8 +187,15 @@ class ManaHatchTransferTest {
         source.setWorld(world);
         input.setWorld(world);
         var player = new EntityPlayer(world, new GameProfile(UUID.randomUUID(), "tester")) {
-            @Override public boolean isSpectator() { return false; }
-            @Override public boolean isCreative() { return true; }
+            @Override
+            public boolean isSpectator() {
+                return false;
+            }
+
+            @Override
+            public boolean isCreative() {
+                return true;
+            }
         };
         player.setSneaking(true);
         var wand = new ItemTwigWand();
@@ -278,10 +292,18 @@ class ManaHatchTransferTest {
     private static class Spreader extends TileSpreader {
         private final int capacity;
 
-        Spreader(int capacity) { this.capacity = capacity; }
+        Spreader(int capacity) {
+            this.capacity = capacity;
+        }
 
-        @Override public int getMaxMana() { return capacity; }
-        @Override public void markDirty() { }
+        @Override
+        public int getMaxMana() {
+            return capacity;
+        }
+
+        @Override
+        public void markDirty() {
+        }
     }
 
     private static class NeighborWorld extends World {
@@ -293,13 +315,43 @@ class ManaHatchTransferTest {
             this.tiles = tiles;
         }
 
-        @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
-        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
-        @Override public @NotNull BlockPos getSpawnPoint() { return BlockPos.ORIGIN; }
-        @Override public long getTotalWorldTime() { return 1; }
-        @Override public boolean isBlockLoaded(@NotNull BlockPos pos) { return !BlockPos.ORIGIN.east().equals(pos); }
-        @Override public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) { return tiles.get(pos); }
-        @Override public boolean isBlockModifiable(@NotNull EntityPlayer player, @NotNull BlockPos pos) { return true; }
-        @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity tile) { }
+        @Override
+        protected @NotNull IChunkProvider createChunkProvider() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
+            return true;
+        }
+
+        @Override
+        public @NotNull BlockPos getSpawnPoint() {
+            return BlockPos.ORIGIN;
+        }
+
+        @Override
+        public long getTotalWorldTime() {
+            return 1;
+        }
+
+        @Override
+        public boolean isBlockLoaded(@NotNull BlockPos pos) {
+            return !BlockPos.ORIGIN.east().equals(pos);
+        }
+
+        @Override
+        public @Nullable TileEntity getTileEntity(@NotNull BlockPos pos) {
+            return tiles.get(pos);
+        }
+
+        @Override
+        public boolean isBlockModifiable(@NotNull EntityPlayer player, @NotNull BlockPos pos) {
+            return true;
+        }
+
+        @Override
+        public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity tile) {
+        }
     }
 }

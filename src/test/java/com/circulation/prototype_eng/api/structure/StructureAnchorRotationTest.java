@@ -46,6 +46,20 @@ class StructureAnchorRotationTest {
         Bootstrap.register();
     }
 
+    private static EntityPlayer player(World world) {
+        return new EntityPlayer(world, new GameProfile(null, "Construction")) {
+            @Override
+            public boolean isSpectator() {
+                return false;
+            }
+
+            @Override
+            public boolean isCreative() {
+                return true;
+            }
+        };
+    }
+
     @Test
     void fourWayRejectsVerticalAndWritesThePredictedHorizontalState() {
         var rotation = StructureAnchorRotation.fourWay(BlockStairs.FACING);
@@ -142,20 +156,6 @@ class StructureAnchorRotationTest {
         assertTrue(rotation.rotate(anchor, tile, world, pos, player, desired));
         assertSame(desired, rotation.read(anchor, tile));
         assertSame(anchor, world.state);
-    }
-
-    private static EntityPlayer player(World world) {
-        return new EntityPlayer(world, new GameProfile(null, "Construction")) {
-            @Override
-            public boolean isSpectator() {
-                return false;
-            }
-
-            @Override
-            public boolean isCreative() {
-                return true;
-            }
-        };
     }
 
     private static final class DualFacingBlock extends Block {

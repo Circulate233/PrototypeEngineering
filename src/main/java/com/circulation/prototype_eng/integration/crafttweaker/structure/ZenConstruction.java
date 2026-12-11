@@ -42,7 +42,8 @@ public final class ZenConstruction {
     @ZenMethod
     public static void registerTwentyFourWay(IBlockState anchor, String structure, String translationKey) {
         registerRotation(anchor, structure, translationKey, state -> {
-            if (state.getBlock() instanceof AEBaseTileBlock<?> block) return StructureAnchorRotation.twentyFourWay(block);
+            if (state.getBlock() instanceof AEBaseTileBlock<?> block)
+                return StructureAnchorRotation.twentyFourWay(block);
             throw new IllegalArgumentException("Twenty-four-way ZenScript registration requires an AE tile block: " + state);
         });
     }

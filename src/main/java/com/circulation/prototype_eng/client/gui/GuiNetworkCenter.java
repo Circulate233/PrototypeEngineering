@@ -15,7 +15,25 @@ import org.lwjgl.input.Mouse;
 import java.io.IOException;
 import java.util.List;
 
-import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.*;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.BAD;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.DARK;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.LINE_HEIGHT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.MUTED;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SLOT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.SOFT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.TEXT;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.Tone;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.bordered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.centered;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.fits;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.panel;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.progress;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.rect;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.right;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.status;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.statusWidth;
+import static com.circulation.prototype_eng.client.gui.DeviceGuiDraw.text;
 
 @SideOnly(Side.CLIENT)
 public class GuiNetworkCenter extends AEBaseGui<ContainerNetworkCenter> {

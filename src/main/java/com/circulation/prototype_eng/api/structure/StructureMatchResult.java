@@ -15,7 +15,8 @@ public record StructureMatchResult(StructurePredicateResult status, @Nullable St
 
     public StructureMatchResult {
         if (mismatchPosition != null) {
-            if (status != StructurePredicateResult.MISMATCH) throw new IllegalArgumentException("Only mismatches have a position");
+            if (status != StructurePredicateResult.MISMATCH)
+                throw new IllegalArgumentException("Only mismatches have a position");
             mismatchPosition = mismatchPosition.toImmutable();
         }
     }

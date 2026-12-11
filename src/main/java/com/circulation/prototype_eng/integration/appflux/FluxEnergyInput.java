@@ -7,9 +7,12 @@ import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceStorage;
 import com.circulation.prototype_eng.api.storage.StorageContext;
+
 import java.util.Objects;
 
-/** Input-only FE view; resource and energy transactions retain the original storage's tokens. */
+/**
+ * Input-only FE view; resource and energy transactions retain the original storage's tokens.
+ */
 final class FluxEnergyInput implements EnergyInput {
     private final ResourceHatch hatch;
     private final ResourceStorage storage;
@@ -77,7 +80,8 @@ final class FluxEnergyInput implements EnergyInput {
         context.lock();
         try {
             if (!isValid()) return ReservationResult.INVALID_STORAGE;
-            if (snapshot.context() != context || !context.current(snapshot.revision())) return ReservationResult.STALE_SNAPSHOT;
+            if (snapshot.context() != context || !context.current(snapshot.revision()))
+                return ReservationResult.STALE_SNAPSHOT;
             return storage.reserveExtract(storage.snapshotFor(AppliedFluxIntegration.FE), AppliedFluxIntegration.FE, amount);
         } finally {
             context.unlock();

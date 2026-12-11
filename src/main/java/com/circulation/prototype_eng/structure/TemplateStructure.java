@@ -310,7 +310,8 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
     @Override
     @SuppressWarnings("ReturnOfInnerClass")
     public StructureOperation<StructureMatchResult> beginMatch(StructureSnapshot snapshot, BlockPos anchor, BlockPos controller) {
-        if (!budgeted && getClass() != TemplateStructure.class) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
+        if (!budgeted && getClass() != TemplateStructure.class)
+            return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
             private final StructureOperation<StructurePattern.CheckResult> patternWork = pattern.beginDetailedMatch(snapshot, origin, controller);

@@ -7,16 +7,13 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.Nullable;
 
 final class BloodMagicBalance {
-    private final StorageContext context = new StorageContext(() -> {});
+    private final StorageContext context = new StorageContext(() -> {
+    });
     private final ObjectArrayList<Token> holds = new ObjectArrayList<>(2);
 
-    interface Access {
-        boolean valid();
-        double read();
-        void write(double amount);
+    StorageContext context() {
+        return context;
     }
-
-    StorageContext context() { return context; }
 
     @SuppressWarnings("ReturnOfInnerClass") // Settlement needs the token tied to this balance's shared holdings.
     @Nullable ResourceReservation reserve(Access access, double taken, double supplied, double floor, double ceiling) {
@@ -34,7 +31,8 @@ final class BloodMagicBalance {
     }
 
     private boolean allowsChange(double current, double taken, double supplied, double floor, double ceiling, @Nullable Token applying) {
-        if (!Double.isFinite(current) || current < 0) throw new IllegalStateException("Invalid Blood Magic resource balance: " + current);
+        if (!Double.isFinite(current) || current < 0)
+            throw new IllegalStateException("Invalid Blood Magic resource balance: " + current);
         double available = current;
         double occupied = current;
         for (int i = 0; i < holds.size(); i++) {
@@ -51,7 +49,15 @@ final class BloodMagicBalance {
             && Double.isFinite(next) && (delta == 0 || next != current);
     }
 
-    private enum State { RESERVED, APPLIED, EXPOSED, COMPLETED, ROLLED_BACK }
+    private enum State {RESERVED, APPLIED, EXPOSED, COMPLETED, ROLLED_BACK}
+
+    interface Access {
+        boolean valid();
+
+        double read();
+
+        void write(double amount);
+    }
 
     private final class Token implements ResourceReservation {
         private final Access access;
@@ -76,8 +82,15 @@ final class BloodMagicBalance {
             this.ceiling = ceiling;
         }
 
-        @Override public StorageContext context() { return context; }
-        @Override public boolean supportsSequentialUse() { return true; }
+        @Override
+        public StorageContext context() {
+            return context;
+        }
+
+        @Override
+        public boolean supportsSequentialUse() {
+            return true;
+        }
 
         @Override
         public boolean canApply() {
@@ -88,7 +101,8 @@ final class BloodMagicBalance {
         @Override
         public void apply() {
             context.requireLock();
-            if (!canApply()) throw new IllegalStateException("Blood Magic balance changed before the recipe could settle");
+            if (!canApply())
+                throw new IllegalStateException("Blood Magic balance changed before the recipe could settle");
             context.requireReservedChange(changes);
             before = access.read();
             if (delta != 0) {
@@ -138,7 +152,8 @@ final class BloodMagicBalance {
 
         private void require(State expected) {
             context.requireLock();
-            if (state != expected || writing) throw new IllegalStateException("Unexpected Blood Magic reservation state");
+            if (state != expected || writing)
+                throw new IllegalStateException("Unexpected Blood Magic reservation state");
         }
 
         private void requireApplied() {

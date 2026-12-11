@@ -7,10 +7,10 @@ import ae2.api.stacks.AEKeyType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
@@ -23,12 +23,12 @@ import nc.recipe.ingredient.FluidIngredient;
 import nc.recipe.ingredient.ItemIngredient;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.Fluid;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +47,71 @@ class NuclearCraftMultiblockSourcesTest {
     @BeforeAll
     static void initializeMinecraft() {
         Bootstrap.register();
+    }
+
+    private static void executeWithAllSourceMaterials(BasicRecipe source, MachineRecipe recipe) {
+        var input = hatch(HatchMode.INPUT);
+        var output = hatch(HatchMode.OUTPUT);
+        var materials = Objects.requireNonNull(input.input());
+        var products = Objects.requireNonNull(output.output());
+        for (var ingredient : source.getItemIngredients()) {
+            if (!ingredient.isEmpty())
+                materials.insert(Objects.requireNonNull(AEItemKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0), Actionable.MODULATE);
+        }
+        for (var ingredient : source.getFluidIngredients()) {
+            if (!ingredient.isEmpty())
+                materials.insert(Objects.requireNonNull(AEFluidKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0), Actionable.MODULATE);
+        }
+        var energy = new EnergyBuffer(1000, () -> {
+        });
+        energy.receiveEnergy(1000, Actionable.MODULATE);
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(input, output), List.of(energy), List.of()));
+        var process = new RecipeProcess(machine, recipe, 97);
+        for (int tick = 0; tick < recipe.durationTicks(); tick++) assertSame(ProcessResult.SUCCESS, process.tick());
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, process.state().lifecycle());
+        var expected = new AEKeyLinkedOpenHashMap(4);
+        for (var ingredient : source.getItemProducts()) {
+            if (!ingredient.isEmpty())
+                expected.addTo(Objects.requireNonNull(AEItemKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0));
+        }
+        for (var ingredient : source.getFluidProducts()) {
+            if (!ingredient.isEmpty())
+                expected.addTo(Objects.requireNonNull(AEFluidKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0));
+        }
+        for (var entry : expected.object2LongEntrySet())
+            assertEquals(entry.getLongValue(), products.amount(entry.getKey()));
+        for (var ingredient : source.getItemIngredients())
+            if (!ingredient.isEmpty()) assertEquals(0, materials.amount(AEItemKey.of(ingredient.getStack())));
+        for (var ingredient : source.getFluidIngredients())
+            if (!ingredient.isEmpty()) assertEquals(0, materials.amount(AEFluidKey.of(ingredient.getStack())));
+    }
+
+    private static int dynamicInputCount(MachineRecipe recipe) {
+        int result = 0;
+        for (var binding : recipe.requirements().get(RecipeRequirements.RESOURCES))
+            result += ((ResourceRequirement) binding.payload()).dynamicInputs().size();
+        return result;
+    }
+
+    private static ItemIngredient item(Item item, int count) {
+        return new ItemIngredient(new ItemStack(item, count));
+    }
+
+    private static FluidIngredient fluid(Fluid fluid, int amount) {
+        return new FluidIngredient(new FluidStack(fluid, amount));
+    }
+
+    private static BufferedResourceHatch hatch(HatchMode mode) {
+        var capacity = new Reference2LongArrayMap<AEKeyType>();
+        capacity.put(AEKeyType.items(), 1000);
+        capacity.put(AEKeyType.fluids(), 1000);
+        return new BufferedResourceHatch(mode, 8, capacity, () -> {
+        });
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("nc_multiblock_sources", path);
     }
 
     @Test
@@ -79,7 +144,7 @@ class NuclearCraftMultiblockSourcesTest {
     void distillerCountsOnlyNonemptyProductsAsSieveTraysAndPreservesEveryFluidOutput() {
         var source = new BasicRecipe(List.of(), List.of(fluid(FluidRegistry.WATER, 125), fluid(FluidRegistry.LAVA, 250)),
             List.of(), List.of(fluid(FluidRegistry.WATER, 10), new EmptyFluidIngredient(),
-                fluid(FluidRegistry.WATER, 20), fluid(FluidRegistry.LAVA, 30)), List.of(1.25D, 1.5D, 0.0625D), true);
+            fluid(FluidRegistry.WATER, 20), fluid(FluidRegistry.LAVA, 30)), List.of(1.25D, 1.5D, 0.0625D), true);
         var recipe = NuclearCraftRecipeSources.convertMultiblockDistiller(id("distiller"), 0, source, 2.5, 1.5,
             (_, duration, power, radiation, extras, sieveTrayCount) -> {
                 assertEquals(source.getBaseProcessTime(2.5), duration);
@@ -141,65 +206,5 @@ class NuclearCraftMultiblockSourcesTest {
         assertEquals(1, NuclearCraftRecipeSources.convertMultiblockElectrolyzer(id("no_electrolyte_callback"), 0, source, 2.5, 1.5, null).size());
         assertEquals(1, NuclearCraftRecipeSources.convertMultiblockDistiller(id("no_distiller_callback"), 0, source, 2.5, 1.5, null).size());
         assertEquals(1, NuclearCraftRecipeSources.convertMultiblockInfiltrator(id("no_infiltrator_callback"), 0, source, 2.5, 1.5, null).size());
-    }
-
-    private static void executeWithAllSourceMaterials(BasicRecipe source, MachineRecipe recipe) {
-        var input = hatch(HatchMode.INPUT);
-        var output = hatch(HatchMode.OUTPUT);
-        var materials = Objects.requireNonNull(input.input());
-        var products = Objects.requireNonNull(output.output());
-        for (var ingredient : source.getItemIngredients()) {
-            if (!ingredient.isEmpty()) materials.insert(Objects.requireNonNull(AEItemKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0), Actionable.MODULATE);
-        }
-        for (var ingredient : source.getFluidIngredients()) {
-            if (!ingredient.isEmpty()) materials.insert(Objects.requireNonNull(AEFluidKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0), Actionable.MODULATE);
-        }
-        var energy = new EnergyBuffer(1000, () -> {
-        });
-        energy.receiveEnergy(1000, Actionable.MODULATE);
-        var machine = new MachineInstance();
-        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(input, output), List.of(energy), List.of()));
-        var process = new RecipeProcess(machine, recipe, 97);
-        for (int tick = 0; tick < recipe.durationTicks(); tick++) assertSame(ProcessResult.SUCCESS, process.tick());
-        assertEquals(RecipeProcess.Lifecycle.COMPLETED, process.state().lifecycle());
-        var expected = new AEKeyLinkedOpenHashMap(4);
-        for (var ingredient : source.getItemProducts()) {
-            if (!ingredient.isEmpty()) expected.addTo(Objects.requireNonNull(AEItemKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0));
-        }
-        for (var ingredient : source.getFluidProducts()) {
-            if (!ingredient.isEmpty()) expected.addTo(Objects.requireNonNull(AEFluidKey.of(ingredient.getStack())), ingredient.getMaxStackSize(0));
-        }
-        for (var entry : expected.object2LongEntrySet()) assertEquals(entry.getLongValue(), products.amount(entry.getKey()));
-        for (var ingredient : source.getItemIngredients())
-            if (!ingredient.isEmpty()) assertEquals(0, materials.amount(AEItemKey.of(ingredient.getStack())));
-        for (var ingredient : source.getFluidIngredients())
-            if (!ingredient.isEmpty()) assertEquals(0, materials.amount(AEFluidKey.of(ingredient.getStack())));
-    }
-
-    private static int dynamicInputCount(MachineRecipe recipe) {
-        int result = 0;
-        for (var binding : recipe.requirements().get(RecipeRequirements.RESOURCES))
-            result += ((ResourceRequirement) binding.payload()).dynamicInputs().size();
-        return result;
-    }
-
-    private static ItemIngredient item(Item item, int count) {
-        return new ItemIngredient(new ItemStack(item, count));
-    }
-
-    private static FluidIngredient fluid(Fluid fluid, int amount) {
-        return new FluidIngredient(new FluidStack(fluid, amount));
-    }
-
-    private static BufferedResourceHatch hatch(HatchMode mode) {
-        var capacity = new Reference2LongArrayMap<AEKeyType>();
-        capacity.put(AEKeyType.items(), 1000);
-        capacity.put(AEKeyType.fluids(), 1000);
-        return new BufferedResourceHatch(mode, 8, capacity, () -> {
-        });
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("nc_multiblock_sources", path);
     }
 }

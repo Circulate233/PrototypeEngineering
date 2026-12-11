@@ -29,7 +29,8 @@ public final class StructureConstructionRegistry {
         states.add(Objects.requireNonNull(anchor));
         if (entry.rotation != null) entry.rotation.collectStates(anchor, states);
         for (var state : states) {
-            if (entries.containsKey(state)) throw new IllegalArgumentException("Duplicate construction anchor: " + state);
+            if (entries.containsKey(state))
+                throw new IllegalArgumentException("Duplicate construction anchor: " + state);
         }
         for (var state : states) entries.put(state, entry);
         anchors.put(anchor, entry);
@@ -79,13 +80,16 @@ public final class StructureConstructionRegistry {
     public synchronized void freeze(StructureCatalog catalog) {
         for (var entry : anchors.values()) {
             var definition = catalog.get(entry.structure);
-            if (definition == null) throw new IllegalArgumentException("Unknown construction structure: " + entry.structure);
+            if (definition == null)
+                throw new IllegalArgumentException("Unknown construction structure: " + entry.structure);
             entry.declaredOrientation = definition.shape().orientation();
         }
         frozen = true;
     }
 
-    /** One representative state per explicit registration, used by item previews. */
+    /**
+     * One representative state per explicit registration, used by item previews.
+     */
     public synchronized Map<IBlockState, Entry> bindings() {
         if (!frozen) throw new IllegalStateException("Construction registrations are not frozen");
         return bindings;
@@ -140,7 +144,8 @@ public final class StructureConstructionRegistry {
 
         public BlockOrientation orientation(IBlockState state, @Nullable TileEntity tile) {
             if (rotation != null) return rotation.read(state, tile);
-            if (reader != null) return Objects.requireNonNull(reader.apply(state), "Missing construction anchor orientation");
+            if (reader != null)
+                return Objects.requireNonNull(reader.apply(state), "Missing construction anchor orientation");
             return Objects.requireNonNull(declaredOrientation, "Construction registrations are not frozen");
         }
 

@@ -71,7 +71,7 @@ class ZenCustomStructureBridgeTest {
             import crafttweaker.world.IBlockPos;
             import crafttweaker.data.IData;
             import tests.prototype_eng.CustomStructureHarness;
-
+            
             var query = Query.create("script_structure:brightness", function(world as IWorld, pos as IBlockPos) {
                 return world.getBrightness(pos) as IData;
             });

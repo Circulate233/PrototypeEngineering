@@ -13,10 +13,11 @@ public final class BloodMagicRequirements {
     public static final RecipeRequirementType<DemonWill> DEMON_WILL = new RecipeRequirementType<>(
         new ResourceLocation(Tags.MOD_ID, "demon_will"), new BloodMagicRequirementSystems.DemonWillSystem());
 
-    private BloodMagicRequirements() {}
+    private BloodMagicRequirements() {
+    }
 
     public static RecipeRequirement<LifeEssence> lifeEssence(ResourceLocation id, int input, int inputPerTick,
-                                                            int outputPerTick, int output) {
+                                                             int outputPerTick, int output) {
         return LIFE_ESSENCE.requirement(id, new LifeEssence(input, inputPerTick, outputPerTick, output));
     }
 
@@ -26,6 +27,18 @@ public final class BloodMagicRequirements {
 
     public static RecipeRequirement<DemonWill> demonWillOutput(ResourceLocation id, WillType type, double amount, double maximumAfter) {
         return DEMON_WILL.requirement(id, new DemonWill(type, amount, maximumAfter, true));
+    }
+
+    public enum WillType {
+        DEFAULT, CORROSIVE, DESTRUCTIVE, VENGEFUL, STEADFAST;
+
+        public static WillType parse(String value) {
+            return valueOf(value.toUpperCase(Locale.ROOT));
+        }
+
+        public String serializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
     }
 
     public record LifeEssence(int input, int inputPerTick, int outputPerTick, int output) {
@@ -41,18 +54,6 @@ public final class BloodMagicRequirements {
             Objects.requireNonNull(type);
             if (!Double.isFinite(amount) || amount <= 0 || !Double.isFinite(limit) || limit < 0 || output && limit < amount)
                 throw new IllegalArgumentException("Invalid demon will quantity or balance limit");
-        }
-    }
-
-    public enum WillType {
-        DEFAULT, CORROSIVE, DESTRUCTIVE, VENGEFUL, STEADFAST;
-
-        public static WillType parse(String value) {
-            return valueOf(value.toUpperCase(Locale.ROOT));
-        }
-
-        public String serializedName() {
-            return name().toLowerCase(Locale.ROOT);
         }
     }
 }

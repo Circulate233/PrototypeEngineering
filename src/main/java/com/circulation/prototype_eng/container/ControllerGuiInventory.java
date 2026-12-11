@@ -11,7 +11,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
 
-/** Keeps native mutable item edits until Slot.onSlotChanged commits them to AE resource storage. */
+/**
+ * Keeps native mutable item edits until Slot.onSlotChanged commits them to AE resource storage.
+ */
 public final class ControllerGuiInventory extends ConfigGuiInventory {
     private final ItemStack[] items = new ItemStack[ControllerInventory.CAPACITY];
     private final GenericStack[] observed = new GenericStack[ControllerInventory.CAPACITY];

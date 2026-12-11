@@ -2,8 +2,8 @@ package com.circulation.prototype_eng.api.research.manual;
 
 import com.circulation.prototype_eng.api.persistence.NbtCodec;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
-import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.ResearchLevelStage;
+import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.queue.TeamResearchQueue;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
@@ -117,6 +117,19 @@ public final class ManualResearchSessionNbt implements NbtCodec<ManualResearchSe
         return UUID.fromString(text);
     }
 
+    private static Object2LongOpenHashMap<ManualMaterialKey> requiredMaterials(ResearchLevelStage stage) {
+        var required = new Object2LongOpenHashMap<ManualMaterialKey>();
+        var elements = stage.materialRequirements();
+        for (int index1 = 0; index1 < elements.size(); index1++) {
+            var requirement = elements.get(index1);
+            var payload = (ResourceRequirement) requirement.payload();
+            for (int index = 0; index < payload.inputs().size(); index++) {
+                required.put(new ManualMaterialKey(requirement.id(), index), payload.inputs().get(index).amount());
+            }
+        }
+        return required;
+    }
+
     @Override
     public NBTTagCompound encode(ManualResearchSession value) {
         var tag = new NBTTagCompound();
@@ -159,19 +172,6 @@ public final class ManualResearchSessionNbt implements NbtCodec<ManualResearchSe
         saved.validateSaved();
         validateDefinition(saved);
         return saved;
-    }
-
-    private static Object2LongOpenHashMap<ManualMaterialKey> requiredMaterials(ResearchLevelStage stage) {
-        var required = new Object2LongOpenHashMap<ManualMaterialKey>();
-        var elements = stage.materialRequirements();
-        for (int index1 = 0; index1 < elements.size(); index1++) {
-            var requirement = elements.get(index1);
-            var payload = (ResourceRequirement) requirement.payload();
-            for (int index = 0; index < payload.inputs().size(); index++) {
-                required.put(new ManualMaterialKey(requirement.id(), index), payload.inputs().get(index).amount());
-            }
-        }
-        return required;
     }
 
     private void validateDefinition(ManualResearchSession value) {

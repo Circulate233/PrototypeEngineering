@@ -13,11 +13,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class CompressorRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, NBTTagCompound metadata);
-    }
-
     @SuppressWarnings("unused")
     public CompressorRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -34,5 +29,10 @@ public final class CompressorRecipePool extends ImportedRecipePool {
     @Override
     public CompressorRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new CompressorRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, NBTTagCompound metadata);
     }
 }

@@ -19,7 +19,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class BloodMagicRequirementSystems {
-    private BloodMagicRequirementSystems() {}
+    private BloodMagicRequirementSystems() {
+    }
 
     private static List<StructureComponents.Binding<BloodMagicHatchTile>> ports(RecipeProcess process) {
         var components = process.owner().components().get(StructureComponents.TYPE);
@@ -55,14 +56,45 @@ public final class BloodMagicRequirementSystems {
         return new Transfer(ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.blood_magic." + reason, arguments)), List.of());
     }
 
-    private record Transfer(ProcessResult result, List<ResourceReservation> reservations) implements RequirementTransaction {
-        Transfer(ResourceReservation token) { this(ProcessResult.SUCCESS, List.of(token)); }
-        @Override public void commit() { }
-        @Override public void rollback() { }
+    private record Transfer(ProcessResult result,
+                            List<ResourceReservation> reservations) implements RequirementTransaction {
+        Transfer(ResourceReservation token) {
+            this(ProcessResult.SUCCESS, List.of(token));
+        }
+
+        @Override
+        public void commit() {
+        }
+
+        @Override
+        public void rollback() {
+        }
     }
 
     public static final class LifeEssenceSystem implements RecipeRequirementSystem<LifeEssence> {
-        @Override public boolean requiresOwnerThread() { return true; }
+        private static RequirementTransaction transfer(RecipeProcess process, int input, int output) {
+            if (input == 0 && output == 0) return RequirementTransaction.SUCCESS;
+            int parallel = RecipeParallelism.effective(process);
+            long taken = (long) input * parallel;
+            long supplied = (long) output * parallel;
+            boolean connected = false;
+            var bindings = ports(process);
+            for (int i = 0; i < bindings.size(); i++) {
+                var tile = bindings.get(i).entry().component();
+                if (tile.kind() != BloodMagicHatchTile.Kind.LIFE_ESSENCE) continue;
+                var soul = tile.soul();
+                if (soul == null) continue;
+                connected = true;
+                var token = soul.balance().reserve(soul, taken, supplied, 0, soul.capacity());
+                if (token != null) return new Transfer(token);
+            }
+            return connected ? blocked("lp_balance", taken, supplied) : blocked("need_orb");
+        }
+
+        @Override
+        public boolean requiresOwnerThread() {
+            return true;
+        }
 
         @Override
         public @Nullable Object crossRecipeTickIo(LifeEssence payload) {
@@ -88,47 +120,9 @@ public final class BloodMagicRequirementSystems {
         public RequirementTransaction end(RecipeProcess process, RecipeRequirement<LifeEssence> requirement) {
             return transfer(process, 0, requirement.payload().output());
         }
-
-        private static RequirementTransaction transfer(RecipeProcess process, int input, int output) {
-            if (input == 0 && output == 0) return RequirementTransaction.SUCCESS;
-            int parallel = RecipeParallelism.effective(process);
-            long taken = (long) input * parallel;
-            long supplied = (long) output * parallel;
-            boolean connected = false;
-            var bindings = ports(process);
-            for (int i = 0; i < bindings.size(); i++) {
-                var tile = bindings.get(i).entry().component();
-                if (tile.kind() != BloodMagicHatchTile.Kind.LIFE_ESSENCE) continue;
-                var soul = tile.soul();
-                if (soul == null) continue;
-                connected = true;
-                var token = soul.balance().reserve(soul, taken, supplied, 0, soul.capacity());
-                if (token != null) return new Transfer(token);
-            }
-            return connected ? blocked("lp_balance", taken, supplied) : blocked("need_orb");
-        }
     }
 
     public static final class DemonWillSystem implements RecipeRequirementSystem<DemonWill> {
-        @Override public boolean requiresOwnerThread() { return true; }
-        @Override public @Nullable Object crossRecipeTickIo(DemonWill payload) { return null; }
-
-        @Override
-        public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
-            var payload = requirement.payload();
-            return contexts(process, kind(payload), payload.type());
-        }
-
-        @Override
-        public RequirementTransaction start(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
-            return requirement.payload().output() ? RequirementTransaction.SUCCESS : transfer(process, requirement.payload());
-        }
-
-        @Override
-        public RequirementTransaction end(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
-            return requirement.payload().output() ? transfer(process, requirement.payload()) : RequirementTransaction.SUCCESS;
-        }
-
         private static BloodMagicHatchTile.Kind kind(DemonWill payload) {
             return payload.output() ? BloodMagicHatchTile.Kind.WILL_OUTPUT : BloodMagicHatchTile.Kind.WILL_INPUT;
         }
@@ -153,6 +147,32 @@ public final class BloodMagicRequirementSystems {
             }
             return blocked(connected ? payload.output() ? "will_full" : "will_missing" : payload.output() ? "need_will_output" : "need_will_input",
                 new TextComponentTranslation("recipe.prototype_eng.blood_magic.will_type." + payload.type().serializedName()), amount, payload.limit());
+        }
+
+        @Override
+        public boolean requiresOwnerThread() {
+            return true;
+        }
+
+        @Override
+        public @Nullable Object crossRecipeTickIo(DemonWill payload) {
+            return null;
+        }
+
+        @Override
+        public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
+            var payload = requirement.payload();
+            return contexts(process, kind(payload), payload.type());
+        }
+
+        @Override
+        public RequirementTransaction start(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
+            return requirement.payload().output() ? RequirementTransaction.SUCCESS : transfer(process, requirement.payload());
+        }
+
+        @Override
+        public RequirementTransaction end(RecipeProcess process, RecipeRequirement<DemonWill> requirement) {
+            return requirement.payload().output() ? transfer(process, requirement.payload()) : RequirementTransaction.SUCCESS;
         }
     }
 }

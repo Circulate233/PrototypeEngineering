@@ -1,8 +1,7 @@
 package com.circulation.prototype_eng.api.research.content;
 
-import org.jetbrains.annotations.Nullable;
-
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 
 /**

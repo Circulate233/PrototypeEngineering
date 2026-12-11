@@ -46,9 +46,9 @@ public final class StructureBuildPlan {
     }
 
     static final class Expansion {
+        final StructureTransform rotation;
         private final StructureCatalogView view;
         private final Object2IntMap<String> slices;
-        final StructureTransform rotation;
         private final Iterator<StructureCatalogView.Entry> entries;
         private final Int2ObjectOpenHashMap<StructureCatalogView.Entry> byNode = new Int2ObjectOpenHashMap<>();
         private final ObjectArrayList<Visit> pending = new ObjectArrayList<>();
@@ -87,12 +87,14 @@ public final class StructureBuildPlan {
             var visit = pending.getLast();
             var node = view.nodes().get(visit.index);
             if (visit.origin == null) {
-                if (nodes.size() >= 65536) throw new IllegalArgumentException("Too many construction structure instances");
+                if (nodes.size() >= 65536)
+                    throw new IllegalArgumentException("Too many construction structure instances");
                 visit.origin = rotation.applyAt(visit.anchor, node.offset());
                 visit.count = switch (node.kind()) {
                     case TEMPLATE -> 1;
                     case OPAQUE -> 0;
-                    case SLICE -> Math.clamp(slices.getOrDefault(visit.path, node.minCount()), node.minCount(), node.maxCount());
+                    case SLICE ->
+                        Math.clamp(slices.getOrDefault(visit.path, node.minCount()), node.minCount(), node.maxCount());
                 };
                 visit.step = rotation.apply(node.sliceOffset());
                 visit.sliceOrigin = visit.origin;

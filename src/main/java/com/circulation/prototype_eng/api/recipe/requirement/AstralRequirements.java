@@ -8,7 +8,8 @@ public final class AstralRequirements {
     public static final RecipeRequirementType<Starlight> STARLIGHT = new RecipeRequirementType<>(
         new ResourceLocation(Tags.MOD_ID, "starlight"), new StarlightRequirements.TransferSystem());
 
-    private AstralRequirements() {}
+    private AstralRequirements() {
+    }
 
     public static RecipeRequirement<Starlight> starlight(ResourceLocation id, int input, int inputPerTick, int outputPerTick, int output) {
         return STARLIGHT.requirement(id, new Starlight(input, inputPerTick, outputPerTick, output));

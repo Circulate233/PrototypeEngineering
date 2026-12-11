@@ -1,9 +1,7 @@
 package com.circulation.prototype_eng.api.machine.workslot;
 
-import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
-import java.util.function.Supplier;
-import java.util.Objects;
 import com.circulation.prototype_eng.api.persistence.ProcessResultNbt;
+import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessCodecs;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -15,6 +13,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.common.util.Constants;
 
 import java.util.Collection;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * All-or-nothing work-slot loading using the host's live layout and executor. Explicit layout revision
@@ -34,18 +34,18 @@ public final class MachineWorkSlotsNbt {
         Objects.requireNonNull(recipes, "Process codecs");
     }
 
-    public static MachineWorkSlotsNbt following(String revision, RecipeRegistry registry) {
-        Objects.requireNonNull(registry, "Recipe source");
-        return new MachineWorkSlotsNbt(revision, () ->
-            Objects.requireNonNull(registry.processCodecs(), "Recipe source has no process codecs"));
-    }
-
     private MachineWorkSlotsNbt(String revision, Supplier<RecipeProcessCodecs> recipes) {
         this.revision = revision;
         this.recipes = recipes;
         if (revision.isBlank()) {
             throw new IllegalArgumentException("Work-slot layout revision must not be blank");
         }
+    }
+
+    public static MachineWorkSlotsNbt following(String revision, RecipeRegistry registry) {
+        Objects.requireNonNull(registry, "Recipe source");
+        return new MachineWorkSlotsNbt(revision, () ->
+            Objects.requireNonNull(registry.processCodecs(), "Recipe source has no process codecs"));
     }
 
     private static NBTTagCompound writeDefinition(WorkSlotDefinition definition) {

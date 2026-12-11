@@ -1,12 +1,11 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
-import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.List;
 
@@ -76,5 +75,6 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
         }
     }
 
-    public record ResourceIconSlot(JeiRecipeDisplay.ResourceIcon ingredient, int x, int y) {}
+    public record ResourceIconSlot(JeiRecipeDisplay.ResourceIcon ingredient, int x, int y) {
+    }
 }

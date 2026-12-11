@@ -10,7 +10,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Completed mod resources; returned JSON and lists are borrowed read-only. */
+/**
+ * Completed mod resources; returned JSON and lists are borrowed read-only.
+ */
 public final class ResearchContentResources {
     public static final ResearchContentResources EMPTY = new ResearchContentResources(ModResources.EMPTY);
     private static final Gson GSON = new Gson();
@@ -39,7 +41,8 @@ public final class ResearchContentResources {
         sources.visit("research", (source, location, reader) -> {
             String relative = location.getPath().substring((ModResources.ROOT + "research/").length());
             int separator = relative.indexOf('/');
-            if (separator == -1) throw new IllegalArgumentException(source + ": Expected a research language or pages directory");
+            if (separator == -1)
+                throw new IllegalArgumentException(source + ": Expected a research language or pages directory");
             String language = relative.substring(0, separator);
             String id = relative.substring(separator + 1, relative.length() - 5);
             JsonObject data;

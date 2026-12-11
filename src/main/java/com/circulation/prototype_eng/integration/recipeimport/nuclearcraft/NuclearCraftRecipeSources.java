@@ -5,32 +5,31 @@ import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.PrototypeEngineering;
-import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ManufactoryRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SeparatorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.DecayHastenerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.FuelReprocessorRecipePool;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AlloyFurnaceRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.InfuserRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MelterRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SupercoolerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectrolyzerRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.AssemblerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.IngotFormerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.PressurizerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CentrifugeRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ChemicalReactorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SaltMixerRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CrystallizerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.DecayHastenerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectricFurnaceRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectrolyzerRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.EnricherRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ExtractorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.CentrifugeRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.RockCrusherRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ElectricFurnaceRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MultiblockElectrolyzerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.FuelReprocessorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.InfuserRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.IngotFormerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.ManufactoryRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MelterRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MultiblockDistillerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MultiblockElectrolyzerRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.MultiblockInfiltratorRecipePool;
-import org.jetbrains.annotations.Nullable;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.PressurizerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.RockCrusherRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SaltMixerRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SeparatorRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.nuclearcraft.SupercoolerRecipePool;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
@@ -43,8 +42,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import nc.config.NCConfig;
 import nc.handler.TileInfoHandler;
-import nc.tile.processor.info.ProcessorContainerInfo;
-import nc.recipe.processor.ElectricFurnaceRecipes;
 import nc.recipe.BasicRecipe;
 import nc.recipe.BasicRecipeHandler;
 import nc.recipe.IngredientSorption;
@@ -55,8 +52,11 @@ import nc.recipe.ingredient.IChanceItemIngredient;
 import nc.recipe.ingredient.IFluidIngredient;
 import nc.recipe.ingredient.IItemIngredient;
 import nc.recipe.ingredient.ItemArrayIngredient;
-import net.minecraft.util.ResourceLocation;
+import nc.recipe.processor.ElectricFurnaceRecipes;
+import nc.tile.processor.info.ProcessorContainerInfo;
 import net.minecraft.item.crafting.FurnaceRecipes;
+import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Comparator;
 import java.util.List;
@@ -326,7 +326,7 @@ public final class NuclearCraftRecipeSources {
 
     @SuppressWarnings("SameParameterValue")
     static List<MachineRecipe> convertMultiblockElectrolyzer(ResourceLocation poolId, int sourceIndex, BasicRecipe source,
-        double baseDuration, double baseEnergyPerTick, @Nullable MultiblockElectrolyzerRecipePool.OnCreate onCreate) {
+                                                             double baseDuration, double baseEnergyPerTick, @Nullable MultiblockElectrolyzerRecipePool.OnCreate onCreate) {
         var result = new ObjectArrayList<MachineRecipe>();
         accept(drafts(poolId, "multiblock_electrolyzer", sourceIndex, source, baseDuration, baseEnergyPerTick), source,
             baseDuration, baseEnergyPerTick, multiblock_electrolyzerHandler(onCreate), result);
@@ -341,7 +341,7 @@ public final class NuclearCraftRecipeSources {
 
     @SuppressWarnings("SameParameterValue")
     static List<MachineRecipe> convertMultiblockDistiller(ResourceLocation poolId, int sourceIndex, BasicRecipe source,
-        double baseDuration, double baseEnergyPerTick, @Nullable MultiblockDistillerRecipePool.OnCreate onCreate) {
+                                                          double baseDuration, double baseEnergyPerTick, @Nullable MultiblockDistillerRecipePool.OnCreate onCreate) {
         var result = new ObjectArrayList<MachineRecipe>();
         accept(drafts(poolId, "multiblock_distiller", sourceIndex, source, baseDuration, baseEnergyPerTick), source,
             baseDuration, baseEnergyPerTick, multiblock_distillerHandler(onCreate), result);
@@ -356,7 +356,7 @@ public final class NuclearCraftRecipeSources {
 
     @SuppressWarnings("SameParameterValue")
     static List<MachineRecipe> convertMultiblockInfiltrator(ResourceLocation poolId, int sourceIndex, BasicRecipe source,
-        double baseDuration, double baseEnergyPerTick, @Nullable MultiblockInfiltratorRecipePool.OnCreate onCreate) {
+                                                            double baseDuration, double baseEnergyPerTick, @Nullable MultiblockInfiltratorRecipePool.OnCreate onCreate) {
         var result = new ObjectArrayList<MachineRecipe>();
         accept(drafts(poolId, "multiblock_infiltrator", sourceIndex, source, baseDuration, baseEnergyPerTick), source,
             baseDuration, baseEnergyPerTick, multiblock_infiltratorHandler(onCreate), result);
@@ -374,7 +374,7 @@ public final class NuclearCraftRecipeSources {
     }
 
     private static List<MachineRecipe> readProcessor(ResourceLocation poolId, String group, List<BasicRecipe> sources,
-                                                      @Nullable CreationHandler onCreate) {
+                                                     @Nullable CreationHandler onCreate) {
         ProcessorContainerInfo<?, ?, ?> info = Objects.requireNonNull(TileInfoHandler.getProcessorContainerInfo(group),
             "NuclearCraft " + group + " processor information is not initialized");
         return read(poolId, group, sources, info.defaultProcessTime, info.defaultProcessPower, sourceHandler(onCreate));
@@ -417,19 +417,14 @@ public final class NuclearCraftRecipeSources {
             List.copyOf(source.getExtras()));
     }
 
-    @FunctionalInterface
-    private interface SourceCreationHandler {
-        boolean create(RecipeBuilder recipe, BasicRecipe source, double baseDuration, double baseEnergyPerTick);
-    }
-
     @SuppressWarnings("SameParameterValue")
     static List<MachineRecipe> convert(ResourceLocation poolId, String group,
-        int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
+                                       int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
         return convert(poolId, group, sourceIndex, source, baseDuration, baseEnergyPerTick, null);
     }
 
     static List<MachineRecipe> convert(ResourceLocation poolId, String group,
-        int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick, @Nullable CreationHandler onCreate) {
+                                       int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick, @Nullable CreationHandler onCreate) {
         var result = new ObjectArrayList<MachineRecipe>();
         accept(drafts(poolId, group, sourceIndex, source, baseDuration, baseEnergyPerTick), source,
             baseDuration, baseEnergyPerTick, sourceHandler(onCreate), result);
@@ -437,7 +432,7 @@ public final class NuclearCraftRecipeSources {
     }
 
     private static List<RecipeBuilder> drafts(ResourceLocation poolId, String group,
-        int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
+                                              int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
         var sourceId = RecipeImportSupport.id(poolId, "nuclearcraft/" + group + "/" + sourceIndex);
         double duration = source.getBaseProcessTime(baseDuration);
         double energy = source.getBaseProcessPower(baseEnergyPerTick);
@@ -498,11 +493,6 @@ public final class NuclearCraftRecipeSources {
             result.add(recipe);
         }
         return result;
-    }
-
-    @FunctionalInterface
-    interface CreationHandler {
-        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras);
     }
 
     private static void accept(List<RecipeBuilder> recipes, BasicRecipe source, double baseDuration, double baseEnergyPerTick,
@@ -630,6 +620,16 @@ public final class NuclearCraftRecipeSources {
             recipe.addRequirement(RecipeRequirements.RESOURCES.requirement(
                 RecipeImportSupport.requirementId(recipe, "chance_output/" + Long.toUnsignedString(salt, 36)), resource));
         }
+    }
+
+    @FunctionalInterface
+    private interface SourceCreationHandler {
+        boolean create(RecipeBuilder recipe, BasicRecipe source, double baseDuration, double baseEnergyPerTick);
+    }
+
+    @FunctionalInterface
+    interface CreationHandler {
+        boolean create(RecipeBuilder recipe, double durationTicks, double energyPerTick, double radiation, List<Object> extras);
     }
 
     private record InputOption(int amount, List<AEKey> displayed, Predicate<AEKey> matcher) {

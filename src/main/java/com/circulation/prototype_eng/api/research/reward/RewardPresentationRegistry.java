@@ -11,7 +11,9 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-/** Register matching display codecs on both physical sides during mod initialization. */
+/**
+ * Register matching display codecs on both physical sides during mod initialization.
+ */
 public final class RewardPresentationRegistry {
     public static final RewardPresentationRegistry INSTANCE = new RewardPresentationRegistry();
     private static final int MAX_CHILDREN = 65_536;
@@ -32,7 +34,8 @@ public final class RewardPresentationRegistry {
         register(TextRewardPresentation.TYPE, TextRewardPresentation.class,
             (buffer, value) -> buffer.writeString(value.text()), buffer -> new TextRewardPresentation(buffer.readString(32767)));
         register(CompositeRewardPresentation.TYPE, CompositeRewardPresentation.class, (buffer, value) -> {
-            if (value.children().size() > MAX_CHILDREN) throw new IllegalArgumentException("Too many reward presentations");
+            if (value.children().size() > MAX_CHILDREN)
+                throw new IllegalArgumentException("Too many reward presentations");
             buffer.writeVarInt(value.children().size());
             for (var child : value.children()) write(buffer, child);
         }, buffer -> {
@@ -111,7 +114,8 @@ public final class RewardPresentationRegistry {
 
         T read(PacketBuffer buffer, ResourceLocation id) {
             var value = decoder.apply(buffer);
-            if (!type.isInstance(value) || !id.equals(value.type())) throw new IllegalArgumentException("Invalid reward presentation for " + id);
+            if (!type.isInstance(value) || !id.equals(value.type()))
+                throw new IllegalArgumentException("Invalid reward presentation for " + id);
             return value;
         }
     }

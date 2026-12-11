@@ -30,6 +30,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("DataFlowIssue")
 class PECommandTest {
+    private static CommandEvent event(ICommand command, Sender sender, String[] arguments) {
+        // Plain JUnit does not run Forge's @Cancelable bytecode transformation.
+        return new CommandEvent(command, sender, arguments) {
+            @Override
+            public boolean isCancelable() {
+                return true;
+            }
+        };
+    }
+
     @Test
     void permissionControlsNestedDispatchAndCompletionUsingTheSameRootPermission() throws Exception {
         var command = new PECommand();
@@ -116,16 +126,6 @@ class PECommandTest {
         var serverEvent = event(new PECommand(), sender, new String[]{"research", "reload"});
         command.route(serverEvent);
         assertFalse(serverEvent.isCanceled());
-    }
-
-    private static CommandEvent event(ICommand command, Sender sender, String[] arguments) {
-        // Plain JUnit does not run Forge's @Cancelable bytecode transformation.
-        return new CommandEvent(command, sender, arguments) {
-            @Override
-            public boolean isCancelable() {
-                return true;
-            }
-        };
     }
 
     private static final class Sender implements ICommandSender {

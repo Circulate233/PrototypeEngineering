@@ -39,10 +39,10 @@ public final class ManualResearch {
     private final TeamResearchCompletion completion;
     private final Object2ObjectOpenHashMap<TeamResearchQueue.Key, ManualMaterials> compiledMaterials = new Object2ObjectOpenHashMap<>();
     private final Long2ObjectLinkedOpenHashMap<ManualResearchSession> sessions = new Long2ObjectLinkedOpenHashMap<>();
-    private @Nullable ObjectList<ManualResearchSession> sessionSnapshot;
     private final Long2ObjectLinkedOpenHashMap<Status> terminalAwaitingResult = new Long2ObjectLinkedOpenHashMap<>();
     // Tracks operations whose consume call has not begun in this process. Restart recovery requires player receipts.
     private final ObjectOpenHashSet<UUID> unpreparedOperations = new ObjectOpenHashSet<>();
+    private @Nullable ObjectList<ManualResearchSession> sessionSnapshot;
     @Nullable
     private CheckpointState pendingCheckpoint;
     private boolean pendingProgressCheckpoint;
@@ -58,21 +58,6 @@ public final class ManualResearch {
             throw new IllegalArgumentException("Manual research sources belong to different teams");
         }
         completion = new TeamResearchCompletion(queue.registry());
-    }
-
-    @SuppressWarnings("DataFlowIssue")
-    private void validateMaterialPlan(ManualResearchSession session, ManualMaterials materials) {
-        var intent = session.materialIntent();
-        if (intent == null) return;
-        materials.validateWork(intent.expectedWork());
-        var work = queue.progress(session.queueKey().researchId(), session.queueKey().targetLevel());
-        long elapsed = work.snapshot().elapsedTicks();
-        if (intent.elapsedTicks() < elapsed || intent.elapsedTicks() - elapsed > 1 || intent.elapsedTicks() > work.stage().durationTicks())
-            throw new IllegalArgumentException("Manual material time differs from saved progress");
-        boolean completes = intent.elapsedTicks() == work.stage().durationTicks() && materials.complete(intent.expectedWork());
-        boolean hasCompletion = session.completionIntent() != null;
-        if (session.status() != ManualResearchSession.Status.MATERIAL_ABORT_RECEIPT_PENDING && hasCompletion != completes)
-            throw new IllegalArgumentException("Manual completion differs from its paid target");
     }
 
     private static boolean isCompletion(ManualResearchSession.Status status) {
@@ -97,6 +82,21 @@ public final class ManualResearch {
         if (context.serverTime() < session.lastActivity()) {
             throw new IllegalArgumentException("Manual research server time moved backwards");
         }
+    }
+
+    @SuppressWarnings("DataFlowIssue")
+    private void validateMaterialPlan(ManualResearchSession session, ManualMaterials materials) {
+        var intent = session.materialIntent();
+        if (intent == null) return;
+        materials.validateWork(intent.expectedWork());
+        var work = queue.progress(session.queueKey().researchId(), session.queueKey().targetLevel());
+        long elapsed = work.snapshot().elapsedTicks();
+        if (intent.elapsedTicks() < elapsed || intent.elapsedTicks() - elapsed > 1 || intent.elapsedTicks() > work.stage().durationTicks())
+            throw new IllegalArgumentException("Manual material time differs from saved progress");
+        boolean completes = intent.elapsedTicks() == work.stage().durationTicks() && materials.complete(intent.expectedWork());
+        boolean hasCompletion = session.completionIntent() != null;
+        if (session.status() != ManualResearchSession.Status.MATERIAL_ABORT_RECEIPT_PENDING && hasCompletion != completes)
+            throw new IllegalArgumentException("Manual completion differs from its paid target");
     }
 
     /**

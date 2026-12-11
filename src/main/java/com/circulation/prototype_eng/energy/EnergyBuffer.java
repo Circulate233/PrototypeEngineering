@@ -215,57 +215,6 @@ public final class EnergyBuffer implements EnergyHatch {
         return new ExportOffer(this, amount);
     }
 
-    static final class ExportOffer {
-        private final EnergyBuffer buffer;
-        private long remaining;
-
-        private ExportOffer(EnergyBuffer buffer, long amount) {
-            this.buffer = buffer;
-            remaining = amount;
-        }
-
-        StorageContext context() {
-            return buffer.context;
-        }
-
-        long remaining() {
-            return remaining;
-        }
-
-        void debit(long amount) {
-            var context = buffer.context;
-            context.requireLock();
-            if (!context.isValid() || amount <= 0 || amount > remaining)
-                throw new IllegalStateException("Energy debit exceeds the active offer");
-            boolean terminal = amount == remaining;
-            if (terminal) context.requireReservedChange(1);
-            else context.requireChange();
-            buffer.stored -= amount;
-            buffer.reservedExtract -= amount;
-            remaining -= amount;
-            if (terminal) {
-                releaseCounts();
-                context.reservedChanged(1, true);
-            } else context.changed();
-        }
-
-        void release() {
-            var context = buffer.context;
-            context.requireLock();
-            if (remaining == 0) return;
-            context.requireReservedChange(1);
-            buffer.reservedExtract -= remaining;
-            remaining = 0;
-            releaseCounts();
-            context.reservedChanged(1, true);
-        }
-
-        private void releaseCounts() {
-            buffer.activeReservations--;
-            buffer.externalReservations--;
-        }
-    }
-
     private ReservationResult reserve(EnergySnapshot snapshot, long amount, boolean receive) {
         if (amount <= 0) {
             throw new IllegalArgumentException("An energy reservation needs a positive amount");
@@ -286,7 +235,9 @@ public final class EnergyBuffer implements EnergyHatch {
         }
     }
 
-    /** The caller holds the storage context lock. A null result means insufficient available balance. */
+    /**
+     * The caller holds the storage context lock. A null result means insufficient available balance.
+     */
     private @Nullable Reservation reserveCurrent(long amount, boolean receive) {
         long available = receive ? capacity - stored - reservedReceive : stored - reservedExtract;
         if (amount > available) return null;
@@ -366,6 +317,57 @@ public final class EnergyBuffer implements EnergyHatch {
     }
 
     private enum State {PENDING, APPLIED, STAGED, COMMITTED, ROLLED_BACK}
+
+    static final class ExportOffer {
+        private final EnergyBuffer buffer;
+        private long remaining;
+
+        private ExportOffer(EnergyBuffer buffer, long amount) {
+            this.buffer = buffer;
+            remaining = amount;
+        }
+
+        StorageContext context() {
+            return buffer.context;
+        }
+
+        long remaining() {
+            return remaining;
+        }
+
+        void debit(long amount) {
+            var context = buffer.context;
+            context.requireLock();
+            if (!context.isValid() || amount <= 0 || amount > remaining)
+                throw new IllegalStateException("Energy debit exceeds the active offer");
+            boolean terminal = amount == remaining;
+            if (terminal) context.requireReservedChange(1);
+            else context.requireChange();
+            buffer.stored -= amount;
+            buffer.reservedExtract -= amount;
+            remaining -= amount;
+            if (terminal) {
+                releaseCounts();
+                context.reservedChanged(1, true);
+            } else context.changed();
+        }
+
+        void release() {
+            var context = buffer.context;
+            context.requireLock();
+            if (remaining == 0) return;
+            context.requireReservedChange(1);
+            buffer.reservedExtract -= remaining;
+            remaining = 0;
+            releaseCounts();
+            context.reservedChanged(1, true);
+        }
+
+        private void releaseCounts() {
+            buffer.activeReservations--;
+            buffer.externalReservations--;
+        }
+    }
 
     private final class Reservation implements ResourceReservation {
         private final long amount;

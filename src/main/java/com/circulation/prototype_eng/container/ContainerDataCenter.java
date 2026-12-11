@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.container;
 
 import ae2.api.inventories.InternalInventory;
-import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import ae2.container.AEBaseContainer;
@@ -9,6 +8,7 @@ import ae2.container.SlotSemantics;
 import ae2.container.guisync.GuiSync;
 import ae2.container.slot.AppEngSlot;
 import ae2.util.inv.AppEngInternalInventory;
+import com.circulation.prototype_eng.api.gui.ResearchGuiAccess;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.network.DataCenter;
 import com.circulation.prototype_eng.api.network.MachineDataCenterStorage;
@@ -29,8 +29,8 @@ import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
-import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
@@ -47,14 +47,6 @@ public final class ContainerDataCenter extends AEBaseContainer {
     private final @Nullable DataCenterTransferInventory transfers;
     private final @Nullable DataCenterTransferInventory.Adapter adapter;
     private final Runnable displayRead = this::capture;
-    private @Nullable DataCenterResearchSnapshot contents;
-    private @Nullable ResearchItemDownloadPreview download;
-    private @Nullable ResearchItemImportPreview imported;
-    private @Nullable ResourceLocation selectedResearch;
-    private String teamId = "";
-    private int generation;
-    private long inventoryRevision = -1;
-    private boolean captureQueued, previewQueued, previewQueried, actionPending;
     @GuiSync(0)
     public DataCenterResearchPacket stored = DataCenterResearchPacket.EMPTY;
     @GuiSync(1)
@@ -85,6 +77,14 @@ public final class ContainerDataCenter extends AEBaseContainer {
     public @Nullable DataCenterGuiText operationState;
     @GuiSync(14)
     public boolean transferPending;
+    private @Nullable DataCenterResearchSnapshot contents;
+    private @Nullable ResearchItemDownloadPreview download;
+    private @Nullable ResearchItemImportPreview imported;
+    private @Nullable ResourceLocation selectedResearch;
+    private String teamId = "";
+    private int generation;
+    private long inventoryRevision = -1;
+    private boolean captureQueued, previewQueued, previewQueried, actionPending;
 
     @SuppressWarnings("DataFlowIssue")
     public ContainerDataCenter(InventoryPlayer player, MachineControllerHost host) {
@@ -138,6 +138,19 @@ public final class ContainerDataCenter extends AEBaseContainer {
             if (current() && !actionPending)
                 ResearchGuiAccess.open((EntityPlayerMP) getPlayer(), host);
         });
+    }
+
+    private static @Nullable DataCenterGuiText storageState(@Nullable DataCenterStorage.Result result) {
+        return switch (result) {
+            case UPDATED, UNCHANGED -> null;
+            case DATA_CENTER_LEVEL_TOO_LOW -> DataCenterGuiText.TierTooLow;
+            case CAPACITY_FULL -> DataCenterGuiText.CapacityFull;
+            case MAX_LEVEL_REACHED -> DataCenterGuiText.MaxLevelReached;
+            case MUTEX_BLOCKED -> DataCenterGuiText.MutexBlocked;
+            case BUSY -> DataCenterGuiText.Busy;
+            case STALE_CONTEXT -> DataCenterGuiText.Changed;
+            case null, default -> DataCenterGuiText.ResearchUnavailable;
+        };
     }
 
     public void changeMode() {
@@ -375,18 +388,5 @@ public final class ContainerDataCenter extends AEBaseContainer {
                     default -> DataCenterGuiText.Changed;
                 };
             });
-    }
-
-    private static @Nullable DataCenterGuiText storageState(@Nullable DataCenterStorage.Result result) {
-        return switch (result) {
-            case UPDATED, UNCHANGED -> null;
-            case DATA_CENTER_LEVEL_TOO_LOW -> DataCenterGuiText.TierTooLow;
-            case CAPACITY_FULL -> DataCenterGuiText.CapacityFull;
-            case MAX_LEVEL_REACHED -> DataCenterGuiText.MaxLevelReached;
-            case MUTEX_BLOCKED -> DataCenterGuiText.MutexBlocked;
-            case BUSY -> DataCenterGuiText.Busy;
-            case STALE_CONTEXT -> DataCenterGuiText.Changed;
-            case null, default -> DataCenterGuiText.ResearchUnavailable;
-        };
     }
 }

@@ -25,6 +25,25 @@ import org.jetbrains.annotations.Nullable;
 @SuppressWarnings("UnstableApiUsage")
 record GasWorldBehaviors(WorldServer world, BlockPos target, EnumFacing side)
     implements StackImportStrategy, StackExportStrategy, ExternalStorageStrategy {
+    private static @Nullable GasStack draw(IGasHandler handler, EnumFacing side, GasKey key, long amount, Actionable mode) {
+        if (amount <= 0 || !handler.canDrawGas(side, key.gas())) return null;
+        var simulated = handler.drawGas(side, GasKey.nativeAmount(amount), false);
+        if (simulated == null || simulated.amount <= 0 || simulated.getGas() != key.gas()) return null;
+        if (mode == Actionable.SIMULATE) return simulated;
+        var extracted = handler.drawGas(side, simulated.amount, true);
+        if (extracted == null || extracted.amount <= 0) return null;
+        if (extracted.getGas() == key.gas()) return extracted;
+        returnGas(handler, side, extracted);
+        return null;
+    }
+
+    private static void returnGas(IGasHandler handler, EnumFacing side, GasStack gas) {
+        int restored = handler.receiveGas(side, gas, true);
+        if (restored != gas.amount) {
+            PrototypeEngineering.LOGGER.error("Mekanism handler could not restore {} mB of {} after gas extraction", gas.amount - restored, gas.getGas());
+        }
+    }
+
     private @Nullable IGasHandler handler() {
         if (!world.isBlockLoaded(target)) return null;
         var tile = world.getTileEntity(target);
@@ -94,26 +113,8 @@ record GasWorldBehaviors(WorldServer world, BlockPos target, EnumFacing side)
         return handler == null ? null : new Facade(handler, side, extractableOnly, changeListener);
     }
 
-    private static @Nullable GasStack draw(IGasHandler handler, EnumFacing side, GasKey key, long amount, Actionable mode) {
-        if (amount <= 0 || !handler.canDrawGas(side, key.gas())) return null;
-        var simulated = handler.drawGas(side, GasKey.nativeAmount(amount), false);
-        if (simulated == null || simulated.amount <= 0 || simulated.getGas() != key.gas()) return null;
-        if (mode == Actionable.SIMULATE) return simulated;
-        var extracted = handler.drawGas(side, simulated.amount, true);
-        if (extracted == null || extracted.amount <= 0) return null;
-        if (extracted.getGas() == key.gas()) return extracted;
-        returnGas(handler, side, extracted);
-        return null;
-    }
-
-    private static void returnGas(IGasHandler handler, EnumFacing side, GasStack gas) {
-        int restored = handler.receiveGas(side, gas, true);
-        if (restored != gas.amount) {
-            PrototypeEngineering.LOGGER.error("Mekanism handler could not restore {} mB of {} after gas extraction", gas.amount - restored, gas.getGas());
-        }
-    }
-
-    private record Facade(IGasHandler handler, EnumFacing side, boolean extractableOnly, Runnable changeListener) implements MEStorage {
+    private record Facade(IGasHandler handler, EnumFacing side, boolean extractableOnly,
+                          Runnable changeListener) implements MEStorage {
         @Override
         public long insert(AEKey what, long amount, Actionable mode, IActionSource source) {
             if (!(what instanceof GasKey key) || amount <= 0) return 0;
@@ -138,7 +139,8 @@ record GasWorldBehaviors(WorldServer world, BlockPos target, EnumFacing side)
                 if (tank == null) continue;
                 var stack = tank.getGas();
                 var key = GasKey.of(stack);
-                if (key != null && (!extractableOnly || handler.canDrawGas(side, key.gas()))) out.add(key, stack.amount);
+                if (key != null && (!extractableOnly || handler.canDrawGas(side, key.gas())))
+                    out.add(key, stack.amount);
             }
         }
 

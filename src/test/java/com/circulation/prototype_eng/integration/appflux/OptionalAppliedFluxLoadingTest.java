@@ -32,7 +32,8 @@ class OptionalAppliedFluxLoadingTest {
             assertNull(capabilities.getMethod("findEnergyInput", TileEntity.class,
                 EnumFacing.class).invoke(null, null, null));
             var type = loader.loadClass("com.circulation.prototype_eng.energy.EnergyBuffer");
-            var buffer = type.getConstructor(long.class, Runnable.class).newInstance(100L, (Runnable) () -> {});
+            var buffer = type.getConstructor(long.class, Runnable.class).newInstance(100L, (Runnable) () -> {
+            });
             assertEquals(40L, type.getMethod("receiveEnergy", long.class, Actionable.class).invoke(buffer, 40L, Actionable.MODULATE));
             assertEquals(13L, type.getMethod("extractEnergy", long.class, Actionable.class).invoke(buffer, 13L, Actionable.MODULATE));
             assertEquals(27L, type.getMethod("storedEnergy").invoke(buffer));

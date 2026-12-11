@@ -363,7 +363,8 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
     @Override
     @SuppressWarnings("ReturnOfInnerClass")
     public StructureOperation<StructureMatchResult> beginMatch(StructureSnapshot snapshot, BlockPos anchor, BlockPos controller) {
-        if (!budgeted && getClass() != SliceStructure.class) return MachineStructure.super.beginMatch(snapshot, anchor, controller);
+        if (!budgeted && getClass() != SliceStructure.class)
+            return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
             private final ObjectLinkedOpenHashSet<BlockPos> seenBlocks = new ObjectLinkedOpenHashSet<>();

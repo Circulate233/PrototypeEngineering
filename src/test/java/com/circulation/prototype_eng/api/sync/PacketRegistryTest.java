@@ -1,29 +1,31 @@
 package com.circulation.prototype_eng.api.sync;
 
-import java.util.List;
 import com.circulation.prototype_eng.api.persistence.ProcessResultNbt;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.Style;
+import net.minecraft.util.text.TextComponentKeybind;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
-import net.minecraft.util.text.TextComponentKeybind;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraft.util.text.Style;
 import net.minecraft.util.text.event.ClickEvent;
 import net.minecraft.util.text.event.HoverEvent;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PacketRegistryTest {
-    private record Payload(long sequence, ITextComponent message) {}
-
     @Test
     void nativeTextSurvivesPacketAndSavedFailureWithItsArgumentsAndEvents() {
         var nested = new TextComponentString("42");
@@ -35,14 +37,18 @@ class PacketRegistryTest {
         var registry = new PacketRegistry();
         var type = registry.register(new ResourceLocation("tests", "native_text"), Payload.class, PacketDirection.CLIENTBOUND,
             new PacketCodec<>() {
-                @Override public void encode(PacketBuffer buffer, Payload value) {
+                @Override
+                public void encode(PacketBuffer buffer, Payload value) {
                     buffer.writeLong(value.sequence());
                     buffer.writeTextComponent(value.message());
                 }
-                @Override public Payload decode(PacketBuffer buffer) throws IOException {
+
+                @Override
+                public Payload decode(PacketBuffer buffer) throws IOException {
                     return new Payload(buffer.readLong(), buffer.readTextComponent());
                 }
-            }, (_, _) -> {});
+            }, (_, _) -> {
+            });
         registry.freeze();
         var bytes = type.encode(new Payload(Long.MAX_VALUE, message));
         var restored = type.decode(bytes);
@@ -72,6 +78,11 @@ class PacketRegistryTest {
             assertEquals("tests.reason", component.getKey());
             assertArrayEquals(new Object[]{"first", "second"}, component.getFormatArgs());
             assertEquals(result, ProcessResultNbt.INSTANCE.decode(ProcessResultNbt.INSTANCE.encode(result)));
-        } finally { buffer.release(); }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private record Payload(long sequence, ITextComponent message) {
     }
 }

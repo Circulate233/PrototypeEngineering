@@ -24,34 +24,34 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.BrewerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CentrifugeRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CentrifugeMobRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CentrifugeRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.ChargerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorPlateRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorCoinRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorGearRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorPlateRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CompactorRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.CrucibleRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.EnchanterRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.EnchanterEmpoweredRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.EnchanterRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.ExtruderIgneousRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.ExtruderSedimentaryRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.FurnaceRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.FurnacePyrolysisRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.FurnaceRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.PrecipitatorRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.PulverizerRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.RefineryRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.RefineryPotionRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.RefineryRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.SawmillRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.SmelterRecipePool;
-import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.TransposerFillRecipePool;
 import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.TransposerExtractRecipePool;
+import com.circulation.prototype_eng.api.recipe.importing.thermalexpansion.TransposerFillRecipePool;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.ItemStack;
@@ -237,8 +237,8 @@ public final class ThermalMachineSources {
     }
 
     static <S> List<MachineRecipe> convertAll(ResourceLocation poolId, String kind, Collection<S> sources,
-                                             Function<S, String> sourceKey, BiFunction<ResourceLocation, S, RecipeBuilder> convert,
-                                             @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
+                                              Function<S, String> sourceKey, BiFunction<ResourceLocation, S, RecipeBuilder> convert,
+                                              @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
         return convertAll(poolId, kind, sources, null, sourceKey, convert, onCreate);
     }
 
@@ -270,9 +270,6 @@ public final class ThermalMachineSources {
         return result;
     }
 
-    private record Ordered<S>(String key, S source) {
-    }
-
     static String key(Object... parts) {
         var result = new StringBuilder();
         for (var part : parts) {
@@ -300,7 +297,8 @@ public final class ThermalMachineSources {
         var recipe = recipe(id, source.getEnergy());
         var outputs = source.getOutput();
         var chances = source.getChance();
-        if (outputs.size() != chances.size()) throw new IllegalArgumentException("Thermal Centrifuge output/chance count differs");
+        if (outputs.size() != chances.size())
+            throw new IllegalArgumentException("Thermal Centrifuge output/chance count differs");
         resources(recipe, List.of(), List.of(itemInput(id, "item", source.getInput(), CentrifugeManager::convertInput)),
             source.getFluid() == null || source.getFluid().amount == 0 ? List.of() : List.of(RecipeImportSupport.fluid(source.getFluid())));
         for (int i = 0; i < outputs.size(); i++) {
@@ -350,13 +348,14 @@ public final class ThermalMachineSources {
     }
 
     static RecipeBuilder convertEnchanter(ResourceLocation id, EnchanterManager.EnchanterRecipe source) {
-        if (source.getExperience() < 0) throw new IllegalArgumentException("Negative Thermal Enchanter experience amount");
+        if (source.getExperience() < 0)
+            throw new IllegalArgumentException("Negative Thermal Enchanter experience amount");
         var recipe = recipe(id, source.getEnergy());
         var fluids = source.getExperience() == 0 ? List.<GenericStack>of()
             : List.of(RecipeImportSupport.fluid(new FluidStack(TFFluids.fluidExperience, source.getExperience())));
         resources(recipe, fluids, List.of(
-            itemInput(id, "primary", source.getPrimaryInput(), EnchanterManager::convertInput),
-            itemInput(id, "secondary", source.getSecondaryInput(), EnchanterManager::convertInput)),
+                itemInput(id, "primary", source.getPrimaryInput(), EnchanterManager::convertInput),
+                itemInput(id, "secondary", source.getSecondaryInput(), EnchanterManager::convertInput)),
             List.of(RecipeImportSupport.item(source.getOutput())));
         return recipe;
     }
@@ -364,7 +363,8 @@ public final class ThermalMachineSources {
     static RecipeBuilder convertExtruder(ResourceLocation id, ExtruderManager.ExtruderRecipe source) {
         var hot = source.getInputHot();
         var cold = source.getInputCold();
-        if (hot.amount < 0 || cold.amount < 0) throw new IllegalArgumentException("Negative Thermal Extruder fluid amount");
+        if (hot.amount < 0 || cold.amount < 0)
+            throw new IllegalArgumentException("Negative Thermal Extruder fluid amount");
         var recipe = recipe(id, source.getEnergy());
         var inputs = new ObjectArrayList<GenericStack>(2);
         if (hot.amount > 0) inputs.add(RecipeImportSupport.fluid(hot));
@@ -425,8 +425,8 @@ public final class ThermalMachineSources {
     static RecipeBuilder convertSmelter(ResourceLocation id, SmelterManager.SmelterRecipe source) {
         var recipe = recipe(id, source.getEnergy());
         resources(recipe, List.of(), List.of(
-            itemInput(id, "primary", source.getPrimaryInput(), SmelterManager::convertInput),
-            itemInput(id, "secondary", source.getSecondaryInput(), SmelterManager::convertInput)),
+                itemInput(id, "primary", source.getPrimaryInput(), SmelterManager::convertInput),
+                itemInput(id, "secondary", source.getSecondaryInput(), SmelterManager::convertInput)),
             optionalItem(source.getPrimaryOutput()));
         secondary(recipe, source.getSecondaryOutput(), source.getSecondaryOutputChance());
         return recipe;
@@ -435,8 +435,8 @@ public final class ThermalMachineSources {
     static RecipeBuilder convertTransposer(ResourceLocation id, TransposerManager.TransposerRecipe source, boolean fill) {
         var recipe = recipe(id, source.getEnergy());
         resources(recipe, List.of(), fill
-            ? List.of(itemInput(id, "item", source.getInput(), TransposerManager::convertInput), fluidInput(id, source.getFluid()))
-            : List.of(itemInput(id, "item", source.getInput(), TransposerManager::convertInput)),
+                ? List.of(itemInput(id, "item", source.getInput(), TransposerManager::convertInput), fluidInput(id, source.getFluid()))
+                : List.of(itemInput(id, "item", source.getInput(), TransposerManager::convertInput)),
             fill ? optionalItem(source.getOutput()) : List.of(RecipeImportSupport.fluid(source.getFluid())));
         if (!fill) {
             if (source.getChance() < 0) throw new IllegalArgumentException("Negative Thermal container chance");
@@ -459,7 +459,8 @@ public final class ThermalMachineSources {
 
     private static void resources(RecipeBuilder recipe, List<GenericStack> inputs, List<DynamicInputGroup> dynamic,
                                   List<GenericStack> outputs) {
-        if (outputs.isEmpty() && dynamic.isEmpty() && inputs.isEmpty()) throw new IllegalArgumentException("Empty Thermal recipe");
+        if (outputs.isEmpty() && dynamic.isEmpty() && inputs.isEmpty())
+            throw new IllegalArgumentException("Empty Thermal recipe");
         recipe.addRequirement(RecipeRequirements.RESOURCES.requirement(RecipeImportSupport.id(recipe.id(), "resources"),
             new ResourceRequirement(inputs, List.of(), List.of(), outputs, false, ResourceChance.ALWAYS, null, List.of(), dynamic)));
     }
@@ -499,5 +500,8 @@ public final class ThermalMachineSources {
             (candidate, _) -> candidate instanceof AEFluidKey fluid
                 && FluidHelper.getFluidHash(Objects.requireNonNull(fluid.getReadOnlyStack())) == expected);
         return new DynamicInputGroup(matcher, displayed.what(), displayed.amount(), List.of(displayed.what()), Integer.MAX_VALUE);
+    }
+
+    private record Ordered<S>(String key, S source) {
     }
 }

@@ -19,10 +19,6 @@ public record StructureAssembly(@Nullable StructureMatch match, @Nullable Machin
         this(match, hatches, components, null);
     }
 
-    public static StructureAssembly unformed(@Nullable BlockPos position) {
-        return new StructureAssembly(null, null, StructureComponents.EMPTY, position);
-    }
-
     public StructureAssembly(@Nullable StructureMatch match, @Nullable MachineHatches hatches) {
         this(match, hatches, StructureComponents.EMPTY);
     }
@@ -38,5 +34,9 @@ public record StructureAssembly(@Nullable StructureMatch match, @Nullable Machin
         if (match == null && !components.bindings().isEmpty()) {
             throw new IllegalArgumentException("Unformed structure cannot have ports");
         }
+    }
+
+    public static StructureAssembly unformed(@Nullable BlockPos position) {
+        return new StructureAssembly(null, null, StructureComponents.EMPTY, position);
     }
 }

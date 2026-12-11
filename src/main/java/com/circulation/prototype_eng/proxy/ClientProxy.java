@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.proxy;
 
-import java.util.Objects;
 import ae2.container.AEBaseContainer;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.gui.MachineScreenRegistry;
@@ -14,26 +13,25 @@ import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.machine.render.MachineRenderSnapshot;
 import com.circulation.prototype_eng.block.HatchBlocks;
 import com.circulation.prototype_eng.client.MachineControllerModels;
-import com.circulation.prototype_eng.client.PEClientCommand;
 import com.circulation.prototype_eng.client.OrientationToolModels;
+import com.circulation.prototype_eng.client.PEClientCommand;
 import com.circulation.prototype_eng.client.gui.ClientHatchConfigurations;
 import com.circulation.prototype_eng.client.gui.GuiBuilderInstrument;
 import com.circulation.prototype_eng.client.gui.GuiBuilderUpgrades;
 import com.circulation.prototype_eng.client.gui.GuiEnergyHatch;
+import com.circulation.prototype_eng.client.gui.GuiLifeEssenceHatch;
 import com.circulation.prototype_eng.client.gui.GuiMEPatternAssembly;
 import com.circulation.prototype_eng.client.gui.GuiMEResourceHatch;
 import com.circulation.prototype_eng.client.gui.GuiParallelController;
+import com.circulation.prototype_eng.client.gui.GuiResearchOverview;
 import com.circulation.prototype_eng.client.gui.GuiResourceHatch;
 import com.circulation.prototype_eng.client.gui.GuiScannerInstrument;
-import com.circulation.prototype_eng.client.gui.GuiResearchOverview;
-import com.circulation.prototype_eng.client.research.ClientResearchContents;
-import com.circulation.prototype_eng.client.research.ClientResearchCatalog;
+import com.circulation.prototype_eng.client.gui.GuiStarlightHatch;
 import com.circulation.prototype_eng.client.preview.PreviewClientOpenQueue;
 import com.circulation.prototype_eng.client.preview.PreviewEmbeddedInput;
 import com.circulation.prototype_eng.client.preview.PreviewGuiResources;
 import com.circulation.prototype_eng.client.preview.ProjectionInteractions;
 import com.circulation.prototype_eng.client.preview.WorldProjectionManager;
-import com.circulation.prototype_eng.client.render.construction.ConstructionEffectRenderer;
 import com.circulation.prototype_eng.client.recipe.ClientRecipeDefinitions;
 import com.circulation.prototype_eng.client.render.BasicMachineControllerRenderer;
 import com.circulation.prototype_eng.client.render.ClientMachineRenderSnapshots;
@@ -49,22 +47,23 @@ import com.circulation.prototype_eng.client.render.ModelBuildCache;
 import com.circulation.prototype_eng.client.render.ModelBuildExecutor;
 import com.circulation.prototype_eng.client.render.ModelClientThread;
 import com.circulation.prototype_eng.client.render.ReusableModelVboUploader;
+import com.circulation.prototype_eng.client.render.construction.ConstructionEffectRenderer;
+import com.circulation.prototype_eng.client.research.ClientResearchCatalog;
+import com.circulation.prototype_eng.client.research.ClientResearchContents;
+import com.circulation.prototype_eng.container.ContainerBuilderUpgrades;
 import com.circulation.prototype_eng.container.ContainerEnergyHatch;
 import com.circulation.prototype_eng.container.ContainerMEPatternAssembly;
 import com.circulation.prototype_eng.container.ContainerMEResourceHatch;
 import com.circulation.prototype_eng.container.ContainerParallelController;
+import com.circulation.prototype_eng.container.ContainerResearchOverview;
 import com.circulation.prototype_eng.container.ContainerResourceHatch;
 import com.circulation.prototype_eng.container.ContainerStructureTool;
-import com.circulation.prototype_eng.container.ContainerBuilderUpgrades;
-import com.circulation.prototype_eng.container.ContainerResearchOverview;
-import com.circulation.prototype_eng.integration.jei.PrototypeJeiPlugin;
-import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
-import com.circulation.prototype_eng.integration.botania.BotaniaClientIntegration;
-import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
 import com.circulation.prototype_eng.integration.astralsorcery.AstralIntegration;
 import com.circulation.prototype_eng.integration.astralsorcery.ContainerStarlightHatch;
-import com.circulation.prototype_eng.client.gui.GuiStarlightHatch;
-import com.circulation.prototype_eng.client.gui.GuiLifeEssenceHatch;
+import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
+import com.circulation.prototype_eng.integration.botania.BotaniaClientIntegration;
+import com.circulation.prototype_eng.integration.jei.PrototypeJeiPlugin;
+import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
 import com.circulation.prototype_eng.integration.thaumcraft.ThaumcraftClientIntegration;
 import com.circulation.prototype_eng.machine.ControllerDisplayData;
 import com.circulation.prototype_eng.machine.MachineControllerBlockEntity;
@@ -73,9 +72,9 @@ import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacke
 import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
 import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload;
 import com.circulation.prototype_eng.research.reward.RewardItemEntity;
 import com.circulation.prototype_eng.storage.HatchConfigurationSnapshot;
+import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
@@ -103,15 +102,11 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.common.network.FMLNetworkEvent;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.function.Consumer;
 
 @SuppressWarnings("resource") // Proxy retains the client manager; connection/world hooks retire its attachment leases.
 public class ClientProxy extends CommonProxy {
-    @Override
-    public EntityPlayer customPacketPlayer() {
-        return Objects.requireNonNull(Minecraft.getMinecraft().player, "Client player");
-    }
-
     private ModelBuildCache modelBuilds;
     private ModelClientThread modelBuildThread;
     private World modelBuildWorld;
@@ -144,6 +139,11 @@ public class ClientProxy extends CommonProxy {
         if (!minecraft.isCallingFromMinecraftThread())
             throw new IllegalStateException("Clientbound handling requires the client owner");
         return minecraft;
+    }
+
+    @Override
+    public EntityPlayer customPacketPlayer() {
+        return Objects.requireNonNull(Minecraft.getMinecraft().player, "Client player");
     }
 
     public StructurePreviews previews() {
@@ -497,7 +497,8 @@ public class ClientProxy extends CommonProxy {
         super.preInit(event);
         if (Loader.isModLoaded("botania")) BotaniaClientIntegration.registerRendering();
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftClientIntegration.registerRendering();
-        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng")) MekanismClientIntegration.registerRendering();
+        if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng"))
+            MekanismClientIntegration.registerRendering();
         ClientResearchContents.configure(event.getModConfigurationDirectory().toPath());
         if (Loader.isModLoaded("ctm")) HatchBloomMetadata.register();
         RenderingRegistry.registerEntityRenderingHandler(RewardItemEntity.class,

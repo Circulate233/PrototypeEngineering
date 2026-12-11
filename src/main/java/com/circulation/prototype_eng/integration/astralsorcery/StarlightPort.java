@@ -16,12 +16,12 @@ import java.util.Collection;
 import java.util.List;
 
 public final class StarlightPort implements StructureComponentProvider {
+    public static final int POINTS_PER_BEAM_UNIT = 200;
     static final ComponentType<MachineInstance, StarlightPort> TYPE = new ComponentType<>(
         new ResourceLocation(Tags.MOD_ID, "starlight_hatch"), _ -> {
-            throw new UnsupportedOperationException("Starlight ports are discovered in the structure");
-        }, List.of());
+        throw new UnsupportedOperationException("Starlight ports are discovered in the structure");
+    }, List.of());
     private static final long CAPACITY = 200_000;
-    public static final int POINTS_PER_BEAM_UNIT = 200;
     private final TileEntity tile;
     private final boolean output;
     private final List<Entry<?>> entries = List.of(new Entry<>(TYPE, "starlight", this));
@@ -34,18 +34,37 @@ public final class StarlightPort implements StructureComponentProvider {
         this.output = output;
     }
 
-    private EnergyBuffer newBuffer() { return new EnergyBuffer(CAPACITY, this::markDirty); }
+    private EnergyBuffer newBuffer() {
+        return new EnergyBuffer(CAPACITY, this::markDirty);
+    }
 
     private void markDirty() {
         if (tile.getWorld() != null && !tile.getWorld().isRemote) tile.markDirty();
     }
 
-    public TileEntity tile() { return tile; }
-    public boolean output() { return output; }
-    public long amount() { return buffer.storedEnergy(); }
-    public long capacity() { return CAPACITY; }
-    public String constellation() { return output || hasFocus(constellation) ? constellation : ""; }
-    EnergyBuffer buffer() { return buffer; }
+    public TileEntity tile() {
+        return tile;
+    }
+
+    public boolean output() {
+        return output;
+    }
+
+    public long amount() {
+        return buffer.storedEnergy();
+    }
+
+    public long capacity() {
+        return CAPACITY;
+    }
+
+    public String constellation() {
+        return output || hasFocus(constellation) ? constellation : "";
+    }
+
+    EnergyBuffer buffer() {
+        return buffer;
+    }
 
     long transfer(long amount, boolean insert) {
         var context = buffer.context();
@@ -93,7 +112,10 @@ public final class StarlightPort implements StructureComponentProvider {
         buffer.restore(amount);
     }
 
-    @Override public Collection<Entry<?>> createStructureComponents(Context context) { return entries; }
+    @Override
+    public Collection<Entry<?>> createStructureComponents(Context context) {
+        return entries;
+    }
 
     public interface Host extends StructureComponentProvider {
         StarlightPort starlightPort();

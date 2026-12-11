@@ -14,37 +14,9 @@ import org.jetbrains.annotations.Nullable;
 
 @SuppressWarnings({"deprecation", "UnstableApiUsage"})
 final class GasContainerStrategy implements ContainerItemStrategy<GasKey, GasContainerStrategy.Context> {
-    @Override
-    public @Nullable GenericStack getContainedStack(ItemStack stack) {
-        if (stack.isEmpty()) return null;
-        if (stack.getItem() instanceof IGasItem item) return GasKey.toGeneric(item.getGas(stack));
-        var handler = stack.getCapability(Capabilities.GAS_HANDLER_CAPABILITY, null);
-        return handler == null ? null : GasKey.toGeneric(handler.drawGas(null, Integer.MAX_VALUE, false));
-    }
-
-    @Override
-    public @Nullable Context findCarriedContext(EntityPlayer player, Container container) {
-        return supports(player.inventory.getItemStack()) ? new Context(player, -1) : null;
-    }
-
-    @Override
-    public @Nullable Context findPlayerSlotContext(EntityPlayer player, int slot) {
-        return supports(player.inventory.getStackInSlot(slot)) ? new Context(player, slot) : null;
-    }
-
     private static boolean supports(ItemStack stack) {
         return !stack.isEmpty() && (stack.getItem() instanceof IGasItem
             || stack.hasCapability(Capabilities.GAS_HANDLER_CAPABILITY, null));
-    }
-
-    @Override
-    public long extract(Context context, GasKey key, long amount, Actionable mode) {
-        return transfer(context, key, amount, mode, false);
-    }
-
-    @Override
-    public long insert(Context context, GasKey key, long amount, Actionable mode) {
-        return transfer(context, key, amount, mode, true);
     }
 
     private static long transfer(Context context, GasKey key, long amount, Actionable mode, boolean insert) {
@@ -74,13 +46,42 @@ final class GasContainerStrategy implements ContainerItemStrategy<GasKey, GasCon
                 moved = matchingAmount(handler.drawGas(null, limit, true), key);
             }
         }
-        if (moved < 0 || moved > limit) throw new IllegalStateException("Gas container returned an invalid transfer amount: " + moved);
+        if (moved < 0 || moved > limit)
+            throw new IllegalStateException("Gas container returned an invalid transfer amount: " + moved);
         if (moved > 0 && mode == Actionable.MODULATE) context.replaceOne(original, single);
         return moved;
     }
 
     private static int matchingAmount(@Nullable GasStack extracted, GasKey key) {
         return extracted != null && extracted.getGas() == key.gas() ? extracted.amount : 0;
+    }
+
+    @Override
+    public @Nullable GenericStack getContainedStack(ItemStack stack) {
+        if (stack.isEmpty()) return null;
+        if (stack.getItem() instanceof IGasItem item) return GasKey.toGeneric(item.getGas(stack));
+        var handler = stack.getCapability(Capabilities.GAS_HANDLER_CAPABILITY, null);
+        return handler == null ? null : GasKey.toGeneric(handler.drawGas(null, Integer.MAX_VALUE, false));
+    }
+
+    @Override
+    public @Nullable Context findCarriedContext(EntityPlayer player, Container container) {
+        return supports(player.inventory.getItemStack()) ? new Context(player, -1) : null;
+    }
+
+    @Override
+    public @Nullable Context findPlayerSlotContext(EntityPlayer player, int slot) {
+        return supports(player.inventory.getStackInSlot(slot)) ? new Context(player, slot) : null;
+    }
+
+    @Override
+    public long extract(Context context, GasKey key, long amount, Actionable mode) {
+        return transfer(context, key, amount, mode, false);
+    }
+
+    @Override
+    public long insert(Context context, GasKey key, long amount, Actionable mode) {
+        return transfer(context, key, amount, mode, true);
     }
 
     @Override
@@ -110,7 +111,8 @@ final class GasContainerStrategy implements ContainerItemStrategy<GasKey, GasCon
                 return;
             }
             original.shrink(1);
-            if (!player.inventory.addItemStackToInventory(changed) && !changed.isEmpty()) player.dropItem(changed, false);
+            if (!player.inventory.addItemStackToInventory(changed) && !changed.isEmpty())
+                player.dropItem(changed, false);
         }
     }
 }

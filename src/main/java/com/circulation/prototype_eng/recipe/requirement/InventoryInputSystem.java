@@ -35,7 +35,8 @@ public final class InventoryInputSystem implements RecipeRequirementSystem<Inven
         var amounts = new AEKeyLinkedOpenHashMap(6);
         ResourceInputResolver.collectAvailable(hatches, new ReferenceOpenHashSet<>(), amounts);
         var inventory = new ObjectArrayList<GenericStack>(amounts.size());
-        for (var entry : amounts.object2LongEntrySet()) inventory.add(new GenericStack(entry.getKey(), entry.getLongValue()));
+        for (var entry : amounts.object2LongEntrySet())
+            inventory.add(new GenericStack(entry.getKey(), entry.getLongValue()));
         var available = List.copyOf(inventory);
         int parallelism = RecipeParallelism.effective(process);
         var check = Objects.requireNonNull(requirement.payload().check().evaluate(available, parallelism));

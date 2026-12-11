@@ -11,8 +11,8 @@ import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-import java.math.BigInteger;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +34,25 @@ public final class ResearchProgress {
         totals = stage.resourceDemandForLevel(target.level());
         limits = stage.resourceLimitsForLevel(target.level());
         state = new Snapshot(target, 0, stage.materialTotals(), new Reference2DoubleOpenHashMap<>());
+    }
+
+    public static long supportedTicks(long elapsedTicks, long durationTicks, Reference2DoubleMap<NetworkResourceType> totals,
+                                      Reference2DoubleMap<NetworkResourceType> accumulated) {
+        long supported = elapsedTicks;
+        for (var entry : totals.reference2DoubleEntrySet()) {
+            double total = entry.getDoubleValue();
+            if (total == 0) continue;
+            double amount = accumulated.getDouble(entry.getKey());
+            if (amount >= total) continue;
+            if (amount == 0) return 0;
+            double scaled = durationTicks * (amount / total);
+            long limit;
+            if (Math.abs(scaled - Math.rint(scaled)) > Math.ulp(scaled) * 4) limit = (long) Math.floor(scaled);
+            else limit = new BigDecimal(amount).multiply(BigDecimal.valueOf(durationTicks))
+                                               .divide(new BigDecimal(total), 0, RoundingMode.FLOOR).longValueExact();
+            supported = Math.min(supported, limit);
+        }
+        return supported;
     }
 
     public Target target() {
@@ -180,25 +199,6 @@ public final class ResearchProgress {
         for (var entry : totals.reference2DoubleEntrySet())
             complete &= accumulated.getDouble(entry.getKey()) >= entry.getDoubleValue();
         return new Step(state, new Snapshot(target, elapsed, remainingMaterials, accumulated), payments, grants, capacity, used, complete);
-    }
-
-    public static long supportedTicks(long elapsedTicks, long durationTicks, Reference2DoubleMap<NetworkResourceType> totals,
-                                      Reference2DoubleMap<NetworkResourceType> accumulated) {
-        long supported = elapsedTicks;
-        for (var entry : totals.reference2DoubleEntrySet()) {
-            double total = entry.getDoubleValue();
-            if (total == 0) continue;
-            double amount = accumulated.getDouble(entry.getKey());
-            if (amount >= total) continue;
-            if (amount == 0) return 0;
-            double scaled = durationTicks * (amount / total);
-            long limit;
-            if (Math.abs(scaled - Math.rint(scaled)) > Math.ulp(scaled) * 4) limit = (long) Math.floor(scaled);
-            else limit = new BigDecimal(amount).multiply(BigDecimal.valueOf(durationTicks))
-                .divide(new BigDecimal(total), 0, RoundingMode.FLOOR).longValueExact();
-            supported = Math.min(supported, limit);
-        }
-        return supported;
     }
 
     private long allowedTime(AEKey2LongMap remainingMaterials, double materialFraction) {

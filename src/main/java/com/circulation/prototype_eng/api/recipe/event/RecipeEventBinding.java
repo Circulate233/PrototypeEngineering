@@ -30,6 +30,7 @@ public record RecipeEventBinding<E extends MachineEvent>(Class<E> type, Function
         if (!type.isInstance(event)) return;
         var result = Objects.requireNonNull(handler.apply(type.cast(event)), "Recipe callback result");
         if (event instanceof RecipeEvent controlled) controlled.acceptResult(result);
-        else if (result != ProcessResult.SUCCESS) throw new IllegalStateException("Notification cannot reject a settled operation");
+        else if (result != ProcessResult.SUCCESS)
+            throw new IllegalStateException("Notification cannot reject a settled operation");
     }
 }

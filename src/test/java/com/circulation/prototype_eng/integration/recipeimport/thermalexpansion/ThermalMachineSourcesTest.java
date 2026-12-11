@@ -65,6 +65,85 @@ class ThermalMachineSourcesTest {
         Bootstrap.register();
     }
 
+    private static List<MachineRecipe> smelterRecipes(List<SmelterManager.SmelterRecipe> sources) {
+        return ThermalMachineSources.convertAll(id("smelters"), "smelter", sources,
+            source -> ThermalMachineSources.key(source.getPrimaryInput(), source.getSecondaryInput(), source.getPrimaryOutput(), source.getEnergy()),
+            ThermalMachineSources::convertSmelter, null);
+    }
+
+    private static void verifySingle(RecipeBuilder draft, ItemStack input, ItemStack output, int energy) {
+        var resource = draft.resources(resourceId(draft));
+        var dynamic = resource.dynamicInputs().getFirst();
+        assertEquals(1, resource.dynamicInputs().size());
+        assertEquals(input.getCount(), dynamic.amount());
+        assertTrue(dynamic.matcher().matches(Objects.requireNonNull(AEItemKey.of(input)), dynamic.pattern()));
+        assertEquals(List.of(new GenericStack(Objects.requireNonNull(AEItemKey.of(output)), output.getCount())), resource.outputs());
+        assertEnergy(draft, energy);
+        assertNotNull(SimpleRecipePool.forRecipes(id("single_pool"), "pool.title", List.of(draft.build())));
+    }
+
+    private static void assertEnergy(RecipeBuilder draft, int energy) {
+        var payload = draft.requirements().stream().filter(requirement -> requirement.type() == RecipeRequirements.ENERGY)
+                           .map(requirement -> (EnergyRequirement) requirement.payload()).findFirst().orElseThrow();
+        assertEquals(energy, payload.input());
+        assertEquals(0, payload.inputPerTick());
+    }
+
+    private static void assertSecondary(RecipeBuilder draft, double chance, AEKey output, long amount) {
+        assertTrue(resources(draft.build()).stream().anyMatch(resource -> resource.dynamicInputs().isEmpty()
+            && resource.outputs().equals(List.of(new GenericStack(output, amount))) && resource.chance().percent() == chance));
+    }
+
+    private static List<ResourceRequirement> resources(MachineRecipe recipe) {
+        return recipe.orderedRequirements().stream().filter(requirement -> requirement.type() == RecipeRequirements.RESOURCES)
+                     .map(requirement -> (ResourceRequirement) requirement.payload()).toList();
+    }
+
+    private static ResourceLocation resourceId(RecipeBuilder recipe) {
+        return new ResourceLocation(recipe.id().getNamespace(), recipe.id().getPath() + "/resources");
+    }
+
+    private static AEItemKey item(Item item) {
+        return Objects.requireNonNull(AEItemKey.of(new ItemStack(item)));
+    }
+
+    private static AEFluidKey fluid(FluidStack fluid) {
+        return Objects.requireNonNull(AEFluidKey.of(fluid));
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("thermal_sources_test", path);
+    }
+
+    private static SlottedResourceBuffer stock() {
+        var capacities = new Reference2LongArrayMap<AEKeyType>();
+        capacities.put(AEKeyType.items(), 64);
+        capacities.put(AEKeyType.fluids(), 2000);
+        return new SlottedResourceBuffer(5, capacities, () -> {
+        });
+    }
+
+    private static MachineInstance machine(SlottedResourceBuffer stock) {
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
+            @Override
+            public ResourceStorage input() {
+                return stock;
+            }
+
+            @Override
+            public ResourceStorage output() {
+                return stock;
+            }
+
+            @Override
+            public boolean isValid() {
+                return true;
+            }
+        }), List.of(), List.of()));
+        return machine;
+    }
+
     @Test
     void singleItemConvertersKeepNativeCountsOutputsAndExactEnergy() {
         var input = new ItemStack(Items.IRON_INGOT, 3);
@@ -212,7 +291,7 @@ class ThermalMachineSourcesTest {
             new FluidStack(FluidRegistry.LAVA, 0), new FluidStack(FluidRegistry.WATER, 0)));
         var draft = ThermalMachineSources.convertExtruder(id("extruder"), source);
         var presence = draft.requirements().stream().filter(requirement -> requirement.type() == RecipeRequirements.RESOURCE_PRESENCE)
-            .map(requirement -> (ResourcePresenceRequirement) requirement.payload()).findFirst().orElseThrow();
+                            .map(requirement -> (ResourcePresenceRequirement) requirement.payload()).findFirst().orElseThrow();
         assertEquals(List.of(new GenericStack(fluid(new FluidStack(FluidRegistry.LAVA, 1)), 1000),
             new GenericStack(fluid(new FluidStack(FluidRegistry.WATER, 1)), 1000)), presence.resources().inputs());
         assertTrue(draft.resources(resourceId(draft)).inputs().isEmpty());
@@ -263,7 +342,9 @@ class ThermalMachineSourcesTest {
             var failure = new IllegalStateException("creation rejected");
             assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> ThermalMachineSources.convertAll(id("failure"), "smelter", List.of(first), _ -> "source",
-                    ThermalMachineSources::convertSmelter, (_, _) -> { throw failure; })));
+                    ThermalMachineSources::convertSmelter, (_, _) -> {
+                        throw failure;
+                    })));
         } finally {
             SmelterManager.removeRecipe(primary, firstInput);
             SmelterManager.removeRecipe(primary, secondInput);
@@ -283,77 +364,5 @@ class ThermalMachineSourcesTest {
         assertEquals(3, resource.outputs().getFirst().amount());
         assertTrue(matcher.matcher().matches(Objects.requireNonNull(AEItemKey.of(new ItemStack(Items.DYE, 1, 7))), matcher.pattern()));
         assertFalse(matcher.matcher().matches(item(Items.DIAMOND), matcher.pattern()));
-    }
-
-    private static List<MachineRecipe> smelterRecipes(List<SmelterManager.SmelterRecipe> sources) {
-        return ThermalMachineSources.convertAll(id("smelters"), "smelter", sources,
-            source -> ThermalMachineSources.key(source.getPrimaryInput(), source.getSecondaryInput(), source.getPrimaryOutput(), source.getEnergy()),
-            ThermalMachineSources::convertSmelter, null);
-    }
-
-    private static void verifySingle(RecipeBuilder draft, ItemStack input, ItemStack output, int energy) {
-        var resource = draft.resources(resourceId(draft));
-        var dynamic = resource.dynamicInputs().getFirst();
-        assertEquals(1, resource.dynamicInputs().size());
-        assertEquals(input.getCount(), dynamic.amount());
-        assertTrue(dynamic.matcher().matches(Objects.requireNonNull(AEItemKey.of(input)), dynamic.pattern()));
-        assertEquals(List.of(new GenericStack(Objects.requireNonNull(AEItemKey.of(output)), output.getCount())), resource.outputs());
-        assertEnergy(draft, energy);
-        assertNotNull(SimpleRecipePool.forRecipes(id("single_pool"), "pool.title", List.of(draft.build())));
-    }
-
-    private static void assertEnergy(RecipeBuilder draft, int energy) {
-        var payload = draft.requirements().stream().filter(requirement -> requirement.type() == RecipeRequirements.ENERGY)
-            .map(requirement -> (EnergyRequirement) requirement.payload()).findFirst().orElseThrow();
-        assertEquals(energy, payload.input());
-        assertEquals(0, payload.inputPerTick());
-    }
-
-    private static void assertSecondary(RecipeBuilder draft, double chance, AEKey output, long amount) {
-        assertTrue(resources(draft.build()).stream().anyMatch(resource -> resource.dynamicInputs().isEmpty()
-            && resource.outputs().equals(List.of(new GenericStack(output, amount))) && resource.chance().percent() == chance));
-    }
-
-    private static List<ResourceRequirement> resources(MachineRecipe recipe) {
-        return recipe.orderedRequirements().stream().filter(requirement -> requirement.type() == RecipeRequirements.RESOURCES)
-            .map(requirement -> (ResourceRequirement) requirement.payload()).toList();
-    }
-
-    private static ResourceLocation resourceId(RecipeBuilder recipe) {
-        return new ResourceLocation(recipe.id().getNamespace(), recipe.id().getPath() + "/resources");
-    }
-
-    private static AEItemKey item(Item item) {
-        return Objects.requireNonNull(AEItemKey.of(new ItemStack(item)));
-    }
-
-    private static AEFluidKey fluid(FluidStack fluid) {
-        return Objects.requireNonNull(AEFluidKey.of(fluid));
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("thermal_sources_test", path);
-    }
-
-    private static SlottedResourceBuffer stock() {
-        var capacities = new Reference2LongArrayMap<AEKeyType>();
-        capacities.put(AEKeyType.items(), 64);
-        capacities.put(AEKeyType.fluids(), 2000);
-        return new SlottedResourceBuffer(5, capacities, () -> {});
-    }
-
-    private static MachineInstance machine(SlottedResourceBuffer stock) {
-        var machine = new MachineInstance();
-        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(new ResourceHatch() {
-            @Override
-            public ResourceStorage input() { return stock; }
-
-            @Override
-            public ResourceStorage output() { return stock; }
-
-            @Override
-            public boolean isValid() { return true; }
-        }), List.of(), List.of()));
-        return machine;
     }
 }

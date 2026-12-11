@@ -11,10 +11,10 @@ import stanhebben.zenscript.type.ZenTypeNative;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Proxy;
-import java.util.Arrays;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -51,7 +51,7 @@ class OptionalImportLoadingTest {
                 assertNotSame(pool, constructor.newInstance(id, "optional.pool.title"));
                 var callbackType = loader.loadClass(javaType.getName() + "$OnCreate");
                 var filtered = javaType.getConstructor(ResourceLocation.class, String.class, callbackType)
-                    .newInstance(id, "optional.pool.title", null);
+                                       .newInstance(id, "optional.pool.title", null);
                 assertSame(javaType, filtered.getClass());
                 assertNotSame(pool, filtered);
                 assertEquals(id, pool.getClass().getMethod("id").invoke(pool));
@@ -67,8 +67,8 @@ class OptionalImportLoadingTest {
                 assertEquals(true, zenPool.getClass().getMethod("deferred").invoke(zenPool));
                 assertSame(javaType, zenPool.getClass().getMethod("value").invoke(zenPool).getClass());
                 var callbackFactory = Arrays.stream(zenType.getDeclaredMethods())
-                    .filter(method -> method.getName().equals("create") && method.getParameterCount() == 4)
-                    .findFirst().orElseThrow();
+                                            .filter(method -> method.getName().equals("create") && method.getParameterCount() == 4)
+                                            .findFirst().orElseThrow();
                 var scriptCallbackType = callbackFactory.getParameterTypes()[3];
                 scriptCallbacks.add(scriptCallbackType);
                 var scriptCallback = Proxy.newProxyInstance(loader, new Class<?>[]{scriptCallbackType}, (_, method, _) -> {

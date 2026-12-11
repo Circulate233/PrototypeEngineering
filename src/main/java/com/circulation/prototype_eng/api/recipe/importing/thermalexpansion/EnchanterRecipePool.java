@@ -12,11 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class EnchanterRecipePool extends ImportedRecipePool {
-    @FunctionalInterface
-    public interface OnCreate {
-        boolean create(RecipeBuilder recipe, int energy, int experience, String enchantName);
-    }
-
     @SuppressWarnings("unused")
     public EnchanterRecipePool(ResourceLocation id, String title) {
         this(id, title, null);
@@ -33,5 +28,10 @@ public final class EnchanterRecipePool extends ImportedRecipePool {
     @Override
     public EnchanterRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
         return new EnchanterRecipePool(this, recipes, machines);
+    }
+
+    @FunctionalInterface
+    public interface OnCreate {
+        boolean create(RecipeBuilder recipe, int energy, int experience, String enchantName);
     }
 }

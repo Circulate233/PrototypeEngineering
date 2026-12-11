@@ -59,7 +59,8 @@ public final class ConstructionPreflight {
         }
 
         long reserve(GenericStack required, long available) {
-            if (available < 0 || available > required.amount()) throw new IllegalArgumentException("Invalid construction material availability");
+            if (available < 0 || available > required.amount())
+                throw new IllegalArgumentException("Invalid construction material availability");
             budget.put(required.what(), available);
             return required.amount() - available;
         }

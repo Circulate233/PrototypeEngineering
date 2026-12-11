@@ -2,10 +2,10 @@ package com.circulation.prototype_eng.recipe;
 
 import ae2.api.config.Actionable;
 import ae2.api.stacks.GenericStack;
-import com.circulation.prototype_eng.api.machine.MachineInstance;
-import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiPatternRecipe;
+import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
@@ -40,13 +40,22 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CatalystRequirementTest {
     private static final KeyType TYPE = new KeyType("catalyst_fixture");
     private static final Key CATALYST = new Key(TYPE, "external_ae_key");
     private static final Key MATERIAL = new Key(TYPE, "material");
     private static final Key PRODUCT = new Key(TYPE, "product");
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("catalyst_fixture", path);
+    }
 
     @Test
     void catalystChangesStartInputsAndEnergyBeforeReservationsAndRestoresEffectsWithoutReplay() {
@@ -86,7 +95,7 @@ class CatalystRequirementTest {
         assertTrue(process.outputs().inputs().contains(new GenericStack(CATALYST, 2)));
 
         var codec = RecipeProcessNbt.builder(process.recipe(), "catalyst-v1")
-            .resources(new ResourceKeyNbt(id -> id.equals(TYPE.getId()) ? TYPE : null)).build();
+                                    .resources(new ResourceKeyNbt(id -> id.equals(TYPE.getId()) ? TYPE : null)).build();
         int appliedBeforeRestore = applications.get();
         var restored = codec.decode(fixture.machine, codec.encode(process));
         assertEquals(2, restored.attributes().value(StandardMachineAttributes.PROCESS_SPEED));
@@ -142,7 +151,9 @@ class CatalystRequirementTest {
         var failure = new IllegalStateException("catalyst test");
         var catalyst = CatalystRequirement.of(id("catalyst"), new GenericStack(CATALYST, 1), 100, List.of(
             SelectiveModifiers.processSpeedMultiplier(id("boost"), "speed", 2),
-            new SelectiveModifierDescriptor(id("failure"), _ -> { throw failure; })));
+            new SelectiveModifierDescriptor(id("failure"), _ -> {
+                throw failure;
+            })));
         var process = fixture.process(5, catalyst);
         assertSame(failure, assertThrows(IllegalStateException.class, process::tick));
         assertEquals(1, fixture.input.availableAmount(CATALYST));
@@ -150,15 +161,13 @@ class CatalystRequirementTest {
         assertNull(SelectiveState.getOrCreate(process).selection(catalyst.path(null)));
     }
 
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("catalyst_fixture", path);
-    }
-
     private static final class Fixture {
         private final BufferedResourceHatch hatch = new BufferedResourceHatch(HatchMode.MIXED, 2,
-            Reference2LongMaps.singleton(TYPE, 100), () -> {});
+            Reference2LongMaps.singleton(TYPE, 100), () -> {
+        });
         private final MachineInstance machine = new MachineInstance();
-        private final EnergyBuffer power = new EnergyBuffer(100, () -> {});
+        private final EnergyBuffer power = new EnergyBuffer(100, () -> {
+        });
         private final @NotNull ResourceStorage input = Objects.requireNonNull(hatch.input());
         private final @NotNull ResourceStorage output = Objects.requireNonNull(hatch.output());
 

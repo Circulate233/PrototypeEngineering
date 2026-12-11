@@ -16,6 +16,7 @@ import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlotsNbt;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
+import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
@@ -49,7 +50,6 @@ import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
-import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
@@ -232,7 +232,8 @@ class RecipeControllersTest {
     void crossRecipeRegressionOnlyChangesRejectedMemberAndDoesNotRepeatSettledFe() {
         var owner = new CrossRecipeController();
         allowance(owner, 2, 1);
-        var energy = new EnergyBuffer(100, () -> {});
+        var energy = new EnergyBuffer(100, () -> {
+        });
         energy.receiveEnergy(100, Actionable.MODULATE);
         owner.components().put(MachineHatches.TYPE, new MachineHatches(List.of(), List.of(energy), List.of()));
         var host = owner.createRecipeHost(List.of(new WorkSlotDefinition("first", Set.of()), new WorkSlotDefinition("second", Set.of())), Set.of());

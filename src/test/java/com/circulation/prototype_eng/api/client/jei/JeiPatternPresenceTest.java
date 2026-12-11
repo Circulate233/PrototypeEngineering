@@ -10,8 +10,8 @@ import com.circulation.prototype_eng.integration.jei.RecipePanelLayout;
 import com.circulation.prototype_eng.localization.JeiText;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.client.resources.JeiTestLocale;
+import net.minecraft.util.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -25,6 +25,16 @@ class JeiPatternPresenceTest {
     private static final Key SHARED = new Key(TYPE, "shared");
     private static final Key CAST = new Key(TYPE, "cast");
     private static final Key PRODUCT = new Key(TYPE, "product");
+
+    private static RecipeJeiDisplays displays() {
+        var displays = new RecipeJeiDisplays();
+        displays.freeze();
+        return displays;
+    }
+
+    private static ResourceLocation id(String name) {
+        return new ResourceLocation("pattern_presence_test", name);
+    }
 
     @Test
     void actualRecipeDisplayOmitsCatalystsAndRetainsConsumingAmountsForTheSameKey() {
@@ -88,15 +98,5 @@ class JeiPatternPresenceTest {
                 JeiRecipeIngredients.tooltip(rows.getFirst()).subList(1, 3));
             assertEquals("Start consume 3", JeiRecipeIngredients.tooltip(rows.get(1)).get(1));
         });
-    }
-
-    private static RecipeJeiDisplays displays() {
-        var displays = new RecipeJeiDisplays();
-        displays.freeze();
-        return displays;
-    }
-
-    private static ResourceLocation id(String name) {
-        return new ResourceLocation("pattern_presence_test", name);
     }
 }

@@ -25,6 +25,42 @@ class ConstructionAnimationTest {
     private static final int WIRE = ConstructionEffectPayload.wireTicks(2);
     private static final Section SECTION = new Section(0, 1, 0);
 
+    private static ConstructionAnimation.Slice slice(ConstructionAnimation animation, int y) {
+        return slice(animation, y, 0);
+    }
+
+    private static int vertices(ConstructionAnimation.Slice slice, byte material) {
+        var surface = new ConstructionSurface();
+        int[] count = {0};
+        ConstructionSurface.Vertex vertex = (_, _, _) -> count[0]++;
+        boolean done;
+        do {
+            done = surface.step(slice::cell, material, vertex);
+        } while (!done);
+        return count[0];
+    }
+
+    private static Geometry westGeometry(int cell) {
+        return new Geometry(0, 1, START, new Section(-1, 1, 0), 1, true, null,
+            bits(cell), new BitSet(), new byte[1], new BitSet(), List.of());
+    }
+
+    private static ConstructionAnimation.Slice slice(ConstructionAnimation animation, int y, int group) {
+        return animation.slices.get(ConstructionAnimation.key(0, y, 0, group));
+    }
+
+    private static Geometry geometry(long serverTick, BitSet cells, BitSet fluids, List<RegionTime> times) {
+        return new Geometry(0, 1, serverTick, SECTION, 0, cells != null, null,
+            cells == null ? new BitSet() : cells, fluids,
+            cells == null ? new byte[0] : new byte[]{0}, new BitSet(), times);
+    }
+
+    private static BitSet bits(int... indices) {
+        var result = new BitSet();
+        for (int index : indices) result.set(index);
+        return result;
+    }
+
     @Test
     void regionProgressChangesOpacityWithoutInvalidatingGeometry() {
         var animation = new ConstructionAnimation(false, START, WIRE, 2, AREA);
@@ -227,10 +263,6 @@ class ConstructionAnimationTest {
         assertEquals(1, animation.shellOpacity(slice(animation, 5, 1).solid, local));
     }
 
-    private static ConstructionAnimation.Slice slice(ConstructionAnimation animation, int y) {
-        return slice(animation, y, 0);
-    }
-
     @Test
     void groupsSharingASliceOwnSeparateFacesAndACommonOutline() {
         var animation = new ConstructionAnimation(false, START, WIRE, 2, AREA);
@@ -249,37 +281,5 @@ class ConstructionAnimationTest {
             new BitSet(), new BitSet(), new byte[0], bits(0), List.of()), 1);
         assertTrue(east.ownsWire);
         assertEquals(6 * 4, vertices(east, ConstructionSurface.groupMaterial(1, ConstructionSurface.SOLID)));
-    }
-
-    private static int vertices(ConstructionAnimation.Slice slice, byte material) {
-        var surface = new ConstructionSurface();
-        int[] count = {0};
-        ConstructionSurface.Vertex vertex = (_, _, _) -> count[0]++;
-        boolean done;
-        do {
-            done = surface.step(slice::cell, material, vertex);
-        } while (!done);
-        return count[0];
-    }
-
-    private static Geometry westGeometry(int cell) {
-        return new Geometry(0, 1, START, new Section(-1, 1, 0), 1, true, null,
-            bits(cell), new BitSet(), new byte[1], new BitSet(), List.of());
-    }
-
-    private static ConstructionAnimation.Slice slice(ConstructionAnimation animation, int y, int group) {
-        return animation.slices.get(ConstructionAnimation.key(0, y, 0, group));
-    }
-
-    private static Geometry geometry(long serverTick, BitSet cells, BitSet fluids, List<RegionTime> times) {
-        return new Geometry(0, 1, serverTick, SECTION, 0, cells != null, null,
-            cells == null ? new BitSet() : cells, fluids,
-            cells == null ? new byte[0] : new byte[]{0}, new BitSet(), times);
-    }
-
-    private static BitSet bits(int... indices) {
-        var result = new BitSet();
-        for (int index : indices) result.set(index);
-        return result;
     }
 }

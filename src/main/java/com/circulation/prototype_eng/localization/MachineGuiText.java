@@ -1,12 +1,11 @@
 package com.circulation.prototype_eng.localization;
 
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
-
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.container.MachineGuiSnapshot;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 /**
  * Machine GUI labels use the same AE2S localization contract as hatch labels.

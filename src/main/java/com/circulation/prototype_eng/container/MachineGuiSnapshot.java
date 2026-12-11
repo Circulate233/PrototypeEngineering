@@ -1,8 +1,7 @@
 package com.circulation.prototype_eng.container;
 
-import ae2.text.TextComponents;
-import java.util.Objects;
 import ae2.container.guisync.PacketWritable;
+import ae2.text.TextComponents;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
@@ -20,6 +19,7 @@ import net.minecraft.util.text.ITextComponent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Immutable, bounded display data. Capture only after scheduler join; never retain runtime objects.
@@ -239,13 +239,13 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     public record Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
                           long usedParallelism, long parallelismLimit, ExecutionMode mode, String structure,
                           @Nullable ControllerExecutionPolicy policy, @Nullable BlockPos mismatchPosition) {
+        private static final Details EMPTY = new Details(false, false, 0, 0, 0, 0, ExecutionMode.MAIN_THREAD, "");
+
         public Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
                        long usedParallelism, long parallelismLimit, ExecutionMode mode, String structure,
                        @Nullable ControllerExecutionPolicy policy) {
             this(crossRecipe, processing, running, threadLimit, usedParallelism, parallelismLimit, mode, structure, policy, null);
         }
-
-        private static final Details EMPTY = new Details(false, false, 0, 0, 0, 0, ExecutionMode.MAIN_THREAD, "");
 
         public Details(boolean crossRecipe, boolean processing, int running, int threadLimit,
                        long usedParallelism, long parallelismLimit, ExecutionMode mode, String structure) {
@@ -266,10 +266,6 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             this(name, recipe, status, percent, reason, arguments, parallelism, "");
         }
 
-        public @Nullable ITextComponent message() {
-            return messageJson.isEmpty() ? null : Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson));
-        }
-
         public Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason, List<String> arguments) {
             this(name, recipe, status, percent, reason, arguments, recipe.isEmpty() ? 0 : 1);
         }
@@ -286,6 +282,10 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
                 copy.add(bounded(arguments.get(i)));
             }
             arguments = copy;
+        }
+
+        public @Nullable ITextComponent message() {
+            return messageJson.isEmpty() ? null : Objects.requireNonNull(ITextComponent.Serializer.jsonToComponent(messageJson));
         }
     }
 }

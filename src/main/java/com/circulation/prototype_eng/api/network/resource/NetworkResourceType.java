@@ -17,6 +17,20 @@ import net.minecraftforge.fml.relauncher.SideOnly;
  * are display objects, never replacement keys for the server's resource maps.
  */
 public interface NetworkResourceType extends PacketWritable {
+    /**
+     * Create once and retain the result; pattern is a Java floating-point format, e.g. "%.2f FLOP/t".
+     */
+    static NetworkResourceType network(ResourceLocation id, LocalizationEnum name, String pattern) {
+        return new FormattedNetworkResource(id, false, name.getTranslationKey(), pattern);
+    }
+
+    /**
+     * A local computer resource never contributes to the team network.
+     */
+    static NetworkResourceType computer(ResourceLocation id, LocalizationEnum name, String pattern) {
+        return new FormattedNetworkResource(id, true, name.getTranslationKey(), pattern);
+    }
+
     ResourceLocation id();
 
     boolean internal();
@@ -31,18 +45,4 @@ public interface NetworkResourceType extends PacketWritable {
 
     @SideOnly(Side.CLIENT)
     String format(double amount);
-
-    /**
-     * Create once and retain the result; pattern is a Java floating-point format, e.g. "%.2f FLOP/t".
-     */
-    static NetworkResourceType network(ResourceLocation id, LocalizationEnum name, String pattern) {
-        return new FormattedNetworkResource(id, false, name.getTranslationKey(), pattern);
-    }
-
-    /**
-     * A local computer resource never contributes to the team network.
-     */
-    static NetworkResourceType computer(ResourceLocation id, LocalizationEnum name, String pattern) {
-        return new FormattedNetworkResource(id, true, name.getTranslationKey(), pattern);
-    }
 }

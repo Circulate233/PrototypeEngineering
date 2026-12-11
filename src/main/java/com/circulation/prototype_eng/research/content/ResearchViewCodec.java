@@ -2,8 +2,8 @@ package com.circulation.prototype_eng.research.content;
 
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.circulation.prototype_eng.network.ResearchPayload;
-import com.google.gson.JsonObject;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.network.PacketBuffer;
@@ -15,6 +15,7 @@ import java.util.Map;
 
 public final class ResearchViewCodec {
     private static final Gson JSON = new Gson();
+
     private ResearchViewCodec() {
     }
 
@@ -27,7 +28,8 @@ public final class ResearchViewCodec {
             buffer.writeBoolean(page.manual());
             writeNullableText(buffer, page.title());
             var members = page.researches();
-            if (members == null) throw new IllegalArgumentException("Research layout page lacks resolved members: " + entry.id());
+            if (members == null)
+                throw new IllegalArgumentException("Research layout page lacks resolved members: " + entry.id());
             buffer.writeVarInt(members.size());
             for (var id : members) buffer.writeResourceLocation(id);
             writePositions(buffer, page.positions());
@@ -98,7 +100,8 @@ public final class ResearchViewCodec {
 
     private static int count(PacketBuffer buffer) {
         int count = buffer.readVarInt();
-        if (count < 0 || count > buffer.readableBytes()) throw new IllegalArgumentException("Invalid research catalog count");
+        if (count < 0 || count > buffer.readableBytes())
+            throw new IllegalArgumentException("Invalid research catalog count");
         return count;
     }
 }

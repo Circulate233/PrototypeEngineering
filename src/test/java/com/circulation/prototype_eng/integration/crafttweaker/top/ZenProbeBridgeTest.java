@@ -2,23 +2,37 @@ package com.circulation.prototype_eng.integration.crafttweaker.top;
 
 import ae2.api.integrations.igtooltip.TooltipBuilder;
 import ae2.api.integrations.igtooltip.TooltipContext;
-import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistry;
 import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistrationEvent;
+import com.circulation.prototype_eng.api.integration.top.ProbeInfoRegistry;
 import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
 import crafttweaker.api.data.IData;
-import crafttweaker.zenscript.expand.*;
+import crafttweaker.zenscript.expand.ExpandAnyDict;
+import crafttweaker.zenscript.expand.ExpandBool;
+import crafttweaker.zenscript.expand.ExpandDataStringDict;
+import crafttweaker.zenscript.expand.ExpandInt;
+import crafttweaker.zenscript.expand.ExpandString;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
-import stanhebben.zenscript.*;
-import stanhebben.zenscript.impl.*;
+import stanhebben.zenscript.ZenModule;
+import stanhebben.zenscript.ZenParsedFile;
+import stanhebben.zenscript.ZenTokener;
+import stanhebben.zenscript.impl.GenericCompileEnvironment;
+import stanhebben.zenscript.impl.GenericErrorLogger;
+import stanhebben.zenscript.impl.GenericRegistry;
 
-import java.io.*;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.io.StringReader;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ZenProbeBridgeTest {
     @Test

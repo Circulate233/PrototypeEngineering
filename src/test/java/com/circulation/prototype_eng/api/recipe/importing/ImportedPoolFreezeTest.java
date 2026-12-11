@@ -20,6 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImportedPoolFreezeTest {
+    private static MachineType machine(String name) {
+        return MachineType.builder(id("machine/" + name), new RecipePoolTitle("import.machine.title"), id("structure")).build();
+    }
+
+    private static ResourceLocation id(String path) {
+        return new ResourceLocation("import_freeze_test", path);
+    }
+
     @Test
     void freezesCanonicalDefinitionsAndIndependentMachineBindingsWithoutReimporting() {
         var reads = new AtomicInteger();
@@ -86,13 +94,5 @@ class ImportedPoolFreezeTest {
         assertSame(bindings, copied.machines());
         assertSame(first, pool.recipes().getFirst());
         assertEquals(originalCalls, callbacks.get());
-    }
-
-    private static MachineType machine(String name) {
-        return MachineType.builder(id("machine/" + name), new RecipePoolTitle("import.machine.title"), id("structure")).build();
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation("import_freeze_test", path);
     }
 }

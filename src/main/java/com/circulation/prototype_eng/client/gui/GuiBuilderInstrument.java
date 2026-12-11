@@ -1,8 +1,8 @@
 package com.circulation.prototype_eng.client.gui;
 
 import ae2.api.orientation.BlockOrientation;
-import ae2.client.gui.AEBaseGui;
 import ae2.client.Point;
+import ae2.client.gui.AEBaseGui;
 import ae2.client.gui.Icon;
 import ae2.client.gui.widgets.TabButton;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewSettings;
@@ -134,7 +134,8 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         var machineId = tag.getString("BoundMachineId");
         var host = mc.world != null && mc.world.provider.getDimension() == tag.getInteger("BoundDim")
             ? ConstructionTarget.resolve(mc.world, anchor) : null;
-        if (host != null && (!host.binding().toString().equals(machineId) || !host.structure().equals(next))) host = null;
+        if (host != null && (!host.binding().toString().equals(machineId) || !host.structure().equals(next)))
+            host = null;
         var external = host == null ? null : host.external();
         var mainBlock = host == null || external == null ? null : host.anchorState();
         var nextOrientation = host == null ? BlockOrientation.NORTH_UP : host.orientation();

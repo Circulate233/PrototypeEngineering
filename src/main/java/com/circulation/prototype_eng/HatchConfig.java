@@ -155,15 +155,15 @@ public final class HatchConfig {
         return side.capacities();
     }
 
+    private static int key(HatchTier tier, HatchMode mode, boolean energy) {
+        return (tier.ordinal() * HatchMode.VALUES.length + mode.ordinal()) * 2 + (energy ? 1 : 0);
+    }
+
     private record Defaults(int slots, int mixedSlots, long items, long energy, long transfer) {
         @SuppressWarnings("ResultOfMethodCallIgnored")
         private Defaults {
             Math.addExact(mixedSlots, mixedSlots);
         }
-    }
-
-    private static int key(HatchTier tier, HatchMode mode, boolean energy) {
-        return (tier.ordinal() * HatchMode.VALUES.length + mode.ordinal()) * 2 + (energy ? 1 : 0);
     }
 
     private record State(long revision, List<Defaults> defaults, Int2ObjectMap<HatchConfiguration> overrides) {

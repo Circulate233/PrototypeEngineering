@@ -1,27 +1,28 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
-import ae2.api.stacks.GenericStack;
 import ae2.api.stacks.AEItemKey;
-import com.circulation.prototype_eng.api.recipe.requirement.ItemProcessingRequirement;
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
-import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
+import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.AttributeRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
-import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.InputAllocation;
+import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ItemProcessingRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
-import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -30,8 +31,6 @@ import org.jetbrains.annotations.Nullable;
 import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
-
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 
 import java.util.List;
 import java.util.Locale;
@@ -314,6 +313,15 @@ public final class ZenRequirement {
         return resources(id, new ResourceRequirement(inputs, ticksIn, ticksOut, outputs, false, ResourceChance.ALWAYS, null, fuzzy, dynamic));
     }
 
+    private static ZenResource[] resources(List<GenericStack> stacks) {
+        var result = new ZenResource[stacks.size()];
+        for (int i = 0; i < result.length; i++) {
+            var stack = stacks.get(i);
+            result[i] = new ZenResource(stack.what(), stack.amount());
+        }
+        return result;
+    }
+
     /**
      * Each positive-weight entry may be picked once per output loop; repeated keys remain distinct entries.
      */
@@ -390,12 +398,14 @@ public final class ZenRequirement {
         if (index < payload.fuzzyInputs().size()) {
             var group = payload.fuzzyInputs().get(index);
             var result = new ZenResource[group.candidates().size()];
-            for (int i = 0; i < result.length; i++) result[i] = new ZenResource(group.candidates().get(i), group.amount());
+            for (int i = 0; i < result.length; i++)
+                result[i] = new ZenResource(group.candidates().get(i), group.amount());
             return result;
         }
         var group = payload.dynamicInputs().get(index - payload.fuzzyInputs().size());
         var result = new ZenResource[group.displayedCandidates().size()];
-        for (int i = 0; i < result.length; i++) result[i] = new ZenResource(group.displayedCandidates().get(i), group.amount());
+        for (int i = 0; i < result.length; i++)
+            result[i] = new ZenResource(group.displayedCandidates().get(i), group.amount());
         return result;
     }
 
@@ -422,15 +432,6 @@ public final class ZenRequirement {
     @ZenGetter("outputsPerTick")
     public ZenResource[] outputsPerTick() {
         return resources(resource().payload().outputsPerTick());
-    }
-
-    private static ZenResource[] resources(List<GenericStack> stacks) {
-        var result = new ZenResource[stacks.size()];
-        for (int i = 0; i < result.length; i++) {
-            var stack = stacks.get(i);
-            result[i] = new ZenResource(stack.what(), stack.amount());
-        }
-        return result;
     }
 
     @ZenGetter("energyInput")

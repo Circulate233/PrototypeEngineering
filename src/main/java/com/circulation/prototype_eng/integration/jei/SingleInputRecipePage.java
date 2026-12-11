@@ -1,7 +1,7 @@
 package com.circulation.prototype_eng.integration.jei;
 
-import com.circulation.prototype_eng.api.client.jei.JeiRenderOptions;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
+import com.circulation.prototype_eng.api.client.jei.JeiRenderOptions;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
@@ -51,7 +51,8 @@ public final class SingleInputRecipePage extends AutoLayoutRecipePage {
     }
 
     private static boolean compactLayout(RecipePool pool, Function<MachineRecipe, JeiRecipeDisplay> describe, JeiRenderOptions options) {
-        if (!supports(pool)) throw new IllegalArgumentException("Single-input JEI page requires a single-input pool: " + pool.id());
+        if (!supports(pool))
+            throw new IllegalArgumentException("Single-input JEI page requires a single-input pool: " + pool.id());
         for (var recipe : pool.recipes()) {
             if (RecipePanelLayout.maximumSlots(describe.apply(recipe), JeiRecipeDisplay.Role.INPUT, options, Integer.MAX_VALUE) > 1)
                 return false;

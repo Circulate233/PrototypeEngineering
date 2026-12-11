@@ -1,9 +1,8 @@
 package com.circulation.prototype_eng.api.client.jei;
 
+import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
-
-import net.minecraft.client.Minecraft;
 
 
 /**

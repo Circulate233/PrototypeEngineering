@@ -4,20 +4,19 @@ import ae2.container.AEBaseContainer;
 import ae2.container.guisync.GuiSync;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.network.NetworkWorkState;
-import net.minecraft.entity.player.InventoryPlayer;
-import net.minecraft.inventory.IContainerListener;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.inventory.IContainerListener;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * A read-only display container. It adds no controller slots or player inventory slots.
  */
 public final class ContainerNetworkCenter extends AEBaseContainer {
+    public final NetworkCenterResourceView resources = new NetworkCenterResourceView();
     private final MachineControllerHost host;
     private final NetworkCenterDisplay display = new NetworkCenterDisplay();
-    public final NetworkCenterResourceView resources = new NetworkCenterResourceView();
-    private boolean captureQueued;
     private final Runnable displayRead = this::captureDisplay;
     @GuiSync(0)
     public int networkLevel;
@@ -29,6 +28,7 @@ public final class ContainerNetworkCenter extends AEBaseContainer {
     public NetworkCenterResourcePacket resourceUpdate = NetworkCenterResourcePacket.EMPTY;
     @GuiSync(4)
     public @Nullable NetworkWorkState state;
+    private boolean captureQueued;
 
     public ContainerNetworkCenter(InventoryPlayer player, MachineControllerHost host) {
         super(player, host.blockEntity());

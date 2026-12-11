@@ -10,7 +10,9 @@ import java.util.Arrays;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Ordered, bounded parts that fit the vanilla custom payload limit in both directions. */
+/**
+ * Ordered, bounded parts that fit the vanilla custom payload limit in both directions.
+ */
 public final class ResearchPayload {
     public static final int PART_BYTES = 16 * 1024;
     public static final int MAX_BYTES = 8 * 1024 * 1024;
@@ -43,7 +45,8 @@ public final class ResearchPayload {
     }
 
     public static void split(byte[] bytes, Consumer<Part> consumer) {
-        if (bytes.length == 0 || bytes.length > MAX_BYTES) throw new IllegalArgumentException("Invalid research payload length");
+        if (bytes.length == 0 || bytes.length > MAX_BYTES)
+            throw new IllegalArgumentException("Invalid research payload length");
         var id = UUID.randomUUID();
         for (int offset = 0; offset < bytes.length; offset += PART_BYTES) {
             consumer.accept(new Part(id, bytes.length, offset, Arrays.copyOfRange(bytes, offset, Math.min(offset + PART_BYTES, bytes.length))));

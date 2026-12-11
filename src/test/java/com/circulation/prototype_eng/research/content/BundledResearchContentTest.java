@@ -2,30 +2,36 @@ package com.circulation.prototype_eng.research.content;
 
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchLevelStage;
-import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
+import com.circulation.prototype_eng.api.research.ResearchResourceFormula;
 import com.circulation.prototype_eng.api.research.ResearchVisibility;
 import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.circulation.prototype_eng.api.resource.ModResources;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import com.circulation.prototype_eng.testsupport.ModResourceJar;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BundledResearchContentTest {
     private static final ResourceLocation ID = new ResourceLocation("addon", "network/basic");
-    @TempDir Path temporary;
+    @TempDir
+    Path temporary;
 
     @Test
     void jarProvidesServerContentLocalizationPagesAndEditableOverridesWithoutExtraction() throws Exception {
@@ -103,7 +109,7 @@ class BundledResearchContentTest {
             var resources = resources(jar);
             var registry = new ResearchRegistry();
             registry.register(ResearchDefinition.builder(ID).maxLevel(1).stage(ResearchLevelStage.builder(1, 1)
-                .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
+                                                                                                 .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
             registry.freeze();
             var config = temporary.resolve("config");
             var catalog = new ServerResearchCatalog(config, registry, resources);
@@ -136,7 +142,7 @@ class BundledResearchContentTest {
         Files.writeString(data, "{\"title\":\"Initial\"}");
         var registry = new ResearchRegistry();
         registry.register(ResearchDefinition.builder(ID).maxLevel(1).stage(ResearchLevelStage.builder(1, 1)
-            .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
+                                                                                             .durationTicks(10).researchTier(0).resourceFormula(ResearchResourceFormula.builder().build()).build()).build());
         registry.freeze();
         var resources = ResearchContentResources.read(new ModResources(List.of(root)));
         var catalog = new ServerResearchCatalog(temporary.resolve("config"), registry, resources);
@@ -170,7 +176,7 @@ class BundledResearchContentTest {
         try (var jar = new ModResourceJar(temporary.resolve("first.jar"), Map.of(
             "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"First\"}"));
              var other = new ModResourceJar(temporary.resolve("second.jar"), Map.of(
-            "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"Second\"}"))) {
+                 "assets/addon/prototype_eng/research/data/network/basic.json", "{\"title\":\"Second\"}"))) {
             var failure = assertThrows(IllegalStateException.class, () -> ResearchContentResources.read(
                 new ModResources(List.of(jar.path(), other.path()))));
             assertTrue(failure.getMessage().contains("Duplicate research content"));

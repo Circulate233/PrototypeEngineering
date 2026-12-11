@@ -29,11 +29,6 @@ public final class TConstructCastingSources {
     private TConstructCastingSources() {
     }
 
-    @FunctionalInterface
-    interface Handler {
-        boolean create(RecipeBuilder recipe, boolean consumesCast, boolean switchOutputs);
-    }
-
     public static List<MachineRecipe> readTable(ResourceLocation poolId, @Nullable TableCastingRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("tconstruct");
         return convertAll(poolId, "table", TinkerRegistry.getAllTableCastingRecipes(), onCreate == null ? null : onCreate::create);
@@ -56,7 +51,8 @@ public final class TConstructCastingSources {
                     source.getClass().getName(), poolId, failure);
                 continue;
             }
-            if (onCreate == null || onCreate.create(recipe, source.consumesCast(), source.switchOutputs())) result.add(recipe.build());
+            if (onCreate == null || onCreate.create(recipe, source.consumesCast(), source.switchOutputs()))
+                result.add(recipe.build());
         }
         return result;
     }
@@ -65,7 +61,7 @@ public final class TConstructCastingSources {
     private static RecipeBuilder draft(ResourceLocation id, ICastingRecipe source) {
         if (!(source instanceof CastingRecipe casting)
             || source.getClass() != CastingRecipe.class && source.getClass() != PreferenceCastingRecipe.class
-                && source.getClass() != OreCastingRecipe.class)
+            && source.getClass() != OreCastingRecipe.class)
             throw new IllegalArgumentException("Casting recipe does not expose a static fluid, cast and result");
         var fluid = casting.getFluid();
         var recipe = new RecipeBuilder(id, casting.getTime());
@@ -94,5 +90,10 @@ public final class TConstructCastingSources {
             casting.consumesCast() ? castInputs : List.of());
         recipe.addRequirement(RecipeRequirements.RESOURCES.requirement(RecipeImportSupport.requirementId(recipe, "resources"), materials));
         return recipe;
+    }
+
+    @FunctionalInterface
+    interface Handler {
+        boolean create(RecipeBuilder recipe, boolean consumesCast, boolean switchOutputs);
     }
 }

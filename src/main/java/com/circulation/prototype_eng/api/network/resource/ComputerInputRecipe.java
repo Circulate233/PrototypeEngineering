@@ -90,18 +90,6 @@ public final class ComputerInputRecipe {
         codec = builder.build();
     }
 
-    public MachineRecipe recipe() {
-        return recipe;
-    }
-
-    public MachineRecipe inputDefinition() {
-        return inputDefinition;
-    }
-
-    public RecipeProcessNbt codec() {
-        return codec;
-    }
-
     /**
      * Moves START inputs to END for ordinary material and FE requirements. Child requirements must not declare TICK or END behavior.
      */
@@ -152,5 +140,17 @@ public final class ComputerInputRecipe {
                 work.effects(before);
             }
         };
+    }
+
+    public MachineRecipe recipe() {
+        return recipe;
+    }
+
+    public MachineRecipe inputDefinition() {
+        return inputDefinition;
+    }
+
+    public RecipeProcessNbt codec() {
+        return codec;
     }
 }

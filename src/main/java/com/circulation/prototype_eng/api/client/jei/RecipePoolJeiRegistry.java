@@ -51,6 +51,16 @@ public class RecipePoolJeiRegistry {
         return result;
     }
 
+    private static Object2ObjectLinkedOpenHashMap<ResourceLocation, RecipePool> indexPools(List<RecipePool> pools) {
+        var known = new Object2ObjectLinkedOpenHashMap<ResourceLocation, RecipePool>(pools.size());
+        for (int index = 0; index < pools.size(); index++) {
+            var pool = pools.get(index);
+            if (known.putIfAbsent(pool.id(), pool) != null)
+                throw new IllegalArgumentException("Duplicate frozen recipe pool: " + pool.id());
+        }
+        return known;
+    }
+
     /**
      * HEI rebuilds categories after a language/resource reload. Retain declarations made before the
      * first category event, then reopen only that event's registrations and rebuild its pages.
@@ -270,16 +280,6 @@ public class RecipePoolJeiRegistry {
         }
         var entries = catalysts.get(poolId);
         return entries == null ? List.of() : entries;
-    }
-
-    private static Object2ObjectLinkedOpenHashMap<ResourceLocation, RecipePool> indexPools(List<RecipePool> pools) {
-        var known = new Object2ObjectLinkedOpenHashMap<ResourceLocation, RecipePool>(pools.size());
-        for (int index = 0; index < pools.size(); index++) {
-            var pool = pools.get(index);
-            if (known.putIfAbsent(pool.id(), pool) != null)
-                throw new IllegalArgumentException("Duplicate frozen recipe pool: " + pool.id());
-        }
-        return known;
     }
 
     private void requireRegistration() {

@@ -44,25 +44,32 @@ public final class StructureAnchorRotation {
         return twentyFourWay(front, top, (state, _) -> {
             var forward = state.getValue(front);
             var up = state.getValue(top);
-            if (forward.getAxis() == up.getAxis()) throw new IllegalArgumentException("Parallel construction front and top: " + state);
+            if (forward.getAxis() == up.getAxis())
+                throw new IllegalArgumentException("Parallel construction front and top: " + state);
             return BlockOrientation.get(forward, up);
         }, callback);
     }
 
-    /** The callback must persist and synchronize orientations that cannot fit in block metadata. */
+    /**
+     * The callback must persist and synchronize orientations that cannot fit in block metadata.
+     */
     public static StructureAnchorRotation twentyFourWay(PropertyDirection front, PropertyDirection top, OrientationReader reader,
-                                                       RotationCallback callback) {
-        if (front.equals(top)) throw new IllegalArgumentException("Construction front and top need distinct properties");
+                                                        RotationCallback callback) {
+        if (front.equals(top))
+            throw new IllegalArgumentException("Construction front and top need distinct properties");
         return twentyFourWay(reader, (state, orientation) -> state.withProperty(front, orientation.getSide(RelativeSide.FRONT))
-            .withProperty(top, orientation.getSide(RelativeSide.TOP)), callback);
+                                                                  .withProperty(top, orientation.getSide(RelativeSide.TOP)), callback);
     }
 
-    /** Uses an AE tile's native orientation storage and the block's model state strategy. */
+    /**
+     * Uses an AE tile's native orientation storage and the block's model state strategy.
+     */
     public static StructureAnchorRotation twentyFourWay(AEBaseTileBlock<?> block) {
         var strategy = block.getOrientationStrategy();
         StatePreview preview = (state, orientation) -> strategy.setOrientation(state, orientation.getSide(RelativeSide.FRONT),
             orientation.getSide(RelativeSide.TOP));
-        if (!strategy.allowsPlayerRotation()) throw new IllegalArgumentException("AE construction anchor disallows rotation: " + block);
+        if (!strategy.allowsPlayerRotation())
+            throw new IllegalArgumentException("AE construction anchor disallows rotation: " + block);
         var poseForModel = new BlockOrientation[ORIENTATIONS.length];
         for (var orientation : ORIENTATIONS) {
             var model = block.getOrientation(preview.state(block.getDefaultState(), orientation));
@@ -73,7 +80,8 @@ public final class StructureAnchorRotation {
         return twentyFourWay((state, tile) -> tile instanceof AEBaseTile ae ? ae.getOrientation()
                 : poseForModel[block.getOrientation(state).ordinal()], preview,
             (_, tile, _, _, _, orientation) -> {
-                if (!(tile instanceof AEBaseTile ae) || !ae.canBeRotated() || ae.getOrientation() == orientation) return false;
+                if (!(tile instanceof AEBaseTile ae) || !ae.canBeRotated() || ae.getOrientation() == orientation)
+                    return false;
                 ae.setOrientation(orientation.getSide(RelativeSide.FRONT), orientation.getSide(RelativeSide.TOP));
                 return ae.getOrientation() == orientation;
             });
@@ -106,7 +114,9 @@ public final class StructureAnchorRotation {
         return result;
     }
 
-    /** Returns the supported pose for the requested front, or null if that front is unavailable. */
+    /**
+     * Returns the supported pose for the requested front, or null if that front is unavailable.
+     */
     public @Nullable BlockOrientation project(BlockOrientation requested) {
         if (directions == Directions.FULL) return requested;
         var front = requested.getSide(RelativeSide.FRONT);
@@ -116,7 +126,8 @@ public final class StructureAnchorRotation {
     public IBlockState preview(IBlockState state, BlockOrientation orientation) {
         requireSupported(orientation);
         var result = Objects.requireNonNull(preview.state(state, orientation), "Missing construction anchor preview state");
-        if (result.getBlock() != state.getBlock()) throw new IllegalArgumentException("Construction rotation changed the anchor block: " + result);
+        if (result.getBlock() != state.getBlock())
+            throw new IllegalArgumentException("Construction rotation changed the anchor block: " + result);
         return result;
     }
 
@@ -137,27 +148,34 @@ public final class StructureAnchorRotation {
     }
 
     private void requireSupported(BlockOrientation orientation) {
-        if (project(orientation) != orientation) throw new IllegalArgumentException("Unsupported construction anchor orientation: " + orientation);
+        if (project(orientation) != orientation)
+            throw new IllegalArgumentException("Unsupported construction anchor orientation: " + orientation);
     }
+
+    private enum Directions {HORIZONTAL, FACING, FULL}
 
     @FunctionalInterface
     public interface OrientationReader {
-        /** Read-only on both sides; tile is null in item previews and when absent from the world. */
+        /**
+         * Read-only on both sides; tile is null in item previews and when absent from the world.
+         */
         BlockOrientation read(IBlockState state, @Nullable TileEntity tile);
     }
 
     @FunctionalInterface
     public interface StatePreview {
-        /** Pure state prediction for both registration and preview. Tile-only anchors can return the input state. */
+        /**
+         * Pure state prediction for both registration and preview. Tile-only anchors can return the input state.
+         */
         IBlockState state(IBlockState state, BlockOrientation orientation);
     }
 
     @FunctionalInterface
     public interface RotationCallback {
-        /** Apply and synchronize the change on the server. Return true only when the anchor rotated. */
+        /**
+         * Apply and synchronize the change on the server. Return true only when the anchor rotated.
+         */
         boolean rotate(IBlockState state, @Nullable TileEntity tile, World world, BlockPos position, EntityPlayer player,
                        BlockOrientation orientation);
     }
-
-    private enum Directions {HORIZONTAL, FACING, FULL}
 }
