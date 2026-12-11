@@ -1,26 +1,14 @@
 {
+  "multipart": [
+    { "apply": { "model": "prototype_eng:life_essence_hatch/empty" } },
+    { "when": { "orb": "weak" }, "apply": { "model": "prototype_eng:life_essence_hatch/weak" } },
+    { "when": { "orb": "apprentice" }, "apply": { "model": "prototype_eng:life_essence_hatch/apprentice" } },
+    { "when": { "orb": "magician" }, "apply": { "model": "prototype_eng:life_essence_hatch/magician" } },
+    { "when": { "orb": "master" }, "apply": { "model": "prototype_eng:life_essence_hatch/master" } },
+    { "when": { "orb": "archmage" }, "apply": { "model": "prototype_eng:life_essence_hatch/archmage" } },
+    { "when": { "orb": "transcendent" }, "apply": { "model": "prototype_eng:life_essence_hatch/transcendent" } }
+  ],
   "variants": {
-    "orb=empty": {
-      "model": "prototype_eng:life_essence_hatch/empty"
-    },
-    "orb=weak": {
-      "model": "prototype_eng:life_essence_hatch/weak"
-    },
-    "orb=apprentice": {
-      "model": "prototype_eng:life_essence_hatch/apprentice"
-    },
-    "orb=magician": {
-      "model": "prototype_eng:life_essence_hatch/magician"
-    },
-    "orb=master": {
-      "model": "prototype_eng:life_essence_hatch/master"
-    },
-    "orb=archmage": {
-      "model": "prototype_eng:life_essence_hatch/archmage"
-    },
-    "orb=transcendent": {
-      "model": "prototype_eng:life_essence_hatch/transcendent"
-    },
     "inventory": {
       "model": "prototype_eng:life_essence_hatch/empty"
     }
