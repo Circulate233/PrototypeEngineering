@@ -313,7 +313,6 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 }
                 int bloodSlot = 0;
                 int starlightSlot = 0;
-                int environmentSlot = 0;
                 for (var slot : explanation.icons()) {
                     int y = geometry.informationY + slot.y();
                     switch (slot.ingredient()) {
@@ -321,10 +320,13 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                             JeiBloodMagicIngredients.slot(layout, bloodSlot++, blood, slot.x(), y);
                         case JeiRecipeDisplay.Starlight starlight ->
                             JeiStarlightIngredients.slot(layout, starlightSlot++, starlight, slot.x(), y);
-                        case JeiRecipeDisplay.Environment environment ->
-                            JeiEnvironmentIngredients.slot(layout, environmentSlot++, environment, slot.x(), y);
+                        default -> throw new IllegalStateException("Unexpected special resource icon: " + slot.ingredient());
                     }
                 }
+                var environment = explanation.environment();
+                int environmentY = geometry.informationY + explanation.environmentY();
+                for (int i = 0; i < environment.size(); i++)
+                    JeiEnvironmentIngredients.slot(layout, i, environment.get(i), 4 + STRIDE * i, environmentY);
             }
         }
 
@@ -353,6 +355,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             resources(minecraft, panels.outputGroups(panel), geometry.outputs);
             for (var slot : explanation.icons())
                 EMPTY_SLOT.draw(minecraft, slot.x(), geometry.informationY + slot.y(), 18, 18);
+            for (int i = 0; i < explanation.environment().size(); i++)
+                EMPTY_SLOT.draw(minecraft, 4 + STRIDE * i, geometry.informationY + explanation.environmentY(), 18, 18);
             var elements6 = explanation.paragraphs();
             for (int index6 = 0; index6 < elements6.size(); index6++) {
                 var paragraph = elements6.get(index6);

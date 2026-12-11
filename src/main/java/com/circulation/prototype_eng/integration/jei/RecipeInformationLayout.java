@@ -15,9 +15,10 @@ import java.util.List;
  * Layout and wrapped-line lists are read-only for the layout's lifetime.
  */
 @SideOnly(Side.CLIENT)
-public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceIconSlot> icons, int height) {
+public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceIconSlot> icons,
+                                      List<JeiEnvironmentIngredients.Entry> environment, int environmentY, int height) {
     public RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
-        this(paragraphs, List.of(), height);
+        this(paragraphs, List.of(), List.of(), 0, height);
     }
 
     public static RecipeInformationLayout measure(JeiRecipeDisplay display, int width, Font font) {
@@ -25,8 +26,8 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
         var ingredients = new ObjectArrayList<JeiRecipeDisplay.ResourceIcon>();
         if (JeiBloodMagicIngredients.registered()) ingredients.addAll(display.bloodMagic());
         if (JeiStarlightIngredients.registered()) ingredients.addAll(display.starlight());
-        if (JeiEnvironmentIngredients.registered()) ingredients.addAll(display.environment());
-        if (ingredients.isEmpty()) return text;
+        var environment = JeiEnvironmentIngredients.recipeEntries(display);
+        if (ingredients.isEmpty() && environment.isEmpty()) return text;
         var slots = new ObjectArrayList<ResourceIconSlot>(ingredients.size());
         int y = text.height() == 0 ? 0 : text.height() + 4;
         int columns = Math.max(1, (width / 2 - 4) / 18);
@@ -39,8 +40,10 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
             int x = input ? 4 + 18 * column : width - 4 - 18 * (column + 1);
             slots.add(new ResourceIconSlot(ingredient, x, y + 20 * (index / columns)));
         }
-        int rows = (Math.max(inputs, outputs) - 1) / columns + 1;
-        return new RecipeInformationLayout(text.paragraphs(), slots, y + 20 * rows - 2);
+        int rows = Math.ceilDiv(Math.max(inputs, outputs), columns);
+        int environmentY = y + 20 * rows;
+        int height = environment.isEmpty() ? environmentY - 2 : environmentY + 18;
+        return new RecipeInformationLayout(text.paragraphs(), slots, environment, environmentY, height);
     }
 
     public static RecipeInformationLayout measure(List<JeiRecipeDisplay.Text> information, int width, Font font) {

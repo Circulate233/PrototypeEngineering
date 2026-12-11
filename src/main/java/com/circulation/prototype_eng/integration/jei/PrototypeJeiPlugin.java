@@ -527,6 +527,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
     public void register(IModRegistry registration) {
         requireClientOwner();
         registration.addGuiScreenHandler(GuiResearchOverview.class, gui -> null);
+        registration.addRecipeRegistryPlugin(new JeiEnvironmentIngredients.Lookup(() -> runtime == null ? null : runtime.getRecipeRegistry()));
         ingredients = registration.getIngredientRegistry();
         registerStructures(registration);
         researchDownloads.registerRecipes(registration);
