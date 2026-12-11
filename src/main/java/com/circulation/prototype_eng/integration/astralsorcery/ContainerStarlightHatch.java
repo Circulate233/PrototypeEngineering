@@ -5,12 +5,16 @@ import ae2.container.guisync.GuiSync;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.util.text.TextComponentTranslation;
+import org.jetbrains.annotations.NotNull;
 
 public final class ContainerStarlightHatch extends AEBaseContainer {
     private final StarlightPort port;
-    @GuiSync(0) public long starlight;
-    @GuiSync(1) public long capacity;
-    @GuiSync(2) public String constellation = "";
+    @GuiSync(0)
+    public long starlight;
+    @GuiSync(1)
+    public long capacity;
+    @GuiSync(2)
+    public String constellation = "";
 
     public ContainerStarlightHatch(InventoryPlayer player, StarlightPort port) {
         super(player, port.tile());
@@ -25,7 +29,7 @@ public final class ContainerStarlightHatch extends AEBaseContainer {
     }
 
     @Override
-    public boolean canInteractWith(EntityPlayer player) {
+    public boolean canInteractWith(@NotNull EntityPlayer player) {
         return super.canInteractWith(player) && player.world.isBlockModifiable(player, port.tile().getPos());
     }
 

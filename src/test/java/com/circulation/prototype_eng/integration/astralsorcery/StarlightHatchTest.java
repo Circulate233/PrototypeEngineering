@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.astralsorcery;
 
+import ae2.block.AEBaseBlockItem;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -7,29 +8,66 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import com.circulation.prototype_eng.api.structure.StructureComponents;
+import hellfirepvp.astralsorcery.common.data.world.WorldCacheManager;
+import hellfirepvp.astralsorcery.common.starlight.WorldNetworkHandler;
+import hellfirepvp.astralsorcery.common.starlight.network.StarlightUpdateHandler;
+import hellfirepvp.astralsorcery.common.starlight.transmission.ITransmissionReceiver;
+import hellfirepvp.astralsorcery.common.starlight.transmission.ITransmissionSource;
+import hellfirepvp.astralsorcery.common.starlight.transmission.TransmissionNetworkHelper;
+import hellfirepvp.astralsorcery.common.util.nbt.NBTHelper;
+import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameType;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProviderSurface;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.storage.SaveHandlerMP;
+import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.registries.IForgeRegistry;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.lang.reflect.Proxy;
+import java.nio.file.Path;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StarlightHatchTest {
-    @BeforeAll static void bootstrap() { Bootstrap.register(); }
+    @BeforeAll
+    static void bootstrap() {
+        Bootstrap.register();
+    }
+
+    private static StructureComponents.Binding<StarlightPort> binding(MultithreadController machine, StarlightPort port, int x) {
+        var scope = new StructureComponentProvider.Context(machine, new BlockPos(x, 0, 0), 1);
+        return new StructureComponents.Binding<>(scope, new StructureComponentProvider.Entry<>(StarlightPort.TYPE, "starlight", port));
+    }
 
     @Test
     @SuppressWarnings("unchecked")
-    void registersItemsForBothNativeStarlightBlocks() {
+    void registersAeItemsForBothStarlightBlocks() {
         var registered = new ObjectArrayList<Item>();
         var registry = (IForgeRegistry<Item>) Proxy.newProxyInstance(IForgeRegistry.class.getClassLoader(),
             new Class<?>[]{IForgeRegistry.class}, (_, method, arguments) -> {
@@ -44,7 +82,7 @@ class StarlightHatchTest {
         assertEquals(hatches.size(), registered.size());
         for (int i = 0; i < hatches.size(); i++) {
             var block = hatches.get(i);
-            var item = assertInstanceOf(ItemBlock.class, registered.get(i));
+            var item = assertInstanceOf(AEBaseBlockItem.class, registered.get(i));
             assertSame(block, item.getBlock());
             assertEquals(block.getRegistryName(), item.getRegistryName());
             assertEquals(block.getTranslationKey(), item.getTranslationKey(new ItemStack(item)));
@@ -53,9 +91,9 @@ class StarlightHatchTest {
 
     @Test
     void tickUsesMultipleInputPortsAndRollsBackWhenOutputIsFull() {
-        var first = new StarlightHatchBlock.Input();
-        var second = new StarlightHatchBlock.Input();
-        var output = new StarlightHatchBlock.Output();
+        var first = new StarlightHatchTile.Input();
+        var second = new StarlightHatchTile.Input();
+        var output = new StarlightHatchTile.Output();
         var left = first.starlightPort();
         var right = second.starlightPort();
         var sink = output.starlightPort();
@@ -81,23 +119,97 @@ class StarlightHatchTest {
     }
 
     @Test
-    void nativeTileNbtRestoresTheReservoirAndReopensItsStorageOnLoad() {
-        var tile = new StarlightHatchBlock.Output();
+    void aeTileRetainsLegacyReservoirAndLinksAndReopensStorageOnLoad() {
+        var tile = new StarlightHatchTile.Output();
+        var linked = new BlockPos(3, 16, -5);
+        var position = new NBTTagCompound();
+        NBTHelper.writeBlockPosToNBT(linked, position);
+        var positions = new NBTTagList();
+        positions.appendTag(position);
+        var legacy = new NBTTagCompound();
+        legacy.setTag("linked", positions);
+        legacy.setBoolean("wasLinkedBefore", true);
+        legacy.setLong("Starlight", 100);
+        tile.loadTag(legacy);
+        assertEquals(List.of(linked), tile.getLinkedPositions());
         var port = tile.starlightPort();
-        port.transfer(115, true);
+        port.transfer(15, true);
         var saved = new NBTTagCompound();
-        tile.writeCustomNBT(saved);
+        tile.saveAdditional(saved);
         tile.onChunkUnload();
         assertEquals(0, port.transfer(5, false));
         tile.onLoad();
         assertEquals(115, port.amount());
-        var restored = new StarlightHatchBlock.Output();
-        restored.readCustomNBT(saved);
+        var restored = new StarlightHatchTile.Output();
+        restored.loadTag(saved);
         assertEquals(115, restored.starlightPort().amount());
+        assertEquals(List.of(linked), restored.getLinkedPositions());
     }
 
-    private static StructureComponents.Binding<StarlightPort> binding(MultithreadController machine, StarlightPort port, int x) {
-        var scope = new StructureComponentProvider.Context(machine, new BlockPos(x, 0, 0), 1);
-        return new StructureComponents.Binding<>(scope, new StructureComponentProvider.Entry<>(StarlightPort.TYPE, "starlight", port));
+    @Test
+    void aeHatchesLinkInTheNativeNetworkAndPublishLinkChanges(@TempDir Path save) {
+        var world = new NetworkWorld(save);
+        var output = new StarlightHatchTile.Output();
+        var input = new StarlightHatchTile.Input();
+        output.setWorld(world);
+        output.setPos(new BlockPos(0, 20, 0));
+        input.setWorld(world);
+        input.setPos(new BlockPos(4, 20, 0));
+        try {
+            output.onLoad();
+            input.onLoad();
+            output.update();
+            input.update();
+            var network = WorldNetworkHandler.getNetworkHandler(world);
+            var source = assertInstanceOf(ITransmissionSource.class, network.getTransmissionNode(output.getPos()));
+            var receiver = assertInstanceOf(ITransmissionReceiver.class, network.getTransmissionNode(input.getPos()));
+            assertTrue(output.tryLink(null, input.getPos()));
+            output.onLinkCreate(null, input.getPos());
+            assertTrue(TransmissionNetworkHelper.hasTransmissionLink(output, input.getPos()));
+
+            var client = new StarlightHatchTile.Output();
+            var packet = Unpooled.buffer();
+            try {
+                output.writeToStream(packet);
+                client.readFromStream(packet);
+                assertEquals(List.of(input.getPos()), client.getLinkedPositions());
+                assertFalse(packet.isReadable());
+
+                output.onChunkUnload();
+                assertSame(source, network.getTransmissionNode(output.getPos()));
+                output.onLoad();
+                output.update();
+                assertSame(source, network.getTransmissionNode(output.getPos()));
+                assertTrue(output.tryUnlink(null, input.getPos()));
+                assertFalse(TransmissionNetworkHelper.hasTransmissionLink(output, input.getPos()));
+                packet.clear();
+                output.writeToStream(packet);
+                client.readFromStream(packet);
+                assertTrue(client.getLinkedPositions().isEmpty());
+            } finally {
+                packet.release();
+            }
+
+            output.removeFromNetwork();
+            assertNull(network.getTransmissionNode(output.getPos()));
+            assertSame(receiver, network.getTransmissionNode(input.getPos()));
+        } finally {
+            StarlightUpdateHandler.getInstance().informWorldLoad(world);
+            WorldCacheManager.wipeCache();
+        }
+    }
+
+    private static final class NetworkWorld extends World {
+        private NetworkWorld(Path save) {
+            super(new SaveHandlerMP() {
+                @Override public @NotNull File getWorldDirectory() { return save.toFile(); }
+            }, new WorldInfo(new WorldSettings(0, GameType.SURVIVAL, false, false, WorldType.DEFAULT), "starlight"),
+                new WorldProviderSurface(), new Profiler(), false);
+        }
+
+        @Override protected @NotNull IChunkProvider createChunkProvider() { throw new UnsupportedOperationException(); }
+        @Override protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) { return true; }
+        @Override public @NotNull IBlockState getBlockState(@NotNull BlockPos pos) { return Blocks.AIR.getDefaultState(); }
+        @Override public void markChunkDirty(@NotNull BlockPos pos, @NotNull TileEntity tile) { }
     }
 }

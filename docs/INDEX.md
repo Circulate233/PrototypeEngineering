@@ -4,7 +4,7 @@
 
 ## 当前检查点
 
-- 2026-12-11 修复星能仓在专用服务端注册物品时的类型转换崩溃。星能仓使用原版方块物品，保留 JEI 原生绘制路径。见[物品注册](block-registration.md#背包与hei逐层物品渲染)和[验证记录](implementation-status.md#2026-12-11-星能仓物品注册修复)。
+- 2026-12-11 复查仓室与界面的 AE 基类。星能仓方块、物品、方块实体接入 AE 基类，保留星辉魔法的原生节点和旧存档。生命源质仓宝珠槽改用 `AppEngSlot`，控制器背包使用 AE 容器的槽位注册方法。入口为[星能仓](astral-sorcery.md)、[生命源质仓](blood-magic.md#生命源质仓)和[验证记录](implementation-status.md#2026-12-11-仓室与界面的-ae-基类复查)。
 
 - 2026-12-11 Circulation Flow Networks 接入 PE 能源仓原生处理器。输入、输出与混合仓按独立余额、限额和配方预留直接结算长整数能量。见[能源兼容](mod-compatibility.md#能源仓)和[验证记录](implementation-status.md#2026-12-11-circulation-flow-networks-能源仓)。
 

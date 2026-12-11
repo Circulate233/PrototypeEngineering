@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-11 仓室与界面的 AE 基类复查
+
+核对了本项目具体界面、容器、仓室方块、方块物品和方块实体的继承及注册入口。生命源质仓与星能仓界面均直接继承 `AEBaseGui`，容器均直接继承 `AEBaseContainer`。生命源质仓改用 `AppEngSlot` 和 AE 原生库存适配器处理宝珠槽，空槽提示交由 AE 槽位绘制。星能仓星图的悬停判断以界面位置为基准，绘制结束后恢复背景纹理与混合状态。控制器通过 AE 容器注册玩家背包槽位。
+
+星能输入仓与输出仓改用 `HatchBlock`、`PrototypeBlockItem` 和 `AEBaseTile`。保留星辉魔法的节点注册、链接工具、方块实体 ID、节点类型 ID 及旧版星能和链接字段。新增回归覆盖 AE 更新包同步链接、星辉原生节点的加入、链接和拆除，以及区块卸载后继续使用原有节点。游戏内星图与光束显示待复验。
+
+在独立检出中使用 Java 25 和 AE2S 1.1.3、1.1.5 分别执行 `build spotlessCheck`，每次均通过 341 个测试组的 2,112 项测试。1.1.5 同时完成 `stageRuntimeTestMods`。9 个修改的 Java 文件经 IDEA MCP 全级检查，错误、警告和弱警告均为零。主工作区的并行格式化改动在 `RecipeEvents.java` 引入非法前向引用，IDEA 项目构建因此失败。独立检出的验证日志为 `build/ae-bases-1.1.3.log` 和 `build/ae-bases-1.1.5.log`。
+
 ## 2026-12-11 星能仓物品注册修复
 
 GitHub Actions 的专用服务端在星能仓物品注册阶段抛出 `ClassCastException`。星能仓是星辉魔法的原生网络方块，先前被传给需要 `AEBaseBlock` 的 `AEBaseBlockItem` 构造器。现在输入仓和输出仓均注册基于原版 `ItemBlock` 的 `StarlightHatchItem`，沿用方块注册 ID、翻译键和 JEI 原生绘制接口。AE 方块物品构造器的参数类型收紧为 `AEBaseBlock`。

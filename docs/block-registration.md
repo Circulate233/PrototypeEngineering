@@ -48,7 +48,7 @@
 
 CTM发光纹理extra.light=15经Quad.rebake转为带UV1的BLOCK格式，BLOCK无NORMAL；HEI批量快路径直接LightUtil.renderQuadColor转回ITEM，缺失法线被填0且没有执行Forge的逐面shade/光照处理。底壳仍为带正常法线的ITEM，因而可出现仅叠加层发暗。真实native LightUtil验证覆盖ITEM法线0x00810000、BLOCK无normal及转回ITEM零法线；不是几何法线生成错误。
 
-AE 方块的物品使用 `PrototypeBlockItem`。星能仓继承星辉魔法的原生方块，物品使用基于 `ItemBlock` 的 `StarlightHatchItem`。两类物品都通过 JEI 的 `ISlowRenderItem` 进入原生物品绘制，保留逐层着色和 UV1 光照。JEI 未加载时由 Forge 移除这一可选接口。
+仓室物品由 `HatchBlock.createItem()` 创建，默认使用继承 `AEBaseBlockItem` 的 `PrototypeBlockItem`，包括星能、血魔法、植魔与神秘时代的仓室。`PrototypeBlockItem` 通过 JEI 的 `ISlowRenderItem` 进入原生物品绘制，保留逐层着色和 UV1 光照。JEI 未加载时由 Forge 移除这一可选接口。
 
 ## ME 美术准备
 

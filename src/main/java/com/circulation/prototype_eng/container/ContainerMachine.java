@@ -1,15 +1,15 @@
 package com.circulation.prototype_eng.container;
 
-import ae2.helpers.externalstorage.GenericStackInv;
-import ae2.helpers.InventoryAction;
-import net.minecraft.entity.player.EntityPlayerMP;
 import ae2.container.AEBaseContainer;
 import ae2.container.SlotSemantics;
 import ae2.container.guisync.GuiSync;
 import ae2.container.slot.AppEngSlot;
+import ae2.helpers.InventoryAction;
+import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
@@ -57,11 +57,7 @@ public final class ContainerMachine extends AEBaseContainer {
             };
             addSlotToContainer(nativeSlot, SlotSemantics.STORAGE);
         }
-        for (int row = 0; row < 3; row++)
-            for (int column = 0; column < 9; column++)
-                addSlotToContainer(new Slot(player, 9 + row * 9 + column, 216 + column * 18, 172 + row * 18), SlotSemantics.PLAYER_INVENTORY);
-        for (int column = 0; column < 9; column++)
-            addSlotToContainer(new Slot(player, column, 216 + column * 18, 230), SlotSemantics.PLAYER_HOTBAR);
+        addPlayerInventorySlots(216, 172);
         registerClientAction(VIEW, View.class, 80, view -> {
             if (view != null && canInteractWith(getPlayer()) && view.offset >= 0 && view.rows >= 1 && view.rows <= MachineGuiSnapshot.MAX_ROWS) {
                 requestedOffset = view.offset;

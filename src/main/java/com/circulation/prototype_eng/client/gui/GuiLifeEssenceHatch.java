@@ -10,12 +10,10 @@ import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
-import java.util.List;
-
 public final class GuiLifeEssenceHatch extends AEBaseGui<ContainerLifeEssenceHatch> {
     private static final ResourceLocation BACKGROUND = GuiAtlas.texture("gui_life_essence_hatch");
     private final Blitter orb = Blitter.texture(new ResourceLocation("bloodmagic", "textures/items/archmagebloodorb.png"), 32, 32)
-        .src(0, 0, 32, 32).opacity(.5f);
+        .blending(true).opacity(.5f);
 
     public GuiLifeEssenceHatch(ContainerLifeEssenceHatch container, InventoryPlayer player) {
         super(container, player);
@@ -33,30 +31,21 @@ public final class GuiLifeEssenceHatch extends AEBaseGui<ContainerLifeEssenceHat
         int sourceAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int destinationAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         try {
-            orb.dest(x + ContainerLifeEssenceHatch.ORB_X, y + ContainerLifeEssenceHatch.ORB_Y, 16, 16).blit();
+            orb.dest(x + container.orbSlot().xPos, y + container.orbSlot().yPos, 16, 16).blit();
         } finally {
             GlStateManager.tryBlendFuncSeparate(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha);
             if (!blending) GlStateManager.disableBlend();
             GlStateManager.color(1, 1, 1, 1);
+            mc.getTextureManager().bindTexture(BACKGROUND);
         }
     }
 
     @Override
     public void drawFG(int x, int y, int mouseX, int mouseY) {
-        String title = I18n.format("tile.prototype_eng.life_essence_hatch.name");
-        GuiLabel.drawCentered(fontRenderer, title, 8, 8, 160, 10, 0x404040, false);
+        GuiLabel.drawCentered(fontRenderer, I18n.format(ContainerLifeEssenceHatch.TITLE_KEY), 8, 8, 160, 10, 0x404040, false);
         String amount = container.capacity > 0
             ? I18n.format("chat.prototype_eng.blood_magic.lp", GuiNumbers.grouped(container.lifeEssence), GuiNumbers.grouped(container.capacity))
             : I18n.format("gui.prototype_eng.blood_magic.no_network");
         GuiLabel.drawCentered(fontRenderer, amount, 8, 62, 160, 10, 0x404040, false);
-    }
-
-    @Override
-    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        super.drawScreen(mouseX, mouseY, partialTicks);
-        int x = mouseX - guiLeft - ContainerLifeEssenceHatch.ORB_X;
-        int y = mouseY - guiTop - ContainerLifeEssenceHatch.ORB_Y;
-        if (!container.orbSlot().getHasStack() && x >= 0 && x < 16 && y >= 0 && y < 16)
-            drawHoveringText(List.of(I18n.format("chat.prototype_eng.blood_magic.no_orb")), mouseX, mouseY);
     }
 }
