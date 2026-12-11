@@ -18,7 +18,6 @@ import com.circulation.prototype_eng.api.research.reward.RewardPresentation;
 import com.circulation.prototype_eng.api.research.reward.RewardRenderContext;
 import com.circulation.prototype_eng.api.research.view.ResearchStationView;
 import com.circulation.prototype_eng.client.render.GuiItemLighting;
-import com.circulation.prototype_eng.client.research.ClientResearchCatalog;
 import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.client.research.ResearchOverviewViewState;
 import com.circulation.prototype_eng.container.ContainerResearchOverview;
@@ -699,7 +698,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             knownEntries = entries;
             detailDirty = true;
         }
-        var layout = container.editorMode() ? container.view.layout() : ClientResearchCatalog.layout();
+        var layout = container.view.layout();
         if (layout != knownLayout || languageChanged || definitionsChanged) {
             var previous = knownLayout;
             knownLayout = layout;

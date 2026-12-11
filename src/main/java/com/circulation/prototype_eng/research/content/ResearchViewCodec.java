@@ -10,6 +10,11 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -19,54 +24,94 @@ public final class ResearchViewCodec {
     private ResearchViewCodec() {
     }
 
-    public static void writeLayout(PacketBuffer buffer, ResearchOverviewLayout value) {
-        buffer.writeVarInt(value.pages().size());
+    public static void writeLayout(DataOutputStream data, ResearchOverviewLayout value) throws IOException {
+        data.writeInt(value.pages().size());
         for (var entry : value.pages()) {
             var page = entry.page();
-            buffer.writeString(entry.id());
-            buffer.writeInt(page.priority());
-            buffer.writeBoolean(page.manual());
-            writeNullableText(buffer, page.title());
+            writeText(data, entry.id());
+            data.writeInt(page.priority());
+            data.writeBoolean(page.manual());
+            writeNullableText(data, page.title());
             var members = page.researches();
             if (members == null)
                 throw new IllegalArgumentException("Research layout page lacks resolved members: " + entry.id());
-            buffer.writeVarInt(members.size());
-            for (var id : members) buffer.writeResourceLocation(id);
-            writePositions(buffer, page.positions());
+            data.writeInt(members.size());
+            for (var id : members) writeText(data, id.toString());
+            data.writeInt(page.positions().size());
+            for (var position : page.positions().entrySet()) {
+                writeText(data, position.getKey());
+                data.writeInt(position.getValue().x());
+                data.writeInt(position.getValue().y());
+            }
         }
-        buffer.writeVarInt(value.nodes().size());
+        data.writeInt(value.nodes().size());
         for (var entry : value.nodes().entrySet()) {
-            buffer.writeResourceLocation(entry.getKey());
-            ResearchPayload.writeText(buffer, entry.getValue().title());
+            writeText(data, entry.getKey().toString());
+            writeText(data, entry.getValue().title());
             var icon = entry.getValue().icon();
-            writeNullableText(buffer, icon == null ? null : icon.toString());
+            writeNullableText(data, icon == null ? null : icon.toString());
         }
     }
 
-    public static ResearchOverviewLayout readLayout(PacketBuffer buffer) {
-        int pageCount = count(buffer);
-        var pages = new ObjectArrayList<ResearchOverviewLayout.Page>(pageCount);
+    public static ResearchOverviewLayout readLayout(DataInputStream data) throws IOException {
+        int pageCount = count(data);
+        var pages = new ObjectArrayList<ResearchOverviewLayout.Page>();
         for (int i = 0; i < pageCount; i++) {
-            var id = buffer.readString(32767);
-            int priority = buffer.readInt();
-            boolean manual = buffer.readBoolean();
-            var title = readNullableText(buffer);
-            int memberCount = count(buffer);
-            var members = new ObjectArrayList<ResourceLocation>(memberCount);
-            for (int member = 0; member < memberCount; member++) members.add(buffer.readResourceLocation());
-            pages.add(new ResearchOverviewLayout.Page(id, new ResearchPage(priority, manual, title, List.copyOf(members), readPositions(buffer))));
+            var id = readText(data);
+            int priority = data.readInt();
+            boolean manual = data.readBoolean();
+            var title = readNullableText(data);
+            int memberCount = count(data);
+            var members = new ObjectArrayList<ResourceLocation>();
+            for (int member = 0; member < memberCount; member++) members.add(new ResourceLocation(readText(data)));
+            int positionCount = count(data);
+            var positions = new Object2ObjectOpenHashMap<String, ResearchPage.Position>();
+            for (int position = 0; position < positionCount; position++) {
+                var positionId = readText(data);
+                if (positions.put(positionId, new ResearchPage.Position(data.readInt(), data.readInt())) != null)
+                    throw new IllegalArgumentException("Duplicate research position: " + positionId);
+            }
+            pages.add(new ResearchOverviewLayout.Page(id, new ResearchPage(priority, manual, title, List.copyOf(members), positions)));
         }
-        int nodeCount = count(buffer);
-        var nodes = new Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewLayout.Node>(nodeCount);
+        int nodeCount = count(data);
+        var nodes = new Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewLayout.Node>();
         for (int i = 0; i < nodeCount; i++) {
-            var id = buffer.readResourceLocation();
-            var title = ResearchPayload.readText(buffer);
-            var rawIcon = readNullableText(buffer);
+            var id = new ResourceLocation(readText(data));
+            var title = readText(data);
+            var rawIcon = readNullableText(data);
             JsonObject icon = rawIcon == null ? null : JSON.fromJson(rawIcon, JsonObject.class);
             if (nodes.put(id, new ResearchOverviewLayout.Node(title, icon)) != null)
                 throw new IllegalArgumentException("Duplicate research node: " + id);
         }
         return new ResearchOverviewLayout(List.copyOf(pages), Map.copyOf(nodes));
+    }
+
+    private static void writeText(DataOutputStream data, String text) throws IOException {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        data.writeInt(bytes.length);
+        data.write(bytes);
+    }
+
+    private static String readText(DataInputStream data) throws IOException {
+        int size = count(data);
+        byte[] bytes = data.readNBytes(size);
+        if (bytes.length != size) throw new EOFException("Incomplete research layout text");
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static void writeNullableText(DataOutputStream data, @Nullable String text) throws IOException {
+        data.writeBoolean(text != null);
+        if (text != null) writeText(data, text);
+    }
+
+    private static @Nullable String readNullableText(DataInputStream data) throws IOException {
+        return data.readBoolean() ? readText(data) : null;
+    }
+
+    private static int count(DataInputStream data) throws IOException {
+        int size = data.readInt();
+        if (size < 0) throw new IllegalArgumentException("Invalid research layout count");
+        return size;
     }
 
     public static void writePositions(PacketBuffer buffer, Map<String, ResearchPage.Position> positions) {

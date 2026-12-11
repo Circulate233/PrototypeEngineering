@@ -24,10 +24,10 @@ import java.util.Objects;
 public final class ClientResearchContents {
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/research_content");
     private static final Object2ObjectOpenHashMap<ResourceLocation, NodeDisplay> NODES = new Object2ObjectOpenHashMap<>();
+    private static final Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewLayout.Node> LOCAL_NODES = new Object2ObjectOpenHashMap<>();
     private static final Object2ObjectOpenHashMap<ResourceLocation, DetailDisplay> DETAILS = new Object2ObjectOpenHashMap<>();
     private static ResearchContentLoader loader;
     private static ClientResearchTranslations translations;
-    private static @Nullable ResearchOverviewLayout knownLayout;
     private static @Nullable String language;
     private static long revision;
 
@@ -36,16 +36,16 @@ public final class ClientResearchContents {
 
     public static void configure(Path configRoot) {
         translations = new ClientResearchTranslations(Minecraft.getMinecraft().getResourceManager());
-        loader = new ResearchContentLoader(configRoot, ResearchContentResources.EMPTY, translations);
+        loader = new ResearchContentLoader(configRoot, ResearchContentResources.current(), translations);
         clear();
     }
 
     public static void clear() {
         if (translations != null) translations.clear();
         NODES.clear();
+        LOCAL_NODES.clear();
         DETAILS.clear();
         language = null;
-        knownLayout = null;
         revision++;
     }
 
@@ -58,19 +58,17 @@ public final class ClientResearchContents {
         var minecraft = Minecraft.getMinecraft();
         if (loader == null) configure(minecraft.gameDir.toPath().resolve("config"));
         var currentLanguage = minecraft.getLanguageManager().getCurrentLanguage().getLanguageCode();
-        var layout = ClientResearchCatalog.layout();
-        if (!currentLanguage.equals(language) || layout != knownLayout) {
+        if (!currentLanguage.equals(language)) {
             NODES.clear();
             DETAILS.clear();
             language = currentLanguage;
-            knownLayout = layout;
             revision++;
         }
     }
 
     public static String name(ResourceLocation id) {
         ready();
-        return name(id, knownLayout == null ? null : knownLayout.nodes().get(id));
+        return name(id, localNode(id));
     }
 
     public static String name(ResourceLocation id, @Nullable ResearchOverviewLayout.Node node) {
@@ -79,7 +77,7 @@ public final class ClientResearchContents {
 
     public static @Nullable ResearchIcon icon(ResourceLocation id) {
         ready();
-        return icon(id, knownLayout == null ? null : knownLayout.nodes().get(id));
+        return icon(id, localNode(id));
     }
 
     public static @Nullable ResearchIcon icon(ResourceLocation id, @Nullable ResearchOverviewLayout.Node node) {
@@ -119,11 +117,22 @@ public final class ClientResearchContents {
             content = loader.loadLocalized(id, language, serverJson);
         } catch (RuntimeException failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Cannot apply research content localization for " + id, failure);
-            var node = knownLayout == null ? null : knownLayout.nodes().get(id);
-            content = new ResearchContent(name(id, node), "", ObjectList.of(), node == null ? null : node.icon(), Object2ObjectMaps.emptyMap());
+            var node = localNode(id);
+            content = new ResearchContent(name(id, node), "", ObjectList.of(), node.icon(), Object2ObjectMaps.emptyMap());
         }
         DETAILS.put(id, new DetailDisplay(serverJson, content));
         return content;
+    }
+
+    private static ResearchOverviewLayout.Node localNode(ResourceLocation id) {
+        return LOCAL_NODES.computeIfAbsent(id, (ResourceLocation key) -> {
+            try {
+                return loader.localNode(key);
+            } catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Cannot read local research presentation for " + key, failure);
+                return new ResearchOverviewLayout.Node(key.toString(), null);
+            }
+        });
     }
 
     public static String pageName(String id, @Nullable String title) {

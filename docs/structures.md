@@ -128,15 +128,17 @@ PM 默认 NORTH/UP 绕 UP 到 EAST 的约定已验证。AE2S `rotateClockwiseAro
 
 A 新增 21 项行为测试，受影响正常 Gradle 测试 112 tests / 14 suites，完整 `gradlew.bat build --console=plain` 1285 tests / 161 suites，均零失败/错误/跳过。18 Java 的 IDEA MCP `get_file_problems(errorsOnly:false)` 零错误/警告/弱警告，完整 `read_file` 项目文件文本与磁盘一致，MCP build_project 成功；18 Java 构建前后与 MCP 检查 SHA 一致。精确写前/最终清单、快照和原始证据见 `build/staging/structure-json/`，不将文件读回称为未保存 Document 证明。
 
-## B：运行中重载与权威客户端目录
+## 结构重载与本地预览
 
-实际 permission-2 `/pe structures reload` 在原 TaskScheduler 的 joined owner boundary 中重新读取同一目录，沿 A 严格 DTO/完整 JSON+冻结 Java resolver 构造候选。所有机器引用、精确 loaded host、展示图与有界传输数据均通过预检后，才 callback-free 撤销整批旧 StructureConfiguration，再逐宿主暂停原绑定、原子发布 registry、安装新的 canonical 配置并立即重匹配。canonical 装配对象保持；同朝向仍更换配置代并重建仓室/结构组件。旧 worker 成功与失败均无权改变新配置；原 scheduler pending 的实际 source 退出/未完成确认义务会继续阻止 reload 边界，不能强制解约或恢复旧授权。
+实际 permission-2 `/pe structures reload` 在原 TaskScheduler 的 joined owner boundary 中重新读取同一目录，沿 A 严格 DTO/完整 JSON+冻结 Java resolver 构造候选。所有机器引用、已加载宿主和展示图通过预检后，才 callback-free 撤销整批旧 StructureConfiguration，再逐宿主暂停原绑定、原子发布 registry、安装新的 canonical 配置并立即重匹配。canonical 装配对象保持；同朝向仍更换配置代并重建仓室/结构组件。旧 worker 成功与失败均无权改变新配置；原 scheduler pending 的实际 source 退出/未完成确认义务会继续阻止 reload 边界，不能强制解约或恢复旧授权。
 
 GLOBAL 实际 Loaded 只记录 machine/host/lifecycle 身份，离开 load gate 后才自动登记独立宿主；显式更新器不重复构造或被 service 代 tick。ReloadableStructureHost 负责只赋值的 installStructureConfiguration 与永久精确 structureLifecycleCurrent；外部宿主无须继承 TE，自定义 lifecycle registry 可交付实际 Loaded。live server session 参与重载/自动管理必须使用该会话原 scheduler；公开构造器显式拒绝 foreign scheduler，拒绝在任何登记/配置改变前完成。无 Session 的独立逻辑 owner 保持原能力。
 
 解析/候选预检失败保留旧 registry/config/client sequence。整批配置撤销先于生命周期 pause 回调，所有 pause 均尝试；pause 失败保留旧目录和序号、旧配置为 null、旧绑定暂停/故障，不安装新代或恢复旧 worker 权限。成功提交目录后，即使个别安装/刷新回调失败，客户端仍收到已提交代，原异常继续报告。
 
-StructureCatalogView 只捕获原 Template/Slice 相对几何、child shape 身份 DAG、translationKey 与独立 display；不传 matcher/factory。外部形状通过 StructurePreviewProvider 提供几何，否则显式 OPAQUE。实际 Forge S2C 通道以 session UUID/成功 sequence 同步，严格 UTF-8 codec 限总 8 MiB、集合及字符串字节 65,536，分为 16 KiB 消息；登录发送当前目录。客户端在实际 client thread/准确 NetHandler manager 上收件，永不重读本地 config。完整合法新代到齐才一次替换 view 并清代缓存；部分、旧代、错连接、冲突或畸形数据保留旧完成目录。断连清 view/cache，旧断连不清替代连接；重复同 manager 通知保持目录。StructurePreviewCache 按权威 view 身份与设置缓存，跨代 builder 无权发布旧结果，订阅 handles 各自保留对象身份。
+客户端在本地声明和资源加载完成后构建预览目录，来源包括配置、模组资源和 Java 注册。服务端启动及重载独立处理本地目录，用于结构检查和自动搭建。服务端重载只更新本端，客户端继续使用启动时加载的视图。客户端预览缓存按本地视图和设置保存，切换连接时撤销旧世界的投影及控制器渲染。
+
+世界仍会同步当前可见控制器的成型状态、匹配范围及渲染数据。客户端以本地结构定义和模型绑定解释这些状态。多人服应在两端安装一致的结构资源。
 
 B 新增 23 项行为（3 suites），最终受影响正常 Gradle 187 tests / 24 suites、一次完整 build 1308 tests / 164 suites 均零失败/错误/跳过。24 Java 本机 IDEA MCP errorsOnly:false 全级零、完整项目文件读回/磁盘一致，MCP build_project 成功；26 源码资源构建前后与 24 Java MCP SHA 稳定。独立 max 审计的 foreign scheduler P2 以最小入口拒绝/无残留纯行为及实际构造转发复核闭环；准确正式写前、只读候选/修正、统一最终清单/快照与真实证据见 `build/staging/structure-reload/`。未启动游戏或 native Session/Bootstrap/FML 测试初始化；同步展示数据不表示预览/投影渲染、切片/BOM/display override 消费、模型隐藏或复杂渲染完成。
 

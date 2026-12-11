@@ -3,11 +3,13 @@ package com.circulation.prototype_eng.proxy;
 import ae2.container.AEBaseContainer;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.gui.MachineScreenRegistry;
-import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.render.MachineRenderBindings;
 import com.circulation.prototype_eng.api.client.render.MachineRenderRegistrationEvent;
 import com.circulation.prototype_eng.api.client.structure.ClientStructureCatalog;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
+import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
+import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
+import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.machine.MachineControllerBlockHost;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.machine.render.MachineRenderSnapshot;
@@ -32,7 +34,6 @@ import com.circulation.prototype_eng.client.preview.PreviewEmbeddedInput;
 import com.circulation.prototype_eng.client.preview.PreviewGuiResources;
 import com.circulation.prototype_eng.client.preview.ProjectionInteractions;
 import com.circulation.prototype_eng.client.preview.WorldProjectionManager;
-import com.circulation.prototype_eng.client.recipe.ClientRecipeDefinitions;
 import com.circulation.prototype_eng.client.render.BasicMachineControllerRenderer;
 import com.circulation.prototype_eng.client.render.ClientMachineRenderSnapshots;
 import com.circulation.prototype_eng.client.render.DirectVertexBufferPool;
@@ -48,7 +49,6 @@ import com.circulation.prototype_eng.client.render.ModelBuildExecutor;
 import com.circulation.prototype_eng.client.render.ModelClientThread;
 import com.circulation.prototype_eng.client.render.ReusableModelVboUploader;
 import com.circulation.prototype_eng.client.render.construction.ConstructionEffectRenderer;
-import com.circulation.prototype_eng.client.research.ClientResearchCatalog;
 import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.container.ContainerBuilderUpgrades;
 import com.circulation.prototype_eng.container.ContainerEnergyHatch;
@@ -69,9 +69,7 @@ import com.circulation.prototype_eng.machine.ControllerDisplayData;
 import com.circulation.prototype_eng.machine.MachineControllerBlockEntity;
 import com.circulation.prototype_eng.machine.render.ControllerRenderChunks;
 import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacket;
-import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
 import com.circulation.prototype_eng.research.reward.RewardItemEntity;
 import com.circulation.prototype_eng.storage.HatchConfigurationSnapshot;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload;
@@ -103,6 +101,7 @@ import net.minecraftforge.fml.common.network.FMLNetworkEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 @SuppressWarnings("resource") // Proxy retains the client manager; connection/world hooks retire its attachment leases.
@@ -115,7 +114,6 @@ public class ClientProxy extends CommonProxy {
     private MachineRenderOptions modelRenderOptions = MachineRenderOptions.defaults();
     private ClientStructureCatalog structures;
     private ClientHatchConfigurations hatchConfigurations;
-    private ClientRecipeDefinitions recipeDefinitions;
     private StructurePreviews previews;
     private WorldProjectionManager projectionManager;
     private MachineRenderBindings renderBindings;
@@ -271,6 +269,10 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void postInit() {
         super.postInit();
+        ClientResearchContents.configure(Loader.instance().getConfigDir().toPath());
+        var local = MachineTypeRegistry.INSTANCE.structureCatalog();
+        structures().install(StructureCatalogView.capture(local, UUID.randomUUID(), 0));
+        if (Loader.isModLoaded("jei")) PrototypeJeiPlugin.localRecipes(RecipeRegistry.INSTANCE.snapshot());
         MinecraftForge.EVENT_BUS.post(new MachineRenderRegistrationEvent(renderBindings()));
     }
 
@@ -359,9 +361,6 @@ public class ClientProxy extends CommonProxy {
             },
             () -> {
                 if (renderSnapshots != null) renderSnapshots.tick();
-            },
-            () -> {
-                if (recipeDefinitions != null) recipeDefinitions.tick();
             });
     }
 
@@ -379,46 +378,7 @@ public class ClientProxy extends CommonProxy {
         return display.connectedTo(handler.getNetworkManager()) ? display.view() : null;
     }
 
-    public ClientRecipeDefinitions recipeDefinitions() {
-        if (!Minecraft.getMinecraft().isCallingFromMinecraftThread())
-            throw new IllegalStateException("Recipe definitions require client owner");
-        if (recipeDefinitions == null)
-            recipeDefinitions = new ClientRecipeDefinitions(ClientRecipeDeclarations.INSTANCE,
-                new ClientRecipeDefinitions.Renderer() {
-                    @Override
-                    public ClientRecipeDefinitions.ApplyResult apply(ClientRecipeDeclarations.Declaration declaration) {
-                        if (!Loader.isModLoaded("jei"))
-                            return new ClientRecipeDefinitions.ApplyResult(false, "HEI is not loaded");
-                        var result = PrototypeJeiPlugin.applyDefinitions(declaration.snapshot(), declaration.displays());
-                        return new ClientRecipeDefinitions.ApplyResult(result.ready(), result.reason());
-                    }
 
-                    @Override
-                    public void withdraw(String reason) {
-                        if (Loader.isModLoaded("jei")) PrototypeJeiPlugin.withdrawDefinitions(reason);
-                    }
-
-                    @Override
-                    public ClientRecipeDefinitions.ApplyResult showLocalStatic() {
-                        if (!Loader.isModLoaded("jei"))
-                            return new ClientRecipeDefinitions.ApplyResult(false, "HEI is not loaded");
-                        var result = PrototypeJeiPlugin.showLocalStaticDefinitions();
-                        return new ClientRecipeDefinitions.ApplyResult(result.ready(), result.reason());
-                    }
-                });
-        return recipeDefinitions;
-    }
-
-    @Override
-    public void receiveRecipeDefinitions(RecipeDefinitionManifestPacket packet, Object connection) {
-        var minecraft = packetOwner();
-        if (!(connection instanceof NetHandlerPlayClient handler) || minecraft.getConnection() != handler) return;
-        try {
-            recipeDefinitions().receive(handler.getNetworkManager(), packet);
-        } catch (RuntimeException failure) {
-            PrototypeEngineering.LOGGER.error("Cannot apply authoritative recipe declaration manifest", failure);
-        }
-    }
 
     @Override
     public void receiveHatchConfiguration(HatchConfigurationPacket packet, Object connection) {
@@ -431,16 +391,6 @@ public class ClientProxy extends CommonProxy {
         }
     }
 
-    @Override
-    public void receiveStructureCatalog(StructureCatalogPacket packet, Object connection) {
-        var minecraft = packetOwner();
-        if (!(connection instanceof NetHandlerPlayClient handler) || minecraft.getConnection() != handler) return;
-        try {
-            structures().receive(handler.getNetworkManager(), packet);
-        } catch (RuntimeException failure) {
-            PrototypeEngineering.LOGGER.error("Cannot install authoritative structure catalog", failure);
-        }
-    }
 
     @Override
     public void receiveConstructionEffect(ConstructionEffectPayload payload, Object connection) {
@@ -459,9 +409,7 @@ public class ClientProxy extends CommonProxy {
         var minecraft = packetOwner();
         if (!(connection instanceof NetHandlerPlayClient handler) || minecraft.getConnection() != handler) return;
         try {
-            if (packet.kind() == ResearchViewPacket.CATALOG)
-                ClientResearchCatalog.receive(handler.getNetworkManager(), packet.part());
-            else if (minecraft.player != null && minecraft.player.openContainer instanceof ContainerResearchOverview overview)
+            if (minecraft.player != null && minecraft.player.openContainer instanceof ContainerResearchOverview overview)
                 overview.receive(packet);
         } catch (RuntimeException failure) {
             PrototypeEngineering.LOGGER.error("Cannot install authoritative research view", failure);
@@ -475,7 +423,6 @@ public class ClientProxy extends CommonProxy {
             if (event.getManager().isChannelOpen() && (current == null || current.getNetworkManager() == event.getManager())) {
                 structures().connected(event.getManager());
                 hatchConfigurations().connected(event.getManager());
-                recipeDefinitions().connected(event.getManager());
             }
         });
     }
@@ -486,9 +433,7 @@ public class ClientProxy extends CommonProxy {
                 if (structures().connectedTo(event.getManager())) retireModelBuilds();
             },
             () -> structures().disconnected(event.getManager()),
-            () -> hatchConfigurations().disconnected(event.getManager()),
-            () -> ClientResearchCatalog.disconnect(event.getManager()),
-            () -> recipeDefinitions().disconnected(event.getManager())));
+            () -> hatchConfigurations().disconnected(event.getManager())));
 
     }
 
@@ -499,14 +444,9 @@ public class ClientProxy extends CommonProxy {
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftClientIntegration.registerRendering();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng"))
             MekanismClientIntegration.registerRendering();
-        ClientResearchContents.configure(event.getModConfigurationDirectory().toPath());
         if (Loader.isModLoaded("ctm")) HatchBloomMetadata.register();
         RenderingRegistry.registerEntityRenderingHandler(RewardItemEntity.class,
             manager -> new RenderEntityItem(manager, Minecraft.getMinecraft().getRenderItem()));
-        if (Loader.isModLoaded("jei")) PrototypeJeiPlugin.configureDefinitions(() -> {
-            var local = recipeDefinitions().resolved();
-            return local == null ? null : new PrototypeJeiPlugin.Definitions(local.snapshot(), local.displays());
-        }, () -> recipeDefinitions().runtimeReady(), () -> recipeDefinitions().runtimeUnavailable());
         new BasicMachineControllerRenderer().register();
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(PreviewGuiResources.INSTANCE);
@@ -527,7 +467,6 @@ public class ClientProxy extends CommonProxy {
                 if (renderSnapshots != null) renderSnapshots.invalidateResources();
                 if (projectionManager != null) projectionManager.invalidateResources();
                 ConstructionEffectRenderer.INSTANCE.invalidateResources();
-                recipeDefinitions().resourcesReloaded();
             });
     }
 

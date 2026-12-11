@@ -13,17 +13,14 @@ import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.json.StructurePredicateRegistry;
 import com.circulation.prototype_eng.machine.ControllerStructureUpdates;
-import com.circulation.prototype_eng.network.InitNetwork;
 import com.circulation.prototype_eng.scheduler.ServerTaskSchedulers;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.structure.json.ForgeStructureBlocks;
 import com.circulation.prototype_eng.structure.json.StructureJsonLoader;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
-import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.jetbrains.annotations.Nullable;
 
@@ -48,14 +45,7 @@ public final class ServerStructureReloads {
             throw new IllegalStateException("Structure session start requires an unused server owner");
         var scheduler = ServerTaskSchedulers.forServer(server);
         var coordinator = new StructureReloadCoordinator(scheduler, MachineTypeRegistry.INSTANCE,
-            () -> StructureJsonLoader.readDirectory(directory).withResources(resources).resolve(javaDefinitions, factories, new ForgeStructureBlocks()),
-            publication -> {
-                var elements = server.getPlayerList().getPlayers();
-                for (int index = 0; index < elements.size(); index++) {
-                    var player = elements.get(index);
-                    InitNetwork.send(publication, player);
-                }
-            });
+            () -> StructureJsonLoader.readDirectory(directory).withResources(resources).resolve(javaDefinitions, factories, new ForgeStructureBlocks()));
         var subscription = MachineLifecycleRegistry.GLOBAL.register(new MachineLifecycleListener() {
             @Override
             public void onLoaded(MachineLifecycleEvent.Loaded event) {
@@ -164,21 +154,6 @@ public final class ServerStructureReloads {
             current.tick = Math.incrementExact(current.tick);
             current.coordinator.tickLoaded(current.tick);
         }
-    }
-
-    @SubscribeEvent
-    @SuppressWarnings("DataFlowIssue") // PlayerLoggedInEvent supplies an attached server player.
-    public static void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.player instanceof EntityPlayerMP player)) return;
-        var server = player.getServer();
-        var current = requireSession(server);
-        var connection = player.connection;
-        current.scheduler.runAtBoundary(() -> {
-            if (session == current && player.connection == connection && server.getPlayerList().getPlayerByUUID(player.getUniqueID()) == player) {
-                current.coordinator.enrollLoaded();
-                InitNetwork.send(current.coordinator.publication(), player);
-            }
-        });
     }
 
     private static Session requireSession(MinecraftServer server) {

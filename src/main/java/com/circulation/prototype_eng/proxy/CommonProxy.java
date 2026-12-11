@@ -69,11 +69,8 @@ import com.circulation.prototype_eng.machine.ServerNetworkRuntime;
 import com.circulation.prototype_eng.machine.render.ControllerRenderChunks;
 import com.circulation.prototype_eng.network.InitNetwork;
 import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacket;
-import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
 import com.circulation.prototype_eng.recipe.ServerRecipeDefinitions;
-import com.circulation.prototype_eng.recipe.ServerRecipeManifests;
 import com.circulation.prototype_eng.research.ServerResearch;
 import com.circulation.prototype_eng.scheduler.SchedulerConfig;
 import com.circulation.prototype_eng.scheduler.ServerTaskSchedulers;
@@ -199,7 +196,6 @@ public class CommonProxy implements IGuiHandler {
                 ServerRecipeDefinitions.stopping();
                 ServerTaskSchedulers.stop();
                 ServerRecipeDefinitions.stop();
-                ServerRecipeManifests.stop();
                 ServerHatchConfigurations.stop();
                 ServerStructureReloads.stop();
                 ServerNetworkRuntime.stop();
@@ -226,7 +222,6 @@ public class CommonProxy implements IGuiHandler {
         try {
             StructureBuildTasks.stop();
             ServerRecipeDefinitions.stopping();
-            ServerRecipeManifests.stop();
             ServerResearch.stop();
         } finally {
             // The next native stopServer save uses chunk dirty, even at the autosave's same world time.
@@ -238,7 +233,6 @@ public class CommonProxy implements IGuiHandler {
         ServerRecipeDefinitions.stopping();
         ServerTaskSchedulers.stop();
         ServerRecipeDefinitions.stop();
-        ServerRecipeManifests.stop();
         ServerHatchConfigurations.stop();
         ServerStructureReloads.stop();
         ServerResearch.stop();
@@ -255,13 +249,7 @@ public class CommonProxy implements IGuiHandler {
         throw new IllegalStateException("Server proxy cannot receive client hatch display configuration");
     }
 
-    public void receiveStructureCatalog(StructureCatalogPacket packet, Object connection) {
-        throw new IllegalStateException("Server proxy cannot receive a client structure catalog");
-    }
 
-    public void receiveRecipeDefinitions(RecipeDefinitionManifestPacket packet, Object connection) {
-        throw new IllegalStateException("Server proxy cannot receive client recipe declaration manifests");
-    }
 
     public void receiveConstructionEffect(ConstructionEffectPayload payload, Object connection) {
         throw new IllegalStateException("Server proxy cannot receive a client construction effect");

@@ -24,7 +24,6 @@ import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarationKey;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeDeclarations;
-import com.circulation.prototype_eng.api.recipe.RecipeDefinitionManifest;
 import com.circulation.prototype_eng.api.recipe.RecipeDefinitionUpdates;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistrationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
@@ -44,7 +43,6 @@ import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceStorage;
-import com.circulation.prototype_eng.client.recipe.ClientRecipeDefinitions;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentData;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
@@ -101,8 +99,6 @@ import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextPacket
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextRenderer;
 import com.circulation.prototype_eng.integration.crafttweaker.text.ZenTextType;
 import com.circulation.prototype_eng.integration.jei.DefaultRecipeDisplays;
-import com.circulation.prototype_eng.network.clientbound.RecipeDefinitionManifestPacket;
-import com.circulation.prototype_eng.recipe.RecipeDefinitionManifestCodec;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.storage.SlottedResourceBuffer;
 import crafttweaker.api.data.IData;
@@ -160,7 +156,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -175,13 +170,6 @@ class ZenRecipeBridgeTest {
         return RecipeOverlays.getOrCreate(process).resolve(target.energy(), target.value().path(null)).payload().inputPerTick();
     }
 
-    private static ZenRecipe peerRecipe(String revision, int duration) {
-        var target = ZenRequirement.energy("bridge:energy", 0, 0, 0, 0, false);
-        var candidate = ZenRequirement.energy("bridge:optional_energy", 0, 0, 0, 0, false);
-        var selection = ZenRequirement.selective("bridge:selection", new ZenRequirement[]{candidate},
-            new ZenSelectiveModifier[]{ZenSelectiveModifier.speedMultiplier("bridge:speed", "speed", 3)});
-        return ZenRecipe.create("bridge:recipe", revision, duration, new ZenRequirement[]{target, selection});
-    }
 
     private static Compiled compile(String script, String name, Class<?>... expansions) throws Exception {
         var output = new ByteArrayOutputStream();
@@ -740,31 +728,6 @@ class ZenRecipeBridgeTest {
             () -> captured.names().resolver().snapshot().require(new ResourceLocation("bridge", "recipe"), "v3"));
         ScriptClientRecipeDeclarationEvents.declarations(event);
         assertSame(nextLocal, local.get(nextKey), "Repeated binding must retain the same private snapshot");
-
-        var renderer = new AcknowledgingRenderer();
-        var client = new ClientRecipeDefinitions(local, renderer);
-        var connection = new Object();
-        client.connected(connection);
-        var peer = new RecipeRegistry();
-        var peerOld = peerRecipe("v2", 10);
-        var peerNext = peerRecipe("v3", 12);
-        peer.register(new DefaultRecipePool(new ResourceLocation("bridge", "pool"), "bridge.pool", List.of(peerOld.recipe())));
-        peer.declareRevision(peerOld.recipe(), peerOld.revision());
-        peer.freeze();
-        peer.install(peer.prepareReplacement(peer.snapshot(), List.of(peerNext.definition())));
-        assertNotSame(peer.snapshot(), nextLocal.snapshot());
-        assertNotSame(peerNext.recipe(), nextLocal.snapshot().catalog().recipes().getFirst());
-        var manifest = RecipeDefinitionManifest.capture(UUID.randomUUID(), nextKey, peer.snapshot());
-        assertTrue(client.receive(connection, RecipeDefinitionManifestPacket.part(manifest, RecipeDefinitionManifestCodec.encode(manifest), 0)));
-        assertEquals(manifest, client.applied());
-        assertSame(nextLocal, renderer.applied);
-        var unknown = RecipeDefinitionManifest.capture(manifest.serverSession(),
-            new RecipeDeclarationKey(new ResourceLocation("bridge", "unknown"), "not-local"), peer.snapshot());
-        client.disconnected(connection);
-        client.connected(connection);
-        assertTrue(client.receive(connection, RecipeDefinitionManifestPacket.part(unknown, RecipeDefinitionManifestCodec.encode(unknown), 0)));
-        assertNull(client.applied());
-        assertTrue(client.reason().startsWith("Missing local recipe declaration:"));
 
         var owner = new MachineInstance();
         var oldProcess = new RecipeProcess(owner, captured.oldRecipe().recipe(), 41);
@@ -1434,26 +1397,6 @@ class ZenRecipeBridgeTest {
 
     private record AuxiliaryPools(ZenRecipePool original, ZenRecipePool added, ZenRecipePool replaced,
                                   ZenRecipePool cleared) {
-    }
-
-    /**
-     * Protocol fixture acknowledges actual provider descriptions; it is not native HEI runtime QA.
-     */
-    private static final class AcknowledgingRenderer implements ClientRecipeDefinitions.Renderer {
-        private ClientRecipeDeclarations.Declaration applied;
-
-        @Override
-        public ClientRecipeDefinitions.ApplyResult apply(ClientRecipeDeclarations.Declaration declaration) {
-            for (var recipe : declaration.snapshot().catalog().recipes())
-                assertNotNull(declaration.displays().describe(recipe));
-            applied = declaration;
-            return new ClientRecipeDefinitions.ApplyResult(true, "Acknowledged display declaration");
-        }
-
-        @Override
-        public void withdraw(String reason) {
-            applied = null;
-        }
     }
 
     @SuppressWarnings("unused")

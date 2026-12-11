@@ -49,12 +49,12 @@ public final class ServerHatchConfigurations {
         current.scheduler.runAtBoundary(() -> {
             current.queued = false;
             if (!current.current()) return;
-            var snapshot = HatchConfig.snapshot(current.id);
-            byte[] payload = snapshot.encode();
             var elements = current.server.getPlayerList().getPlayers();
+            if (elements.isEmpty()) return;
+            var publication = current.publication();
             for (int index = 0; index < elements.size(); index++) {
                 var player = elements.get(index);
-                InitNetwork.sendHatchConfiguration(snapshot, payload, player);
+                InitNetwork.sendHatchConfiguration(publication.snapshot(), publication.bytes(), player);
             }
         });
     }
@@ -68,8 +68,8 @@ public final class ServerHatchConfigurations {
         current.scheduler.runAtBoundary(() -> {
             if (!current.current() || player.connection != connection
                 || current.server.getPlayerList().getPlayerByUUID(player.getUniqueID()) != player) return;
-            var snapshot = HatchConfig.snapshot(current.id);
-            InitNetwork.sendHatchConfiguration(snapshot, snapshot.encode(), player);
+            var publication = current.publication();
+            InitNetwork.sendHatchConfiguration(publication.snapshot(), publication.bytes(), player);
         });
     }
 
@@ -78,6 +78,7 @@ public final class ServerHatchConfigurations {
         private final TaskScheduler scheduler;
         private final UUID id;
         private boolean queued;
+        private @Nullable Publication cached;
 
         private Session(MinecraftServer server, TaskScheduler scheduler, UUID id) {
             this.server = server;
@@ -88,5 +89,16 @@ public final class ServerHatchConfigurations {
         private boolean current() {
             return session == this && !scheduler.status().closing() && !scheduler.status().closed();
         }
+
+        private Publication publication() {
+            if (cached == null || cached.snapshot().revision() != HatchConfig.targetRevision()) {
+                var snapshot = HatchConfig.snapshot(id);
+                cached = new Publication(snapshot, snapshot.encode());
+            }
+            return cached;
+        }
+    }
+
+    private record Publication(HatchConfigurationSnapshot snapshot, byte[] bytes) {
     }
 }

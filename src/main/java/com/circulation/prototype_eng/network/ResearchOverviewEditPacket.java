@@ -9,12 +9,12 @@ import org.jetbrains.annotations.Nullable;
 
 public final class ResearchOverviewEditPacket implements IMessage {
     private int window;
-    private ResearchPayload.Part part;
+    private ResearchViewTransfer.Part part;
 
     public ResearchOverviewEditPacket() {
     }
 
-    ResearchOverviewEditPacket(int window, ResearchPayload.Part part) {
+    ResearchOverviewEditPacket(int window, ResearchViewTransfer.Part part) {
         this.window = window;
         this.part = part;
     }
@@ -22,7 +22,7 @@ public final class ResearchOverviewEditPacket implements IMessage {
     @Override
     public void fromBytes(ByteBuf buffer) {
         window = buffer.readUnsignedByte();
-        part = ResearchPayload.Part.read(buffer);
+        part = ResearchViewTransfer.Part.read(buffer);
     }
 
     @Override

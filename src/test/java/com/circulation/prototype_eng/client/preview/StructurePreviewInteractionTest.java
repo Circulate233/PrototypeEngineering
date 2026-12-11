@@ -15,8 +15,6 @@ import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
 import com.circulation.prototype_eng.localization.StructurePreviewText;
 import com.circulation.prototype_eng.localization.StructureToolText;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.structure.tool.BuilderState;
 import com.circulation.prototype_eng.structure.tool.StructureBuildPlan;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
@@ -34,7 +32,6 @@ import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,26 +78,19 @@ class StructurePreviewInteractionTest {
             leafId, new StructureCatalogView.Entry(2, null, new BlockPos2ObjectMap<>(Map.of(new BlockPos(1, 0, 0), A)))));
     }
 
-    private static void deliver(ClientStructureCatalog catalog, Object connection, StructureCatalogView view) {
-        var bytes = StructureCatalogCodec.encode(view);
-        for (int offset = 0, index = 0; offset < bytes.length; offset += StructureCatalogPacket.CHUNK_BYTES, index++)
-            catalog.receive(connection, new StructureCatalogPacket(view.session(), view.sequence(), bytes.length, index,
-                Arrays.copyOfRange(bytes, offset, Math.min(bytes.length, offset + StructureCatalogPacket.CHUNK_BYTES))));
-    }
-
     static Fixture fixture() {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         var session = UUID.randomUUID();
         catalog.connected(connection);
-        deliver(catalog, connection, view(session, 0));
+        catalog.install(view(session, 0));
         var service = new StructurePreviews(catalog);
         var settings = new StructurePreviewSettings(BlockOrientation.NORTH_UP);
         var first = new StructurePreviewView(service, ROOT, settings);
         var second = new StructurePreviewView(service, ROOT, settings);
         first.advance(1000);
         second.advance(1000);
-        return new Fixture(catalog, connection, session, service, first, second);
+        return new Fixture(catalog, session, service, first, second);
     }
 
     @Test
@@ -112,7 +102,7 @@ class StructurePreviewInteractionTest {
             var binding = Objects.requireNonNull(registry.find(anchor));
             var settings = f.first.settings();
             var options = new StructureProjectionOptions();
-            deliver(f.catalog, f.connection, view(f.session, 1, BlockOrientation.EAST_UP));
+            f.catalog.install(view(f.session, 1, BlockOrientation.EAST_UP));
             var ui = new StructurePreviewView(f.service, settings, anchor, binding);
             ui.advance(1000);
             assertSame(BlockOrientation.EAST_UP, Objects.requireNonNull(ui.model()).settings().orientation());
@@ -125,7 +115,7 @@ class StructurePreviewInteractionTest {
             assertFalse(f.service.replaceProjection(active, settings, options));
             assertTrue(f.service.replaceProjection(active, active.settings(), options.withLayer(new StructurePreviewModel.Layer(1))));
 
-            deliver(f.catalog, f.connection, view(f.session, 2, BlockOrientation.WEST_UP));
+            f.catalog.install(view(f.session, 2, BlockOrientation.WEST_UP));
             ui.advance(1000);
             assertSame(BlockOrientation.WEST_UP, Objects.requireNonNull(ui.model()).settings().orientation());
             assertNull(f.service.projection());
@@ -176,7 +166,7 @@ class StructurePreviewInteractionTest {
             var old = Objects.requireNonNull(ui.model()).generation();
             var entries = new Object2ObjectLinkedOpenHashMap<>(old.entries());
             entries.compute(ROOT, (_, root) -> new StructureCatalogView.Entry(Objects.requireNonNull(root).node(), StructurePreviewText.Title.getTranslationKey(), new BlockPos2ObjectMap<>(root.displays())));
-            deliver(f.catalog, f.connection, new StructureCatalogView(old.session(), old.sequence() + 1, old.nodes(), entries));
+            f.catalog.install(new StructureCatalogView(old.session(), old.sequence() + 1, old.nodes(), entries));
             ui.advance(1000);
             assertEquals(StructurePreviewText.Title.getTranslationKey(), Objects.requireNonNull(ui.title()).getTranslationKey());
         }
@@ -328,7 +318,7 @@ class StructurePreviewInteractionTest {
     void catalogReplacementRejectsOldClicksBeforeAdvance() {
         try (var f = fixture()) {
             var click = new StructurePreviewView.Click(f.first.token(), Objects.requireNonNull(f.first.model()).cells().getFirst());
-            deliver(f.catalog, f.connection, view(f.session, 1));
+            f.catalog.install(view(f.session, 1));
             assertFalse(f.first.inputCurrent(), "Embedded/native input must reject the replaced catalog before the next draw");
             assertFalse(f.first.choose(click));
             f.first.advance(1000);
@@ -498,7 +488,7 @@ class StructurePreviewInteractionTest {
             ui.advance(1000);
             assertTrue(ui.materials(names, "unknown").stream().anyMatch(row -> row.name().equals("zha1")));
             assertEquals(8, calls.get());
-            deliver(f.catalog, f.connection, view(f.session, 1));
+            f.catalog.install(view(f.session, 1));
             assertTrue(ui.materials(names, "unknown").isEmpty());
             ui.advance(1000);
             ui.materials(names, "unknown");
@@ -531,7 +521,7 @@ class StructurePreviewInteractionTest {
         assertTrue(camera.yaw() - paused < 4, "Held drag stops adding auto rotation targets");
     }
 
-    record Fixture(ClientStructureCatalog catalog, Object connection, UUID session, StructurePreviews service,
+    record Fixture(ClientStructureCatalog catalog, UUID session, StructurePreviews service,
                    StructurePreviewView first, StructurePreviewView second) implements AutoCloseable {
         @Override
         public void close() {

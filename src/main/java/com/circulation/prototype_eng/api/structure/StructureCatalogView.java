@@ -16,14 +16,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Complete server-authoritative presentation graph, never a client matching or execution registry.
+ * Presentation graph derived from the structure catalog of the current logical side.
  * Collections and their contents are borrowed read-only and must remain unchanged for the view's lifetime.
  * Producers must provide an acyclic graph and entries referring to their matching node IDs.
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 @SuppressWarnings("ClassCanBeRecord") // This object is the authoritative completed-generation identity.
 public final class StructureCatalogView {
-    public static final int MAX_NODES = 65536;
     private final UUID session;
     private final long sequence;
     private final List<Node> nodes;
@@ -65,7 +64,6 @@ public final class StructureCatalogView {
     private static int index(MachineStructure shape, Reference2IntOpenHashMap<MachineStructure> indexes, ObjectArrayList<MachineStructure> shapes) {
         int previous = indexes.getInt(shape);
         if (previous >= 0) return previous;
-        if (shapes.size() == MAX_NODES) throw new IllegalArgumentException("Too many preview shape nodes");
         int next = shapes.size();
         indexes.put(shape, next);
         shapes.add(shape);

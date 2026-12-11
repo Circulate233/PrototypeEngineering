@@ -1,18 +1,13 @@
 package com.circulation.prototype_eng.recipe;
 
-import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeExtensions;
 import com.circulation.prototype_eng.api.recipe.RecipeDefinitionPublicationEvent;
 import com.circulation.prototype_eng.api.recipe.RecipeDefinitionUpdates;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.scheduler.ServerTaskSchedulers;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
-import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
@@ -20,7 +15,6 @@ import java.util.UUID;
 /**
  * Exact server lifecycle owner of recipe definition publication; no executor or parallel registry.
  */
-@Mod.EventBusSubscriber(modid = Tags.MOD_ID)
 public final class ServerRecipeDefinitions {
     @Nullable
     private static volatile Session session;
@@ -84,20 +78,6 @@ public final class ServerRecipeDefinitions {
         MinecraftForge.EVENT_BUS.post(new RecipeDefinitionPublicationEvent(server, current.updates.sessionId(), notice.previous(), notice.current(), null));
     }
 
-    @SubscribeEvent
-    @SuppressWarnings("DataFlowIssue")
-    public static void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.player instanceof EntityPlayerMP player)) return;
-        var server = player.getServer();
-        var current = requireSession(server);
-        var connection = player.connection;
-        current.scheduler.runAtBoundary(() -> {
-            if (session != current || !current.updates.accepting()
-                || player.connection != connection || server.getPlayerList().getPlayerByUUID(player.getUniqueID()) != player)
-                return;
-            MinecraftForge.EVENT_BUS.post(new RecipeDefinitionPublicationEvent(server, current.updates.sessionId(), null, current.updates.snapshot(), player));
-        });
-    }
 
     private static Session requireSession(MinecraftServer server) {
         var current = session;

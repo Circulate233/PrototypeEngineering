@@ -8,8 +8,6 @@ import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
 import com.circulation.prototype_eng.client.render.ClientMachineRenderSnapshots;
 import com.circulation.prototype_eng.machine.ControllerDisplayData;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -47,12 +45,11 @@ class ControllerRenderChunksTest {
             root.structure(), List.of(root), positions, List.of(), null);
     }
 
-    static void installCatalog(ClientStructureCatalog client, Object connection, long sequence) {
+    static void installCatalog(ClientStructureCatalog client, long sequence) {
         var root = new StructureCatalogView.Node(MachineRenderSnapshotTest.id("root"), BlockOrientation.NORTH_UP, true, StructurePreviewProvider.Kind.OPAQUE, BlockPos.ORIGIN, 0, 0, BlockPos.ORIGIN, List.of(), IntList.of());
         var view = new StructureCatalogView(MachineRenderSnapshotTest.SESSION, sequence, List.of(root),
             Map.of(root.id(), new StructureCatalogView.Entry(0, null, BlockPos2ObjectMap.emptyMap())));
-        byte[] bytes = StructureCatalogCodec.encode(view);
-        assertTrue(client.receive(connection, new StructureCatalogPacket(view.session(), view.sequence(), bytes.length, 0, bytes)));
+        client.install(view);
     }
 
     @Test
@@ -140,7 +137,7 @@ class ControllerRenderChunksTest {
             client.receive(owner, ControllerRenderChunks.split(first).getFirst());
             assertNull(client.view(world, tile, BlockPos.ORIGIN));
             assertTrue(installed.isEmpty());
-            installCatalog(catalog, connection, 0);
+            installCatalog(catalog, 0);
             var before = client.view(world, tile, BlockPos.ORIGIN);
             assertNotNull(before);
             assertEquals(List.of(first), installed);
@@ -163,7 +160,7 @@ class ControllerRenderChunksTest {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();
@@ -189,11 +186,11 @@ class ControllerRenderChunksTest {
     }
 
     @Test
-    void withdrawalAndCatalogReplacementDoNotReviveOldFactsAfterResourceChanges() {
+    void withdrawalDoesNotReviveOldFactsAndNewSnapshotsUseLocalDefinitions() {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();
@@ -209,8 +206,8 @@ class ControllerRenderChunksTest {
             assertNull(client.view(world, tile, BlockPos.ORIGIN));
             var future = snapshot(1, 3, 1, 1);
             client.receive(owner, ControllerRenderChunks.split(future).getFirst());
-            assertNull(client.view(world, tile, BlockPos.ORIGIN));
-            installCatalog(catalog, connection, 1);
+            assertEquals(future, Objects.requireNonNull(client.view(world, tile, BlockPos.ORIGIN)).snapshot());
+            installCatalog(catalog, 1);
             assertEquals(future, Objects.requireNonNull(client.view(world, tile, BlockPos.ORIGIN)).snapshot());
             assertEquals(List.of(first, future), installed);
             client.unloadWorld(world);
@@ -223,7 +220,7 @@ class ControllerRenderChunksTest {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();
@@ -246,7 +243,7 @@ class ControllerRenderChunksTest {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();
@@ -278,7 +275,7 @@ class ControllerRenderChunksTest {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();
@@ -313,7 +310,7 @@ class ControllerRenderChunksTest {
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
         catalog.connected(connection);
-        installCatalog(catalog, connection, 0);
+        installCatalog(catalog, 0);
         var bindings = new MachineRenderBindings();
         try (var client = new ClientMachineRenderSnapshots(catalog, bindings)) {
             var world = new Object();

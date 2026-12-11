@@ -36,21 +36,17 @@
 
 `NetworkRecipeExtensions` 初次发布保留原按 priority/sequence 排序的回调配置，以及验证用的冻结 research/resource registry。真实 postInit 接线使用 `RecipeRegistry.Snapshot`，按 reference 合并当前和 `historicalDefinitions()`，为冷启动旧 codec 对象准备准确门限；原 RecipeCatalog 入口仍可独立使用。后续仅对明确的新对象执行配置，已发布对象保留原绑定。一张私有 reference 缓存保存每个新对象的成功结果或原失败，配置回调在锁外运行，builder 始终 seal，同对象重入明确拒绝。缓存不属于 published 表，失败/过期请求不能让 `require` 提前看见门限。绑定 PN 表同样只通过组合发布者私持能力安装。
 
-`ServerRecipeDefinitions` 在 `CommonProxy.serverAboutToStart` 使用实际 server、独立 UUID 和 `ServerTaskSchedulers.forServer` 接管；进入 stopping 后拒绝新请求，启动失败也先停接收，scheduler 证明退出后关闭原 Publication。登录动作沿准确 player、connection 和 session 检查排进 owner 边界。启动、成功替换与登录发出 `RecipeDefinitionPublicationEvent`，携带准确 session/previous/current 快照及可选登录接收者；此事件是 E 批声明解析与发送的入口，不代表已发 packet 或客户端 JEI 已应用。
+`ServerRecipeDefinitions` 在 `CommonProxy.serverAboutToStart` 使用实际 server、独立 UUID 和 `ServerTaskSchedulers.forServer` 接管；进入 stopping 后拒绝新请求，启动失败也先停接收，scheduler 证明退出后关闭原 Publication。启动和成功替换发出本地 `RecipeDefinitionPublicationEvent`，供服务端订阅者读取当前会话和目录快照。
 
-`RecipeDeclarationKey(ResourceLocation, String)` 是完整本地声明集的明确身份；`RecipeDefinitionRevision` 是配方行为版本。两者都属于 common Java API，不携带 client 或 Zen 类型。后继 manifest 必须保留池内配方 priority，服务器 generation 不是闭包等价证明。
+`RecipeDeclarationKey` 和 `RecipeDefinitionRevision` 继续用于调用方自行管理声明与行为版本。
 
 ## 客户端声明与显示
 
-服务器发送 bounded manifest，内容只有明确声明 key、server session/generation、池与原成员顺序及 revision；不序列化闭包或用摘要推断等价。`ClientRecipeDeclarations` 保存客户端独立 snapshot/provider 声明。客户端按准确连接、session、最高 generation 与分片冲突规则处理 notice/Ready，缺失声明只进入未就绪；晚注册、runtime 到达及重入重试在 ClientTick END 单项消费。收到 DECLARED notice 或首 Ready 片后，同 session 的静态 fallback 永久撤销；只有未连接本地或明确 STATIC notice 可使用首个本地 snapshot/provider 基线。
+客户端在常规注册结束后保存本地配方快照。HEI 注册与重建都使用这份快照，因此连接、断开连接及服务端替换配方均不会切换客户端的显示定义。整合包需要在客户端和服务端安装匹配的配方脚本和模组。
 
-JEI 使用原 category/page 实例准备更新。先撤销旧 token，再添加/隐藏真实 native wrapper 并核 category/focus/recipe-ID 映射，确认后安装 page 数据并激活新 token；callback、runtime、source 或 epoch 换代均直接拒绝，不能重启已撤销的显示。默认页支持更新；没有明确更新能力的自定义页仅保留初次静态合同，动态代明确未就绪。真实 HEI Registry 初始化会触发 Minecraft Bootstrap，因此本轮没有执行该 fixture，不把协议用例当成原生运行通过。
+本地调用方可显式安装新的 HEI 显示定义。HEI 确认分类、查询和配方 ID 映射后，启用新包装并撤销旧包装。
 
 已有外部页面由 `RecipePool.hasExistingJeiPage()` / `existingJeiPageId()` 声明。全部 HEI 插件注册完成后解析有效 UID，只绑定本池机器 catalyst；不创建 own page/wrapper/transfer handler。空或未知 UID 回退原页面，明确禁用项保持禁用。freeze/替换保留 metadata 与机器，运行期 category shape 变化直接拒绝。
-
-## AE 网络接线
-
-三个真正客户端包位于 `network/clientbound`，复用 AE2S `ClientboundPacket` 的 final from/toBytes → protected read/write。`ConnectionClientboundPacket` 只补接收连接身份，集中 `ClientboundPayloadHandler` 捕获 Netty ctx handler 后委托 AE 原 handler 唯一排队，最终 handleClient 再核 current handler 身份并进入原 proxy/session/manager 门。`InitNetwork` 统一注册和发送，保留原 SimpleNetworkWrapper 与 0/1/2 顺序；未建立无职责的 serverbound 镜像。
 
 ## 当前证据边界
 

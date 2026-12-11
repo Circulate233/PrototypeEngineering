@@ -10,8 +10,6 @@ import com.circulation.prototype_eng.api.client.structure.StructureProjectionOpt
 import com.circulation.prototype_eng.api.structure.StructureBounds;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -24,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteOrder;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -250,10 +247,7 @@ class PreviewBlockModelsTest {
         var connection = new Object();
         catalog.connected(connection);
         var generation = input.generation();
-        var bytes = StructureCatalogCodec.encode(generation);
-        for (int offset = 0, index = 0; offset < bytes.length; offset += StructureCatalogPacket.CHUNK_BYTES, index++)
-            catalog.receive(connection, new StructureCatalogPacket(generation.session(), generation.sequence(), bytes.length, index,
-                Arrays.copyOfRange(bytes, offset, Math.min(bytes.length, offset + StructureCatalogPacket.CHUNK_BYTES))));
+        catalog.install(generation);
         var options = new StructureProjectionOptions(StructureProjectionOptions.Style.BLOCK_MODEL, true, new StructurePreviewModel.Layer(1), 100, 100, 2, 64);
         try (var previews = new StructurePreviews(catalog)) {
             assertTrue(previews.project(ID, input.settings(), BlockPos.ORIGIN, options));

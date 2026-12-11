@@ -84,7 +84,6 @@ class StructureReloadTest {
             assertFalse(fixture.result.get().published());
             assertSame(before, fixture.registry.structureCatalog());
             assertSame(configuration, fixture.host.configuration);
-            assertEquals(0, fixture.deliveries);
             assertEquals(0, fixture.coordinator.publication().view().sequence());
             fixture.loadFailure = new IllegalArgumentException("bad JSON file");
             fixture.coordinator.reload(fixture.result::set);
@@ -152,7 +151,6 @@ class StructureReloadTest {
                 assertSame(extraBefore, extra.configuration);
                 assertEquals(0, fixture.host.revocations);
                 assertEquals(0, extra.revocations);
-                assertEquals(0, fixture.deliveries);
             } finally {
                 lifecycle.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
             }
@@ -270,7 +268,6 @@ class StructureReloadTest {
                 assertNull(fixture.machine.components().get(MachineHatches.TYPE));
                 assertNull(machine.components().get(MachineHatches.TYPE));
                 assertEquals(0, fixture.coordinator.publication().view().sequence());
-                assertEquals(0, fixture.deliveries);
             } finally {
                 subscription.close();
                 registration.close();
@@ -459,7 +456,6 @@ class StructureReloadTest {
         private final ControllerStructureUpdates updates;
         private final StructureReloadCoordinator.Registration registration;
         private RuntimeException loadFailure;
-        private int deliveries;
 
         private Fixture() {
             var initial = catalog(shape("shape", 1, () -> {
@@ -475,7 +471,7 @@ class StructureReloadTest {
             coordinator = new StructureReloadCoordinator(scheduler, registry, () -> {
                 if (loadFailure != null) throw loadFailure;
                 return next.get();
-            }, _ -> deliveries++);
+            });
             updates = new ControllerStructureUpdates(machine, host, scheduler, () -> host.present, () -> {
             });
             registration = coordinator.register(updates);

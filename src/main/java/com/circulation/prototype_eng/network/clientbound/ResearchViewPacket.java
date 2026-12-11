@@ -2,24 +2,23 @@ package com.circulation.prototype_eng.network.clientbound;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.network.ConnectionClientboundPacket;
-import com.circulation.prototype_eng.network.ResearchPayload;
+import com.circulation.prototype_eng.network.ResearchViewTransfer;
 import io.netty.buffer.ByteBuf;
 
 public final class ResearchViewPacket extends ConnectionClientboundPacket {
-    public static final int CATALOG = 0;
-    public static final int EDITOR = 1;
+    public static final int LAYOUT = 1;
     public static final int DETAIL = 2;
     public static final int OVERVIEW = 3;
     public static final int EDIT_RESULT = 4;
 
     private int kind;
     private int window;
-    private ResearchPayload.Part part;
+    private ResearchViewTransfer.Part part;
 
     public ResearchViewPacket() {
     }
 
-    public ResearchViewPacket(int kind, int window, ResearchPayload.Part part) {
+    public ResearchViewPacket(int kind, int window, ResearchViewTransfer.Part part) {
         this.kind = kind;
         this.window = window;
         this.part = part;
@@ -33,7 +32,7 @@ public final class ResearchViewPacket extends ConnectionClientboundPacket {
         return window;
     }
 
-    public ResearchPayload.Part part() {
+    public ResearchViewTransfer.Part part() {
         return part;
     }
 
@@ -41,9 +40,9 @@ public final class ResearchViewPacket extends ConnectionClientboundPacket {
     protected void read(ByteBuf buffer) {
         kind = buffer.readUnsignedByte();
         window = buffer.readUnsignedByte();
-        if (kind > EDIT_RESULT || (kind == CATALOG) != (window == 0))
+        if (kind < LAYOUT || kind > EDIT_RESULT || window == 0)
             throw new IllegalArgumentException("Invalid research view packet");
-        part = ResearchPayload.Part.read(buffer);
+        part = ResearchViewTransfer.Part.read(buffer);
     }
 
     @Override

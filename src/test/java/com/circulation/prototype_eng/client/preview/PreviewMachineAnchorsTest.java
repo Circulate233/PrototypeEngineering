@@ -19,8 +19,6 @@ import com.circulation.prototype_eng.client.render.StructureRenderAnchors;
 import com.circulation.prototype_eng.client.render.gecko.GeckoModelBaker;
 import com.circulation.prototype_eng.client.render.gecko.GeckoRenderRequest;
 import com.circulation.prototype_eng.localization.StructurePreviewText;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2IntArrayMap;
@@ -30,7 +28,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -128,10 +125,7 @@ class PreviewMachineAnchorsTest {
         var connection = new Object();
         var published = catalog();
         catalog.connected(connection);
-        var bytes = StructureCatalogCodec.encode(published);
-        for (int offset = 0, index = 0; offset < bytes.length; offset += StructureCatalogPacket.CHUNK_BYTES, index++)
-            catalog.receive(connection, new StructureCatalogPacket(published.session(), published.sequence(), bytes.length, index,
-                Arrays.copyOfRange(bytes, offset, Math.min(bytes.length, offset + StructureCatalogPacket.CHUNK_BYTES))));
+        catalog.install(published);
         try (var service = new StructurePreviews(catalog)) {
             var settings = settings(BlockOrientation.NORTH_UP);
             var bare = new StructurePreviewView(service, ROOT, settings);

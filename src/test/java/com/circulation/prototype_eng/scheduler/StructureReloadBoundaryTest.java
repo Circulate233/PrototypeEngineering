@@ -11,9 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -36,8 +34,7 @@ class StructureReloadBoundaryTest {
         try (var scheduler = new TaskScheduler(Thread.currentThread(), 1, 1, (_, _) -> offered.compareAndSet(false, true) ? pending : null, Duration.ofSeconds(1))) {
             var registry = registry();
             var before = registry.structureCatalog();
-            var broadcasts = new AtomicInteger();
-            var coordinator = new StructureReloadCoordinator(scheduler, registry, () -> new StructureCatalog(List.of()), _ -> broadcasts.incrementAndGet());
+            var coordinator = new StructureReloadCoordinator(scheduler, registry, () -> new StructureCatalog(List.of()));
             scheduler.tick();
             assertNotNull(pending.cancelled);
             assertFalse(pending.finished());
@@ -45,11 +42,9 @@ class StructureReloadBoundaryTest {
             assertSame(before, registry.structureCatalog());
             scheduler.tick();
             assertSame(before, registry.structureCatalog());
-            assertEquals(0, broadcasts.get());
             pending.confirmed = true;
             scheduler.tick();
             assertNotSame(before, registry.structureCatalog());
-            assertEquals(1, broadcasts.get());
             assertTrue(pending.exitProofs > 0);
             coordinator.close();
         }
@@ -63,19 +58,16 @@ class StructureReloadBoundaryTest {
         try (var scheduler = new TaskScheduler(Thread.currentThread(), 1, 1, (_, _) -> offered.compareAndSet(false, true) ? pending : null, Duration.ofSeconds(1))) {
             var registry = registry();
             var before = registry.structureCatalog();
-            var broadcasts = new AtomicInteger();
-            var coordinator = new StructureReloadCoordinator(scheduler, registry, () -> new StructureCatalog(List.of()), _ -> broadcasts.incrementAndGet());
+            var coordinator = new StructureReloadCoordinator(scheduler, registry, () -> new StructureCatalog(List.of()));
             assertThrows(IllegalStateException.class, scheduler::tick);
             coordinator.reload(result -> assertTrue(result.published()));
             assertSame(before, registry.structureCatalog());
             pending.confirmed = true;
             assertThrows(IllegalStateException.class, scheduler::tick);
             assertSame(before, registry.structureCatalog());
-            assertEquals(0, broadcasts.get());
             pending.exited = true;
             assertThrows(IllegalStateException.class, scheduler::tick);
             assertNotSame(before, registry.structureCatalog());
-            assertEquals(1, broadcasts.get());
             assertTrue(pending.exitProofs > 0);
             coordinator.close();
         }

@@ -9,8 +9,6 @@ import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.client.structure.StructureProjectionOptions;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
@@ -18,7 +16,6 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,13 +39,6 @@ class StructureProjectionStateTest {
         return new StructureCatalogView(session, sequence, List.of(node), Map.of(ID, new StructureCatalogView.Entry(0, null, BlockPos2ObjectMap.emptyMap())));
     }
 
-    private static void deliver(ClientStructureCatalog catalog, Object connection, StructureCatalogView view) {
-        byte[] bytes = StructureCatalogCodec.encode(view);
-        for (int offset = 0, index = 0; offset < bytes.length; offset += StructureCatalogPacket.CHUNK_BYTES, index++)
-            catalog.receive(connection, new StructureCatalogPacket(view.session(), view.sequence(), bytes.length, index,
-                Arrays.copyOfRange(bytes, offset, Math.min(bytes.length, offset + StructureCatalogPacket.CHUNK_BYTES))));
-    }
-
     private static StructureProjectionOptions options(boolean hide, StructurePreviewModel.Layer layer, int scan, int render) {
         return new StructureProjectionOptions(StructureProjectionOptions.Style.BOX_AND_OUTLINE, hide, layer, 1000, scan, render, 64);
     }
@@ -56,7 +46,7 @@ class StructureProjectionStateTest {
     private static ClientStructureCatalog catalog(Object connection, UUID session) {
         var catalog = new ClientStructureCatalog();
         catalog.connected(connection);
-        deliver(catalog, connection, view(session, 0, List.of(new BlockPos(1, 0, 0), new BlockPos(2, 0, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0), new BlockPos(5, 2, 0))));
+        catalog.install(view(session, 0, List.of(new BlockPos(1, 0, 0), new BlockPos(2, 0, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0), new BlockPos(5, 2, 0))));
         return catalog;
     }
 
@@ -127,7 +117,7 @@ class StructureProjectionStateTest {
             state.tick(world, (_, _, _) -> fail("Disabled"));
             var held = Objects.requireNonNull(previews.request(ID, SETTINGS));
             var oldModel = Objects.requireNonNull(held.model());
-            deliver(catalog, connection, view(session, 1, List.of(new BlockPos(9, 0, 0))));
+            catalog.install(view(session, 1, List.of(new BlockPos(9, 0, 0))));
             assertEquals(StructurePreviews.State.STALE, held.state());
             assertNull(held.model());
             assertEquals(0, held.advance(10));
@@ -201,7 +191,7 @@ class StructureProjectionStateTest {
             assertEquals(1, cache.get(ID, "a", (_, _) -> fail("a was most recently accessed")));
             assertEquals(4, cache.get(ID, "b", (_, _) -> builds.incrementAndGet()));
             catalog.disconnected(connection);
-            assertNull(cache.get(ID, "a", (_, _) -> fail("Disconnect must not rebuild")));
+            assertEquals(5, cache.get(ID, "a", (_, _) -> builds.incrementAndGet()));
         }
     }
 

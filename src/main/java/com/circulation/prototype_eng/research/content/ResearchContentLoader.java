@@ -227,6 +227,13 @@ public final class ResearchContentLoader {
         }
     }
 
+    public ResearchOverviewLayout.Node localNode(ResourceLocation id) {
+        var data = readContent(id, "data");
+        if (data == null) return new ResearchOverviewLayout.Node(id.toString(), null);
+        return new ResearchOverviewLayout.Node(text(data, "title", id.toString()),
+            data.has("icon") ? data.getAsJsonObject("icon") : null);
+    }
+
     BaseData loadBase(ResourceLocation id, ResearchVisibility defaultVisibility) {
         var file = contentPath("data", id);
         var data = readContent(id, "data");

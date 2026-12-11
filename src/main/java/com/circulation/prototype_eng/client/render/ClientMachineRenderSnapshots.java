@@ -17,7 +17,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * Client owner only. A complete fact can wait for its exact catalog, without retaining draw rights.
+ * Client owner only. Server controller snapshots resolve presentation against the local catalog.
  */
 @SuppressWarnings("resource") // This manager retains owner leases and retires them on replacement/unload/close.
 public final class ClientMachineRenderSnapshots implements AutoCloseable {
@@ -64,9 +64,6 @@ public final class ClientMachineRenderSnapshots implements AutoCloseable {
     public void receive(Owner owner, ControllerRenderChunks.Part part) {
         requireOwner();
         if (!attached(owner) || !owner.type.equals(part.display().type())) return;
-        var directory = catalog.view();
-        if (directory != null && (!directory.session().equals(part.catalog().session()) || part.catalog().sequence() < directory.sequence()))
-            return;
         var previous = owner.assembler.header();
         MachineRenderSnapshot complete;
         ControllerRenderChunks.Part completedHeader;
@@ -219,7 +216,7 @@ public final class ClientMachineRenderSnapshots implements AutoCloseable {
         var header = owner.assembler.header();
         if (!attached(owner) || snapshot == null || header == null || !header.display().equals(snapshot.display()) ||
             !owner.assembler.current(snapshot) ||
-            directory == null || !directory.session().equals(snapshot.catalog().session()) || directory.sequence() != snapshot.catalog().sequence())
+            directory == null)
             return;
         // Capture every permission before the TE install callback and reject its reentrant replacement.
         var next = new View(owner, snapshot, directory, bindings.view(), resourceEpoch);

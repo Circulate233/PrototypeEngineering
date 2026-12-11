@@ -1,15 +1,12 @@
 package com.circulation.prototype_eng.api.client.structure;
 
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
 
 /**
- * Authoritative client-thread directory; local config and incomplete network data never replace it.
+ * Client-thread presentation directory built from local structure definitions.
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class ClientStructureCatalog {
@@ -19,24 +16,27 @@ public final class ClientStructureCatalog {
     private Object connection;
     @Nullable
     private StructureCatalogView view;
-    @Nullable
-    private Pending pending;
 
     /**
      * Detached, screen-owned world selection; never installed in the connected server directory.
      */
     public static ClientStructureCatalog local(StructureCatalogView view) {
         var catalog = new ClientStructureCatalog();
-        catalog.view = view;
+        catalog.install(view);
         return catalog;
+    }
+
+    public void install(StructureCatalogView view) {
+        requireOwner();
+        if (this.view == view) return;
+        this.view = view;
+        invalidate();
     }
 
     public void connected(Object connection) {
         requireOwner();
         if (this.connection == connection) return;
         this.connection = connection;
-        pending = null;
-        view = null;
         invalidate();
     }
 
@@ -44,8 +44,6 @@ public final class ClientStructureCatalog {
         requireOwner();
         if (this.connection != connection) return;
         this.connection = null;
-        pending = null;
-        view = null;
         invalidate();
     }
 
@@ -64,6 +62,11 @@ public final class ClientStructureCatalog {
         return connection != null && connection == candidate;
     }
 
+    @Nullable Object connection() {
+        requireOwner();
+        return connection;
+    }
+
     /**
      * A caller may hold a cache token only for this exact completed view, including session identity.
      * Callbacks must not add or remove subscriptions while invalidation is being delivered.
@@ -78,48 +81,6 @@ public final class ClientStructureCatalog {
         };
     }
 
-    public boolean receive(Object connection, StructureCatalogPacket packet) {
-        requireOwner();
-        if (!connectedTo(connection)) return false;
-        if (view != null && (!view.session().equals(packet.session()) || packet.sequence() <= view.sequence()))
-            return false;
-        if (pending != null) {
-            if (!pending.first.session().equals(packet.session())) return false;
-            if (packet.sequence() < pending.first.sequence()) return false;
-            if (packet.sequence() > pending.first.sequence()) pending = null;
-        }
-        if (pending == null) pending = new Pending(packet);
-        var candidate = pending;
-        if (candidate.first.totalBytes() != packet.totalBytes()) {
-            pending = null;
-            throw new IllegalArgumentException("Conflicting structure catalog chunk headers");
-        }
-        byte[] payload = packet.bytes();
-        var previous = candidate.parts[packet.index()];
-        if (previous != null) {
-            if (!Arrays.equals(previous, payload)) {
-                pending = null;
-                throw new IllegalArgumentException("Conflicting repeated structure catalog chunk");
-            }
-            return false;
-        }
-        candidate.parts[packet.index()] = payload;
-        candidate.received++;
-        if (candidate.received != candidate.parts.length) return false;
-        byte[] complete = new byte[candidate.first.totalBytes()];
-        int offset = 0;
-        for (byte[] part : candidate.parts) {
-            System.arraycopy(part, 0, complete, offset, part.length);
-            offset += part.length;
-        }
-        pending = null;
-        var next = StructureCatalogCodec.decode(complete);
-        if (!next.session().equals(packet.session()) || next.sequence() != packet.sequence())
-            throw new IllegalArgumentException("Structure catalog payload generation differs from chunk header");
-        view = next;
-        invalidate();
-        return true;
-    }
 
     private void invalidate() {
         Throwable failure = null;
@@ -141,17 +102,6 @@ public final class ClientStructureCatalog {
     private void requireOwner() {
         if (Thread.currentThread() != owner)
             throw new IllegalStateException("Client structure directory requires its owner thread");
-    }
-
-    private static final class Pending {
-        private final StructureCatalogPacket first;
-        private final byte[][] parts;
-        private int received;
-
-        private Pending(StructureCatalogPacket first) {
-            this.first = first;
-            parts = new byte[first.chunks()][];
-        }
     }
 
     @SuppressWarnings("ClassCanBeRecord") // Each subscription needs identity even when its Runnable is shared.

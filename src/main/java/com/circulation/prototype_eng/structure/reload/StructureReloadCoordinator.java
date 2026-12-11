@@ -27,7 +27,6 @@ public final class StructureReloadCoordinator {
     private final TaskScheduler scheduler;
     private final MachineTypeRegistry registry;
     private final Supplier<StructureCatalog> readCandidate;
-    private final Consumer<Publication> publishClients;
     private final Reference2ObjectLinkedOpenHashMap<ControllerStructureUpdates, Registration> registrations = new Reference2ObjectLinkedOpenHashMap<>();
     private final Reference2ObjectLinkedOpenHashMap<MachineLifecycle, Loaded> loadedHosts = new Reference2ObjectLinkedOpenHashMap<>();
     private Publication publication;
@@ -36,12 +35,10 @@ public final class StructureReloadCoordinator {
     @Nullable
     private List<LoadedIdentity> capturedLoaded;
 
-    public StructureReloadCoordinator(TaskScheduler scheduler, MachineTypeRegistry registry, Supplier<StructureCatalog> readCandidate,
-                                      Consumer<Publication> publishClients) {
+    public StructureReloadCoordinator(TaskScheduler scheduler, MachineTypeRegistry registry, Supplier<StructureCatalog> readCandidate) {
         this.scheduler = scheduler;
         this.registry = registry;
         this.readCandidate = readCandidate;
-        this.publishClients = publishClients;
         publication = presentation(registry.structureCatalog(), UUID.randomUUID(), 0);
     }
 
@@ -53,7 +50,7 @@ public final class StructureReloadCoordinator {
 
     private static Publication presentation(StructureCatalog catalog, UUID session, long sequence) {
         var view = StructureCatalogView.capture(catalog, session, sequence);
-        return new Publication(catalog, view, StructureCatalogCodec.encode(view));
+        return new Publication(catalog, view);
     }
 
     @SuppressWarnings("resource") // The updates scheduler is borrowed; this table owns its registration handles.
@@ -279,12 +276,6 @@ public final class StructureReloadCoordinator {
                 }
             }
             publication = next;
-            // The committed directory must be broadcast even if an individual refresh callback failed.
-            try {
-                publishClients.accept(next);
-            } catch (RuntimeException | Error caught) {
-                failure = append(failure, caught);
-            }
             completed.accept(new Result(true, next.view().sequence(), failure));
             if (failure instanceof RuntimeException runtime) throw runtime;
             if (failure instanceof Error error) throw error;
@@ -339,7 +330,7 @@ public final class StructureReloadCoordinator {
     public record Result(boolean published, long sequence, @Nullable Throwable failure) {
     }
 
-    public record Publication(StructureCatalog catalog, StructureCatalogView view, byte[] bytes) {
+    public record Publication(StructureCatalog catalog, StructureCatalogView view) {
     }
 
     public static final class Registration implements AutoCloseable {

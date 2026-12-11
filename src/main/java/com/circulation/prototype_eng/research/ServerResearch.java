@@ -62,10 +62,7 @@ import com.circulation.prototype_eng.container.ResearchOverviewPacket;
 import com.circulation.prototype_eng.integration.ftb.FtbOwnerTeamResolver;
 import com.circulation.prototype_eng.machine.ServerMachineIdentities;
 import com.circulation.prototype_eng.machine.ServerNetworkRuntime;
-import com.circulation.prototype_eng.network.InitNetwork;
-import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
 import com.circulation.prototype_eng.research.content.ResearchOverviewLayout;
-import com.circulation.prototype_eng.research.content.ResearchViewCodec;
 import com.circulation.prototype_eng.research.content.ServerResearchCatalog;
 import com.circulation.prototype_eng.research.download.MinecraftResearchDownloadInventory;
 import com.circulation.prototype_eng.research.manual.MinecraftManualResearchInventory;
@@ -77,7 +74,6 @@ import com.feed_the_beast.ftblib.lib.data.ForgeTeam;
 import com.feed_the_beast.ftblib.lib.data.TeamType;
 import com.feed_the_beast.ftblib.lib.data.Universe;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -88,7 +84,6 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
-import net.minecraft.network.PacketBuffer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumFacing;
@@ -182,7 +177,6 @@ public final class ServerResearch {
     public static void reloadCatalog(MinecraftServer server) {
         var current = active(server);
         current.catalog.reload();
-        refreshCatalogs(current);
     }
 
     public static long editCatalog(EntityPlayerMP actor, long revision, Consumer<ServerResearchCatalog> edit) {
@@ -190,66 +184,7 @@ public final class ServerResearch {
         if (!editorAuthorized(actor)) throw new IllegalStateException("The research editor authorization expired");
         if (revision != current.catalog.revision()) return -1;
         edit.accept(current.catalog);
-        refreshCatalogs(current);
         return current.catalog.revision();
-    }
-
-    private static void refreshCatalogs(Session current) {
-        var players = current.server.getPlayerList().getPlayers();
-        for (int i = 0; i < players.size(); i++) publishCatalog(current, players.get(i));
-    }
-
-    public static void refreshCatalogs(MinecraftServer server) {
-        var current = session;
-        if (current != null && !current.closing && current.server == server) refreshCatalogs(current);
-    }
-
-    private static void publishCatalog(Session current, EntityPlayerMP actor) {
-        if (!currentActor(current, actor)) return;
-        var membership = current.resolver.resolve(actor.getUniqueID());
-        if (membership.status() == OwnerTeamResolutionStatus.UNIVERSE_UNAVAILABLE) return;
-        var permission = viewPermission(current, actor, membership);
-        if (permission == null) {
-            invalidatePreviousCatalog(current, actor, membership);
-            return;
-        }
-        var cloud = membership.accepted() ? current.world.captureCloud(membership, permission, ResearchPermissionPolicy.Action.VIEW_TEAM_RESEARCH,
-            () -> currentActor(current, actor) && sameResolution(membership, current.resolver.resolve(actor.getUniqueID()))) : null;
-        if (membership.accepted() && cloud == null) {
-            invalidatePreviousCatalog(current, actor, current.resolver.resolve(actor.getUniqueID()));
-            return;
-        }
-        var levels = cloud == null || cloud.view() == null ? Object2IntMaps.<ResourceLocation>emptyMap() : cloud.view().sharedLevels();
-        publishCatalog(current, actor, catalogTeamId(membership),
-            current.catalog.visible(visibilityLevels(current, membership, levels, cloud != null && cloud.view() != null)));
-    }
-
-    private static String catalogTeamId(OwnerTeamResolution membership) {
-        return membership.accepted() ? membership.teamId() : "";
-    }
-
-    private static void invalidatePreviousCatalog(Session current, EntityPlayerMP actor, OwnerTeamResolution membership) {
-        if (membership.status() == OwnerTeamResolutionStatus.UNIVERSE_UNAVAILABLE || !currentActor(current, actor))
-            return;
-        var published = current.publishedCatalogs.get(actor.getUniqueID());
-        String teamId = catalogTeamId(membership);
-        if (published != null && !published.teamId().equals(teamId)) publishCatalog(current, actor, teamId, Set.of());
-    }
-
-    private static void publishCatalog(Session current, EntityPlayerMP actor, String teamId, Set<ResourceLocation> visible) {
-        long revision = current.catalog.revision();
-        var published = current.publishedCatalogs.get(actor.getUniqueID());
-        if (published == null || published.revision() != revision || !published.visible().equals(visible)) {
-            var layout = current.catalog.layout(visible, false);
-            InitNetwork.sendResearchView(actor, ResearchViewPacket.CATALOG, 0, buffer -> {
-                var data = new PacketBuffer(buffer);
-                data.writeVarLong(revision);
-                ResearchViewCodec.writeLayout(data, layout);
-            });
-        } else if (published.teamId().equals(teamId)) {
-            return;
-        }
-        current.publishedCatalogs.put(actor.getUniqueID(), new CatalogPublication(revision, teamId, visible));
     }
 
     @SuppressWarnings("resource") // The server owns the borrowed network runtime.
@@ -1652,7 +1587,6 @@ public final class ServerResearch {
                 result.accept(unavailableOverview(current, actor, previousTeam, ownerCurrent));
                 return;
             }
-            publishCatalog(current, actor, environment.teamId(), catalogVisible);
             result.accept(new Overview(states, queue, databases, activeResearch, environment, current.catalog.revision(), shown));
         }, ExecutionMode.MAIN_THREAD);
     }
@@ -1662,12 +1596,15 @@ public final class ServerResearch {
         if (!currentActor(current, actor) || !ownerCurrent.getAsBoolean()) return null;
         var membership = current.resolver.resolve(actor.getUniqueID());
         if (membership.status() == OwnerTeamResolutionStatus.UNIVERSE_UNAVAILABLE) return null;
-        invalidatePreviousCatalog(current, actor, membership);
-        String teamId = catalogTeamId(membership);
+        String teamId = membership.accepted() ? membership.teamId() : "";
         if (previousTeam == null || previousTeam.equals(teamId)) return null;
         var environment = new ResearchOverviewPacket.Environment(teamId, "", 0, 0, null, false, false,
             false, false, 0, "", 0, 0, actor.getUniqueID(), 0);
         return new Overview(List.of(), List.of(), List.of(), null, environment, current.catalog.revision(), Set.of());
+    }
+
+    public static ResearchOverviewLayout overviewLayout(EntityPlayerMP actor, Overview overview) {
+        return actorSession(actor).catalog.layout(overview.visible(), false);
     }
 
     public static ResearchOverviewLayout editorLayout(EntityPlayerMP actor) {
@@ -1970,7 +1907,6 @@ public final class ServerResearch {
                 RewardDeliveryRecovery.reconcileDeliveryJournal(player);
                 current.world.playerLogin(player.getUniqueID(), operationTime(current));
                 releaseConfirmedRewards(current, player);
-                publishCatalog(current, player);
             }
         });
     }
@@ -2043,7 +1979,6 @@ public final class ServerResearch {
         if (registered != null && registered != player) {
             return;
         }
-        current.publishedCatalogs.remove(player.getUniqueID());
         ServerTaskSchedulers.forServer(current.server).runAtBoundary(() -> {
             if (session != current || current.closing) {
                 return;
@@ -2289,9 +2224,6 @@ public final class ServerResearch {
         ResearchLevelResult apply(@Nullable OwnerTeamResolution membership, ResearchPermissionContext permission, BooleanSupplier current);
     }
 
-    private record CatalogPublication(long revision, String teamId, Set<ResourceLocation> visible) {
-    }
-
     public record Overview(List<ResearchOverviewPacket.State> states, List<ResearchOverviewPacket.Queue> queue,
                            List<ResearchOverviewPacket.Database> databases,
                            @Nullable ResearchOverviewPacket.Current current,
@@ -2313,7 +2245,6 @@ public final class ServerResearch {
         private final ResearchDataCenters dataCenters;
         private final DataCenterResearchAccess database;
         private final ServerResearchCatalog catalog;
-        private final Object2ObjectOpenHashMap<UUID, CatalogPublication> publishedCatalogs = new Object2ObjectOpenHashMap<>();
         private final ObjectOpenHashSet<UUID> rewardCleanup = new ObjectOpenHashSet<>();
         private boolean closing;
 

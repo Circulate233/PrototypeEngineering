@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.research.view.ResearchStationView;
 import com.circulation.prototype_eng.command.PECommand;
 import com.circulation.prototype_eng.network.InitNetwork;
 import com.circulation.prototype_eng.network.ResearchPayload;
+import com.circulation.prototype_eng.network.ResearchViewTransfer;
 import com.circulation.prototype_eng.network.clientbound.ResearchViewPacket;
 import com.circulation.prototype_eng.research.ServerResearch;
 import com.circulation.prototype_eng.research.content.ResearchViewCodec;
@@ -22,6 +23,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
@@ -35,7 +37,8 @@ public final class ContainerResearchOverview extends AEBaseContainer {
     private final @Nullable MachineControllerHost database;
     private final ResearchOverviewDisplay display;
     private final boolean editor;
-    private final ResearchPayload.Assembly incoming = new ResearchPayload.Assembly();
+    private final ResearchViewTransfer.Assembly incoming = new ResearchViewTransfer.Assembly();
+    private final ResearchViewTransfer.Assembly incomingEdit = new ResearchViewTransfer.Assembly();
     @GuiSync(1)
     public String actionResult = "";
     private @Nullable ICommandSender editorAuthority;
@@ -109,7 +112,7 @@ public final class ContainerResearchOverview extends AEBaseContainer {
     }
 
     @Override
-    public boolean canInteractWith(EntityPlayer player) {
+    public boolean canInteractWith(@NotNull EntityPlayer player) {
         return super.canInteractWith(player) && (!editor || isClientSide() || player == getPlayer() && editorAuthorized());
     }
 
@@ -132,11 +135,11 @@ public final class ContainerResearchOverview extends AEBaseContainer {
                 captured = next;
                 var packet = display.capture(next.states(), next.queue(), next.databases(), next.current(), next.environment());
                 if (packet != null) sendOverview(actor, packet);
-                if (next.environment().editable() && next.catalogRevision() != sentLayoutRevision) {
-                    var layout = ServerResearch.editorLayout(actor);
-                    InitNetwork.sendResearchView(actor, ResearchViewPacket.EDITOR, windowId, buffer -> {
-                        var data = new PacketBuffer(buffer);
-                        data.writeVarLong(next.catalogRevision());
+                if (contextChanged || next.catalogRevision() != sentLayoutRevision ||
+                    previous != null && next.environment().editable() != previous.environment().editable()) {
+                    var layout = next.environment().editable() ? ServerResearch.editorLayout(actor) : ServerResearch.overviewLayout(actor, next);
+                    InitNetwork.sendResearchLayout(actor, windowId, data -> {
+                        data.writeLong(next.catalogRevision());
                         ResearchViewCodec.writeLayout(data, layout);
                     });
                     sentLayoutRevision = next.catalogRevision();
@@ -188,6 +191,15 @@ public final class ContainerResearchOverview extends AEBaseContainer {
 
     public void receive(ResearchViewPacket packet) {
         if (!isClientSide() || packet.window() != windowId) return;
+        if (packet.kind() == ResearchViewPacket.LAYOUT) {
+            incoming.acceptStream(packet.part(), data -> {
+                long revision = data.readLong();
+                var layout = ResearchViewCodec.readLayout(data);
+                if (data.read() != -1) throw new IllegalArgumentException("Trailing bytes in research layout");
+                view.receiveLayout(revision, layout);
+            });
+            return;
+        }
         incoming.accept(packet.part(), buffer -> {
             var data = new PacketBuffer(buffer);
             switch (packet.kind()) {
@@ -196,13 +208,6 @@ public final class ContainerResearchOverview extends AEBaseContainer {
                     var update = new ResearchOverviewPacket(data);
                     requireEnd(data);
                     view.receive(sequence, update);
-                }
-                case ResearchViewPacket.EDITOR -> {
-                    if (!editor) throw new IllegalStateException("Editor layout outside editing session");
-                    long revision = data.readVarLong();
-                    var layout = ResearchViewCodec.readLayout(data);
-                    requireEnd(data);
-                    view.receiveLayout(revision, layout);
                 }
                 case ResearchViewPacket.DETAIL -> {
                     long sequence = data.readVarLong();
@@ -297,11 +302,11 @@ public final class ContainerResearchOverview extends AEBaseContainer {
         return token;
     }
 
-    public void edit(ResearchPayload.Part part) {
+    public void edit(ResearchViewTransfer.Part part) {
         if (!editorAuthorized()) return;
         var actor = (EntityPlayerMP) getPlayer();
         try {
-            incoming.accept(part, bytes -> applyEdit(actor, new PacketBuffer(bytes)));
+            incomingEdit.accept(part, bytes -> applyEdit(actor, new PacketBuffer(bytes)));
         } catch (RuntimeException failure) {
             PrototypeEngineering.LOGGER.warn("Cannot receive research edit from {}", actor.getName(), failure);
         }

@@ -8,8 +8,6 @@ import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.client.structure.StructureProjectionOptions;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
-import com.circulation.prototype_eng.network.clientbound.StructureCatalogPacket;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.util.ResourceLocation;
@@ -35,8 +33,7 @@ class ConstructionProjectionTest {
         var node = new StructureCatalogView.Node(ID, BlockOrientation.NORTH_UP, false, StructurePreviewProvider.Kind.TEMPLATE,
             BlockPos.ORIGIN, 1, 1, BlockPos.ORIGIN, CELLS, IntList.of());
         var view = new StructureCatalogView(UUID.randomUUID(), 0, List.of(node), Map.of(ID, new StructureCatalogView.Entry(0, null, BlockPos2ObjectMap.emptyMap())));
-        var bytes = StructureCatalogCodec.encode(view);
-        catalog.receive(connection, new StructureCatalogPacket(view.session(), view.sequence(), bytes.length, 0, bytes));
+        catalog.install(view);
         var previews = new StructurePreviews(catalog);
         previews.project(ID, new StructurePreviewSettings(BlockOrientation.NORTH_UP), BlockPos.ORIGIN,
             new StructureProjectionOptions(StructureProjectionOptions.Style.BLOCK_MODEL, hide, new StructurePreviewModel.Layer(0), 1000, 1, 10, 64));

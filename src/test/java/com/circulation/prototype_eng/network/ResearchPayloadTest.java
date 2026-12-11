@@ -12,25 +12,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ResearchPayloadTest {
-    private static List<ResearchPayload.Part> packets(String text) {
-        var encoded = ResearchPayload.encode(buffer -> ResearchPayload.writeText(new PacketBuffer(buffer), text));
-        var parts = new ArrayList<ResearchPayload.Part>();
-        ResearchPayload.split(encoded, parts::add);
+    private static List<ResearchViewTransfer.Part> packets(String text) {
+        var parts = new ArrayList<ResearchViewTransfer.Part>();
+        ResearchViewTransfer.send(buffer -> ResearchPayload.writeText(new PacketBuffer(buffer), text), parts::add);
         return parts;
     }
 
     @Test
     void assemblesLongMultibyteTextOnlyAfterReceivingAllParts() {
-        var text = "研究记录：解锁更多材料与设备。\n".repeat(ResearchPayload.PART_BYTES / 4);
+        var text = "研究记录：解锁更多材料与设备。\n".repeat(ResearchViewTransfer.PART_BYTES / 4);
         var parts = packets(text);
         assertTrue(parts.size() > 2);
-        var assembly = new ResearchPayload.Assembly();
+        var assembly = new ResearchViewTransfer.Assembly();
         var received = new ArrayList<String>();
         for (int i = 0; i < parts.size(); i++) {
             var buffer = Unpooled.buffer();
             try {
                 parts.get(i).write(buffer);
-                var decoded = ResearchPayload.Part.read(buffer);
+                var decoded = ResearchViewTransfer.Part.read(buffer);
                 assembly.accept(decoded, value -> received.add(ResearchPayload.readText(new PacketBuffer(value))));
                 if (i + 1 < parts.size()) assertTrue(received.isEmpty());
             } finally {
@@ -42,9 +41,9 @@ class ResearchPayloadTest {
 
     @Test
     void rejectsPartsFromAnotherTransferAndAcceptsTheNextCompleteTransfer() {
-        var first = packets("甲".repeat(ResearchPayload.PART_BYTES));
-        var second = packets("乙".repeat(ResearchPayload.PART_BYTES));
-        var assembly = new ResearchPayload.Assembly();
+        var first = packets("甲".repeat(ResearchViewTransfer.PART_BYTES));
+        var second = packets("乙".repeat(ResearchViewTransfer.PART_BYTES));
+        var assembly = new ResearchViewTransfer.Assembly();
         var received = new ArrayList<String>();
         assembly.accept(first.getFirst(), buffer -> received.add(ResearchPayload.readText(new PacketBuffer(buffer))));
         assertThrows(IllegalArgumentException.class, () -> assembly.accept(second.get(1), _ -> received.add("unexpected")));

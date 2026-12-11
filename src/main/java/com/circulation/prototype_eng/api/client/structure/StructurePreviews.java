@@ -27,6 +27,7 @@ public final class StructurePreviews implements AutoCloseable {
     private final ObjectArrayList<CloseListener> closeListeners = new ObjectArrayList<>();
     @Nullable
     private Projection projection;
+    private @Nullable Object connection;
     private long projectionStartedNanos, projectionDurationNanos;
     private boolean closed;
 
@@ -35,10 +36,14 @@ public final class StructurePreviews implements AutoCloseable {
      */
     public StructurePreviews(ClientStructureCatalog catalog) {
         this.catalog = catalog;
+        connection = catalog.connection();
         requests = new StructurePreviewCache<>(catalog, 32);
         subscription = catalog.onInvalidated(() -> {
+            var nextConnection = catalog.connection();
+            boolean changedConnection = connection != nextConnection;
+            connection = nextConnection;
             var current = projection;
-            if (catalog.view() == null || current != null && current.external() != null && current.external().fixed()
+            if (changedConnection || catalog.view() == null || current != null && current.external() != null && current.external().fixed()
                 && current.settings().orientation() != declaredOrientation(current.id())) clearProjection();
         });
     }

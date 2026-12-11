@@ -56,7 +56,6 @@ import org.jetbrains.annotations.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Supplier;
 
 /**
  * HEI 4.35.1 discovers this entry on the client; common mod initialization never references it.
@@ -73,13 +72,8 @@ public class PrototypeJeiPlugin implements IModPlugin {
     private static IIngredientRegistry ingredients;
     @Nullable
     private static Generation generation;
-    @Nullable
-    private static Supplier<Definitions> desiredResolved;
-    @Nullable
-    private static Runnable runtimeReady;
-    @Nullable
-    private static Runnable runtimeUnavailable;
     private static RecipeRegistry.Snapshot registrationSnapshot;
+    private static RecipeRegistry.Snapshot localRecipes;
     private static RecipeJeiDisplays registrationDisplays;
     private static RecipeJeiDisplays.Snapshot registrationDescriptions;
     private static ComputerRecipeJeiRegistration computerRecipes;
@@ -93,18 +87,10 @@ public class PrototypeJeiPlugin implements IModPlugin {
     private static String unreadyReason = "HEI runtime is not available";
     private ResearchDownloadJeiRegistration researchDownloads;
     private boolean deferPoolRegistration;
-    private boolean postInitialDeclaration;
 
-    public static void configureDefinitions(Supplier<Definitions> resolved, Runnable available) {
-        configureDefinitions(resolved, available, () -> {
-        });
-    }
-
-    public static void configureDefinitions(Supplier<Definitions> resolved, Runnable available, Runnable unavailable) {
+    public static void localRecipes(RecipeRegistry.Snapshot snapshot) {
         requireClientOwner();
-        desiredResolved = resolved;
-        runtimeReady = available;
-        runtimeUnavailable = unavailable;
+        localRecipes = snapshot;
     }
 
     public static ApplyResult status() {
@@ -135,20 +121,17 @@ public class PrototypeJeiPlugin implements IModPlugin {
      * A complete display generation is prepared before the first native mutation.
      */
     public static ApplyResult applyDefinitions(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays) {
-        return apply(snapshot, displays, false);
+        return apply(snapshot, displays);
     }
 
-    /**
-     * Local legacy view only; this does not establish a matching remote declaration.
-     */
     public static ApplyResult showLocalStaticDefinitions() {
         var baseline = localStaticBaseline;
         if (baseline == null)
             return new ApplyResult(false, runtime == null, "Local static recipe baseline is not captured");
-        return apply(baseline.snapshot(), baseline.displays(), true);
+        return apply(baseline.snapshot(), baseline.displays());
     }
 
-    private static ApplyResult apply(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays, boolean staticInitial) {
+    private static ApplyResult apply(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays) {
         if (runtime == null || ingredients == null) return new ApplyResult(false, true, "HEI runtime is not available");
         requireClientOwner();
         if (!(runtime.getRecipeRegistry() instanceof mezz.jei.recipes.RecipeRegistry registry)
@@ -160,26 +143,22 @@ public class PrototypeJeiPlugin implements IModPlugin {
             return new ApplyResult(false, false, "A JEI definition update is already applying or withdrawing");
         applying = true;
         try {
-            return applyPrepared(snapshot, displays, staticInitial, registry, gui);
+            return applyPrepared(snapshot, displays, registry, gui);
         } finally {
             applying = false;
         }
     }
 
     @SuppressWarnings("DataFlowIssue") // The applying caller requires completed ingredient registration.
-    private static ApplyResult applyPrepared(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays, boolean staticInitial,
+    private static ApplyResult applyPrepared(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays,
                                              mezz.jei.recipes.RecipeRegistry registry, RecipesGui gui) {
         var capturedRuntime = runtime;
         var capturedIngredients = ingredients;
-        var capturedDesiredSource = desiredResolved;
         long capturedInvalidation = invalidationEpoch;
         var token = new RecipePoolJeiRecipe.DisplayToken();
         var wrappers = new ObjectArrayList<RecipePoolJeiRecipe>();
         var previous = generation;
         try {
-            boolean initialDesired = staticInitial || matchesDesired(snapshot, displays);
-            if (!initialDesired || desiredResolved != capturedDesiredSource || invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
-                return rejectGeneration("Local JEI declaration is no longer the desired server generation", capturedInvalidation, token, previous, wrappers, registry, gui);
             if (!RecipePoolJeiRegistry.INSTANCE.acceptsPools(snapshot.orderedPools()))
                 return rejectGeneration("JEI replacement changed the pool set or category bindings", capturedInvalidation, token, previous, wrappers, registry, gui);
             var recipes = RecipePoolJeiRegistry.INSTANCE.ownedRecipes(snapshot.orderedPools());
@@ -220,9 +199,8 @@ public class PrototypeJeiPlugin implements IModPlugin {
                 }
             }
             wrappers.addAll(computerRecipes.createWrappers(converters, capturedIngredients, identities, token));
-            boolean preparedDesired = staticInitial || matchesDesired(snapshot, displays);
-            if (!preparedDesired || desiredResolved != capturedDesiredSource || invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
-                return rejectGeneration("HEI runtime or desired declaration changed during preparation", capturedInvalidation, token, previous, wrappers, registry, gui);
+            if (invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
+                return rejectGeneration("HEI runtime changed during preparation", capturedInvalidation, token, previous, wrappers, registry, gui);
             if (previous != null) previous.token.revoke();
             JeiRecipeInputs.reset();
             HeiRecipeGeneration.closeLayout(Minecraft.getMinecraft(), gui);
@@ -249,9 +227,8 @@ public class PrototypeJeiPlugin implements IModPlugin {
                     throw new IllegalStateException("HEI category or focus mappings changed after page data installation");
             }
             var preparedGeneration = new Generation(snapshot, displays.frozenCopy(), descriptions, identities, wrappers, token);
-            boolean finalDesired = staticInitial || matchesDesired(snapshot, displays);
-            if (!finalDesired || desiredResolved != capturedDesiredSource || invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
-                return rejectGeneration("HEI runtime or desired declaration became obsolete during installation", capturedInvalidation, token, previous, wrappers, registry, gui);
+            if (invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
+                return rejectGeneration("HEI runtime changed during installation", capturedInvalidation, token, previous, wrappers, registry, gui);
             generation = preparedGeneration;
             pageDataCurrent = true;
             token.activate();
@@ -307,19 +284,9 @@ public class PrototypeJeiPlugin implements IModPlugin {
         return updates;
     }
 
-    static Definitions registrationDefinition(@Nullable Definitions resolved, Definitions baseline) {
-        return resolved == null ? baseline : resolved;
-    }
-
     private static void requireClientOwner() {
         if (!Minecraft.getMinecraft().isCallingFromMinecraftThread())
             throw new IllegalStateException("JEI definition updates require the client owner");
-    }
-
-    private static boolean matchesDesired(RecipeRegistry.Snapshot snapshot, RecipeJeiDisplays displays) {
-        if (desiredResolved == null) return true;
-        var desired = desiredResolved.get();
-        return desired != null && desired.snapshot() == snapshot && desired.displays() == displays;
     }
 
     private static void validateWrapper(RecipePoolJeiRecipe wrapper, RecipePoolJeiPage page,
@@ -331,7 +298,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
     }
 
     private static void bindPoolCategories(IRecipeCategoryRegistration registration, List<RecipePool> pools,
-                                           RecipeJeiDisplays displays, Set<String> categoryIds, boolean postDeclaration) {
+                                           RecipeJeiDisplays displays, Set<String> categoryIds) {
         requireClientOwner();
         var known = new ObjectOpenHashSet<>(categoryIds);
         for (int index14 = 0; index14 < pools.size(); index14++) {
@@ -354,7 +321,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
             registration.addRecipeCategories(page);
         }
 
-        if (!declarationEventPosted && postDeclaration) {
+        if (!declarationEventPosted) {
             declarationEventPosted = true;
             MinecraftForge.EVENT_BUS.post(new ClientRecipeDeclarationRegistrationEvent(ClientRecipeDeclarations.INSTANCE, registrationSnapshot, displays));
         }
@@ -514,8 +481,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
     public void onRuntimeAvailable(IJeiRuntime available) {
         requireClientOwner();
         runtime = available;
-        if (runtimeReady != null) runtimeReady.run();
-        else apply(registrationSnapshot, registrationDisplays, true);
+        apply(registrationSnapshot, registrationDisplays);
         if (generation != null && !generation.token.current()) withdrawDefinitions(unreadyReason);
     }
 
@@ -533,12 +499,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
         withdrawDefinitions("HEI runtime is rebuilding");
         runtime = null;
         ingredients = null;
-        if (runtimeUnavailable != null) runtimeUnavailable.run();
-        var resolved = desiredResolved == null ? null : desiredResolved.get();
-        var initialLocal = localStaticBaseline == null ? RecipeRegistry.INSTANCE.snapshot() : null;
-        var baselineSnapshot = initialLocal == null ? localStaticBaseline.snapshot() : initialLocal;
-        registrationSnapshot = resolved != null ? resolved.snapshot()
-            : baselineSnapshot;
+        registrationSnapshot = localRecipes;
         var pools = registrationSnapshot.orderedPools();
         var pages = RecipePoolJeiRegistry.INSTANCE;
         var displays = RecipeJeiDisplays.INSTANCE;
@@ -547,20 +508,15 @@ public class PrototypeJeiPlugin implements IModPlugin {
         pages.beginRegistration();
         displays.beginRegistration();
         MinecraftForge.EVENT_BUS.post(new RecipePoolJeiRegistrationEvent(pages, displays, helper,
-            initialLocal == null ? pools : initialLocal.orderedPools()));
+            pools));
         displays.freeze();
-        if (initialLocal != null || resolved == null)
-            localStaticBaseline = new Definitions(baselineSnapshot, displays.frozenCopy());
-        // Static event pages and the wrappers share this event's final registration source.
-        var selected = registrationDefinition(resolved, new Definitions(baselineSnapshot, displays));
-        var categoryDisplays = selected.displays();
-        registrationDisplays = categoryDisplays;
+        localStaticBaseline = new Definitions(registrationSnapshot, displays.frozenCopy());
+        registrationDisplays = displays;
         deferPoolRegistration = ExternalRecipePoolPages.requested(pools);
-        postInitialDeclaration = resolved == null;
         ExternalRecipePoolPages.reset();
         if (!deferPoolRegistration)
-            bindPoolCategories(registration, pools, categoryDisplays, Set.of(), postInitialDeclaration);
-        computerRecipes = new ComputerRecipeJeiRegistration(registration, categoryDisplays);
+            bindPoolCategories(registration, pools, registrationDisplays, Set.of());
+        computerRecipes = new ComputerRecipeJeiRegistration(registration, registrationDisplays);
         researchDownloads = new ResearchDownloadJeiRegistration(registration);
         registration.addRecipeCategories(new StructurePreviewJeiCategory(helper));
     }
@@ -579,7 +535,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
                 if (registrationSnapshot != expected || registrationDisplays != expectedDisplays) return;
                 if (!(registration instanceof IRecipeCategoryRegistration categories))
                     throw new IllegalStateException("HEI registration does not support category definitions");
-                bindPoolCategories(categories, expected.orderedPools(), expectedDisplays, categoryIds, postInitialDeclaration);
+                bindPoolCategories(categories, expected.orderedPools(), expectedDisplays, categoryIds);
                 if (registrationSnapshot == expected && registrationDisplays == expectedDisplays)
                     registerPoolRecipes(registration);
             });

@@ -17,7 +17,6 @@ import com.circulation.prototype_eng.api.structure.StructureReadSource;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
 import com.circulation.prototype_eng.client.preview.StructurePreviewExpansion;
-import com.circulation.prototype_eng.structure.reload.StructureCatalogCodec;
 import com.circulation.prototype_eng.structure.tool.BuilderState;
 import com.circulation.prototype_eng.structure.tool.StructureBuildPlan;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
@@ -97,7 +96,7 @@ class StructureIntrinsicDisplayTest {
         }, display(Map.of(), Map.of("axis", "x"), null));
         var shape = shape("shape", declaration);
         var catalog = new StructureCatalog(List.of(new StructureDefinition(shape)));
-        var wire = StructureCatalogCodec.decode(StructureCatalogCodec.encode(StructureCatalogView.capture(catalog, UUID.randomUUID(), 1)));
+        var wire = StructureCatalogView.capture(catalog, UUID.randomUUID(), 1);
         var expansion = new StructurePreviewExpansion(wire, shape.id(), new StructurePreviewSettings(BlockOrientation.NORTH_UP));
         while (expansion.model() == null) expansion.advance(8);
         var model = Objects.requireNonNull(expansion.model());
@@ -180,8 +179,8 @@ class StructureIntrinsicDisplayTest {
         var parent = TemplateStructure.create(id("root"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN, false,
             new StructurePattern(new BlockPos2ObjectMap<>(Map.of(new BlockPos(2, 0, 0), known(Map.of())))), List.of(), List.of(first, second));
         var override = display(Map.of("override", "yes"), Map.of(), null);
-        var view = StructureCatalogCodec.decode(StructureCatalogCodec.encode(StructureCatalogView.capture(
-            new StructureCatalog(List.of(new StructureDefinition(parent, null, new BlockPos2ObjectMap<>(Map.of(new BlockPos(2, 0, 0), override))))), UUID.randomUUID(), 0)));
+        var view = StructureCatalogView.capture(
+            new StructureCatalog(List.of(new StructureDefinition(parent, null, new BlockPos2ObjectMap<>(Map.of(new BlockPos(2, 0, 0), override))))), UUID.randomUUID(), 0);
         assertEquals(1, view.entries().size());
         assertEquals(3, view.nodes().size());
         var expansion = new StructurePreviewExpansion(view, parent.id(), new StructurePreviewSettings(BlockOrientation.NORTH_UP));
