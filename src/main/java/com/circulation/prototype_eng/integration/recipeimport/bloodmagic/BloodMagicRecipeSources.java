@@ -30,13 +30,11 @@ import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
-import com.google.common.hash.Hashing;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import com.circulation.prototype_eng.integration.recipeimport.RegisteredRecipeImports;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.oredict.OreIngredient;
 import org.jetbrains.annotations.Nullable;
@@ -44,8 +42,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 
 public final class BloodMagicRecipeSources {
     private static final String MOD_ID = "bloodmagic";
@@ -63,7 +59,7 @@ public final class BloodMagicRecipeSources {
 
     static List<MachineRecipe> altar(ResourceLocation pool, Iterable<RecipeBloodAltar> nativeRecipes,
                                      @Nullable AltarRecipePool.OnCreate callback) {
-        return read(pool, "altar", nativeRecipes, source -> signature(List.of(source.getInput()), source.getOutput(),
+        return RegisteredRecipeImports.read(MOD_ID, pool, "altar", nativeRecipes, source -> signature(List.of(source.getInput()), source.getOutput(),
             source.getMinimumTier().toInt() + "/" + source.getSyphon() + "/" + source.getConsumeRate() + "/" + source.getDrainRate()),
             (id, source) -> {
                 int lp = source.getSyphon();
@@ -79,7 +75,7 @@ public final class BloodMagicRecipeSources {
 
     public static List<MachineRecipe> alchemyTable(ResourceLocation pool, @Nullable AlchemyTableRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod(MOD_ID);
-        var result = new ObjectArrayList<>(read(pool, "alchemy_table", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getAlchemyRecipes(),
+        var result = new ObjectArrayList<>(RegisteredRecipeImports.read(MOD_ID, pool, "alchemy_table", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getAlchemyRecipes(),
             source -> signature(source.getInput(), source.getOutput(),
                 source.getMinimumTier() + "/" + source.getSyphon() + "/" + source.getTicks()),
             (id, source) -> {
@@ -95,7 +91,7 @@ public final class BloodMagicRecipeSources {
 
     private static List<MachineRecipe> legacyAlchemyTable(ResourceLocation pool, Iterable<AlchemyTableRecipe> nativeRecipes,
                                                          @Nullable AlchemyTableRecipePool.OnCreate callback) {
-        return read(pool, "alchemy_table/legacy", nativeRecipes, source -> signature(legacyIngredients(source.getInput()),
+        return RegisteredRecipeImports.read(MOD_ID, pool, "alchemy_table/legacy", nativeRecipes, source -> signature(legacyIngredients(source.getInput()),
             tableOutput(source), source.getClass().getName() + "/" + source.getTierRequired() + "/" + source.getLpDrained()
                 + "/" + source.getTicksRequired()),
             (id, source) -> {
@@ -112,7 +108,7 @@ public final class BloodMagicRecipeSources {
 
     public static List<MachineRecipe> tartaricForge(ResourceLocation pool, @Nullable TartaricForgeRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod(MOD_ID);
-        return read(pool, "tartaric_forge", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getTartaricForgeRecipes(),
+        return RegisteredRecipeImports.read(MOD_ID, pool, "tartaric_forge", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getTartaricForgeRecipes(),
             source -> signature(source.getInput(), source.getOutput(), source.getMinimumSouls() + "/" + source.getSoulDrain()),
             (id, source) -> {
                 var recipe = items(id, FORGE_TICKS, source.getInput(), source.getOutput());
@@ -124,14 +120,14 @@ public final class BloodMagicRecipeSources {
 
     public static List<MachineRecipe> alchemyArray(ResourceLocation pool, @Nullable AlchemyArrayRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod(MOD_ID);
-        var result = new ObjectArrayList<>(read(pool, "alchemy_array", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getAlchemyArrayRecipes(),
+        var result = new ObjectArrayList<>(RegisteredRecipeImports.read(MOD_ID, pool, "alchemy_array", BloodMagicAPI.INSTANCE.getRecipeRegistrar().getAlchemyArrayRecipes(),
             source -> signature(List.of(source.getInput(), source.getCatalyst()), source.getOutput(), String.valueOf(source.getCircleTexture())),
             (id, source) -> {
                 if (source.getOutput().isEmpty() && callback == null) return needsAdapter(id, "alchemy array without an item output");
                 return items(id, ARRAY_TICKS, List.of(source.getInput(), source.getCatalyst()), source.getOutput());
             }, callback == null ? null : (draft, sourceId, source) -> callback.create(draft, sourceId,
                 ARRAY_TICKS, texture(source.getCircleTexture()), "", source.getOutput().isEmpty())));
-        result.addAll(read(pool, "alchemy_array/legacy", legacyArrays(false), ArrayEntry::signature,
+        result.addAll(RegisteredRecipeImports.read(MOD_ID, pool, "alchemy_array/legacy", legacyArrays(false), ArrayEntry::signature,
             (id, source) -> {
                 if (source.requiresAdapter() && callback == null) return needsAdapter(id, "world alchemy array effect " + source.effectId());
                 return items(id, source.ticks(), source.inputs(), source.output());
@@ -142,7 +138,7 @@ public final class BloodMagicRecipeSources {
 
     public static List<MachineRecipe> binding(ResourceLocation pool, @Nullable BindingRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod(MOD_ID);
-        return read(pool, "binding", legacyArrays(true), ArrayEntry::signature,
+        return RegisteredRecipeImports.read(MOD_ID, pool, "binding", legacyArrays(true), ArrayEntry::signature,
             (id, source) -> items(id, source.ticks(), source.inputs(), source.output()),
             callback == null ? null : (draft, sourceId, source) ->
                 callback.create(draft, sourceId, source.ticks(), texture(source.texture()), source.effectId()));
@@ -155,7 +151,7 @@ public final class BloodMagicRecipeSources {
 
     static List<MachineRecipe> sacrificeCraft(ResourceLocation pool, BloodMagicRecipeRegistrar registrar,
                                               @Nullable SacrificeCraftRecipePool.OnCreate callback) {
-        return read(pool, "sacrifice_craft", sacrificeRecipes(registrar),
+        return RegisteredRecipeImports.read(MOD_ID, pool, "sacrifice_craft", sacrificeRecipes(registrar),
             source -> signature(source.getInput(), source.getOutput(), Double.toString(source.getHealthRequired())),
             (id, source) -> {
                 if (source.getHealthRequired() > 0 && callback == null) return needsAdapter(id, "entity health consumption");
@@ -176,7 +172,7 @@ public final class BloodMagicRecipeSources {
 
     public static List<MachineRecipe> livingArmourDowngrade(ResourceLocation pool, @Nullable LivingArmourDowngradeRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod(MOD_ID);
-        return read(pool, "living_armour_downgrade", LivingArmourDowngradeRecipeRegistry.getRecipeList(),
+        return RegisteredRecipeImports.read(MOD_ID, pool, "living_armour_downgrade", LivingArmourDowngradeRecipeRegistry.getRecipeList(),
             source -> signature(legacyIngredients(source.getInput()), source.getKey(),
                 source.getRecipeOutput().getUniqueIdentifier() + "/" + source.getRecipeOutput().getUpgradeLevel()),
             (id, source) -> callback == null ? needsAdapter(id, "worn living armour mutation")
@@ -277,57 +273,14 @@ public final class BloodMagicRecipeSources {
     }
 
     private static String signature(List<Ingredient> inputs, ItemStack output, String metadata) {
-        var signature = new StringBuilder(metadata).append('|').append(stackKey(output));
+        var signature = new StringBuilder(metadata).append('|').append(RegisteredRecipeImports.stackKey(output));
         for (var input : inputs) {
             var keys = new ObjectArrayList<String>();
-            for (var stack : input.getMatchingStacks()) keys.add(stackKey(stack));
+            for (var stack : input.getMatchingStacks()) keys.add(RegisteredRecipeImports.stackKey(stack));
             keys.sort(Comparator.naturalOrder());
             signature.append('|').append(input.getClass().getName()).append(keys);
         }
         return signature.toString();
-    }
-
-    private static String stackKey(ItemStack stack) {
-        return stack.writeToNBT(new NBTTagCompound()).toString();
-    }
-
-    private static <T> List<MachineRecipe> read(ResourceLocation pool, String kind, Iterable<T> sources,
-                                                Function<T, String> signature, BiFunction<ResourceLocation, T, RecipeBuilder> draft,
-                                                @Nullable Creation<T> callback) {
-        var ordered = new ObjectArrayList<Source<T>>();
-        for (var source : sources) {
-            try {
-                ordered.add(new Source<>(signature.apply(source), source));
-            } catch (RuntimeException failure) {
-                PrototypeEngineering.LOGGER.error("Invalid Blood Magic {} source in pool {}", kind, pool, failure);
-            }
-        }
-        ordered.sort(Comparator.comparing(Source::signature));
-        var counts = new Object2IntOpenHashMap<String>();
-        var recipes = new ObjectArrayList<MachineRecipe>(ordered.size());
-        for (var entry : ordered) {
-            String fingerprint = Hashing.sha256().hashUnencodedChars(entry.signature()).toString();
-            int duplicate = counts.addTo(fingerprint, 1);
-            String sourceId = kind + "/" + fingerprint + (duplicate == 0 ? "" : "/" + duplicate);
-            RecipeBuilder recipe;
-            try {
-                recipe = draft.apply(RecipeImportSupport.id(pool, sourceId), entry.recipe());
-            } catch (RuntimeException failure) {
-                PrototypeEngineering.LOGGER.error("Rejected Blood Magic {} in pool {}", sourceId, pool, failure);
-                continue;
-            }
-            if (recipe != null && (callback == null || callback.create(recipe, MOD_ID + ":" + sourceId, entry.recipe())))
-                recipes.add(recipe.build());
-        }
-        return recipes;
-    }
-
-    @FunctionalInterface
-    private interface Creation<T> {
-        boolean create(RecipeBuilder recipe, String sourceId, T nativeRecipe);
-    }
-
-    private record Source<T>(String signature, T recipe) {
     }
 
     private record ArrayEntry(List<Ingredient> inputs, ItemStack output, int ticks, @Nullable ResourceLocation texture,

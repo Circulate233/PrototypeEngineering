@@ -121,7 +121,7 @@ class OptionalImportLoadingTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             synchronized (getClassLoadingLock(name)) {
-                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.")) {
+                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.", "vazkii.botania.")) {
                     if (name.startsWith(prefix)) {
                         rejected.incrementAndGet();
                         throw new ClassNotFoundException("Optional source mod excluded by test: " + name);

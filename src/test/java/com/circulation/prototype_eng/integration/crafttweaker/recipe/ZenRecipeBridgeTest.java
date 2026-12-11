@@ -52,6 +52,8 @@ import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerConte
 import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.botania.ZenPetalApothecaryImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.botania.ZenPetalApothecaryRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenCompressorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenIc2ImportCallback;
@@ -189,13 +191,14 @@ class ZenRecipeBridgeTest {
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
             ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
             ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class, ZenAltarImportCallback.class,
+            ZenPetalApothecaryImportCallback.class,
             ZenParallelismSelection.class, ZenParallelismCallback.class))
             registry.registerNativeClass(type);
         registry.registerNativeClass(com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarRecipePool.class);
         for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
-            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class))
+            ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class, ZenPetalApothecaryRecipePool.class))
             registry.registerNativeClass(type);
         for (var type : List.of(ZenRecipeLifecycleEvent.class, ZenProcessResult.class,
             ZenRecipeCheckEvent.class,
@@ -358,6 +361,22 @@ class ZenRecipeBridgeTest {
             && ingredient.perTick() && ingredient.amount() == 2));
         assertTrue(display.bloodMagic().stream().anyMatch(ingredient -> ingredient.willType() != null
             && ingredient.willType().serializedName().equals("destructive") && ingredient.amount() == 3.5 && ingredient.limit() == 20));
+    }
+
+    @Test
+    void petalApothecaryScriptAcceptsItsNativeWaterParameter() throws Exception {
+        Harness.importedFactories.clear();
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.importing.botania.PetalApothecaryRecipePool;
+            import tests.prototype_eng.Harness;
+            Harness.captureImportedFactory(PetalApothecaryRecipePool.create("test:petals", "pool.test.petals", "v1",
+                function(recipe, sourceId, water) {
+                    return water > 0 && recipe.duration <= 20;
+                }));
+            """, "petal_apothecary_pool.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        assertTrue(assertInstanceOf(ZenPetalApothecaryRecipePool.class, Harness.importedFactories.getFirst()).deferred());
     }
 
     @Test

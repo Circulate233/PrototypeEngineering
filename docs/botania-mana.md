@@ -40,3 +40,35 @@ val oxygen = ResourceKey.mekanismGas("oxygen").withAmount(250);
 ```
 
 确认来源模组存在时，也可以直接使用 `Resource.mana(500)` 或 `Resource.mekanismGas("oxygen", 250)`。这两个方法在资源缺失时报告错误。用普通资源需求选择一次或逐 tick 结算。
+
+## 导入配方池
+
+Java 包为 `com.circulation.prototype_eng.api.recipe.importing.botania`，ZenScript 包为 `mods.prototype_eng.recipe.importing.botania`。各池首次读取时使用当前注册表，支持用回调筛选和修改配方。下表列出 `recipe, sourceId` 之后的参数。方块状态在 Java 使用 Minecraft 的 `IBlockState`，在 ZenScript 使用 CraftTweaker 的 `IBlockState`。原生来源没有注册 ID 时，PE 根据来源定义生成 ID。
+
+| 池 | 回调附加参数 | 转换规则 |
+| --- | --- | --- |
+| `PetalApothecaryRecipePool` | `int water` | 消耗原生花材、符合花药台名称匹配规则的一个种子和一桶水。 |
+| `PureDaisyRecipePool` | `int durationTicks, String inputOre, IBlockState inputState, IBlockState outputState, boolean requiresAdapter` | 保留纯净雏菊的处理时间，按矿物词典、任意方块状态或指定元数据匹配。无法用物品表示的方块状态及自定义世界行为需由回调适配。 |
+| `RunicAltarRecipePool` | `int mana, boolean returnsRunes` | 消耗原生材料、一个活石和原魔力。配方明确列出的原生符文作为返还物品。 |
+| `ManaInfusionRecipePool` | `int mana, IBlockState catalyst` | 导入普通魔力灌注和自定义催化方块的配方。需要催化方块时检查其物品库存。 |
+| `ManaAlchemyRecipePool` | `int mana, IBlockState catalyst` | 导入炼金催化器配方，扣除魔力，保留催化器。 |
+| `ManaConjurationRecipePool` | `int mana, IBlockState catalyst` | 导入炼造催化器配方，扣除魔力，保留催化器。 |
+| `MiniFlowerRecipePool` | `int mana, IBlockState catalyst, String flowerId, String miniFlowerId` | 导入缩小花朵，使用原生花朵 NBT 匹配。 |
+| `ElvenTradeRecipePool` | `int mana` | 检查全部交易材料，结算原生单笔交易的魔力和全部产物。 |
+| `BreweryRecipePool` | `String brewId, int baseMana, int mana, ItemStack container` | 按原生药瓶、精灵玻璃瓶、熏香棒和污血吊坠分别生成配方。魔力与产物由对应容器计算。ZenScript 的容器参数为 `IItemStack`。 |
+| `TerraPlateRecipePool` | `int mana` | 导入当前 Botania 版本的泰拉凝聚板固定配方及原生魔力用量。 |
+| `OrechidRecipePool` | `int mana, int durationTicks, NBTTagCompound oreWeights` | 消耗石头和魔力，按凝矿兰矿物表抽取一次，使用每个矿物词典条目的首个方块。ZenScript 权重为 `IData`。 |
+| `OrechidIgnemRecipePool` | `int mana, int durationTicks, NBTTagCompound oreWeights` | 使用炎矿兰的矿物表、地狱岩和原魔力，通过控制器所在维度的 Nether 属性检查。ZenScript 权重为 `IData`。 |
+| `MarimorphosisRecipePool` | `int mana, int durationTicks, String[] favoredBiomeTypes` | 异构花按控制器所在群系的 Forge 分类选择权重，消耗石头和魔力后抽取一种原生石材。 |
+
+纯净雏菊默认使用单输入池，其余池使用通用池。魔力作为普通 AE 资源在开工时结算。魔力池催化方块的回调参数在无需催化时为 `null`。纯净雏菊的矿物词典输入提供 `inputOre`，相应的 `inputState` 为 `null`。无固定工作周期的设备默认使用 1 tick，可在回调里调整。需要世界行为适配的纯净雏菊条目在未设置回调时会记录跳过原因。
+
+```zenscript
+import mods.prototype_eng.recipe.importing.botania.PetalApothecaryRecipePool;
+
+val flowers = PetalApothecaryRecipePool.create("pack:flowers", "pool.pack.flowers", "v1",
+    function(recipe, sourceId, water) {
+        return water <= 1000;
+    });
+flowers.register();
+```

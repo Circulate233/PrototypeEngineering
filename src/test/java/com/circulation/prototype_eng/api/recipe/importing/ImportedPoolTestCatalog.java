@@ -8,6 +8,19 @@ public final class ImportedPoolTestCatalog {
 
     public static List<PoolType> types() {
         return List.of(
+            new PoolType("botania", "PetalApothecaryRecipePool"),
+            new PoolType("botania", "PureDaisyRecipePool"),
+            new PoolType("botania", "RunicAltarRecipePool"),
+            new PoolType("botania", "ManaInfusionRecipePool"),
+            new PoolType("botania", "ManaAlchemyRecipePool"),
+            new PoolType("botania", "ManaConjurationRecipePool"),
+            new PoolType("botania", "MiniFlowerRecipePool"),
+            new PoolType("botania", "ElvenTradeRecipePool"),
+            new PoolType("botania", "BreweryRecipePool"),
+            new PoolType("botania", "TerraPlateRecipePool"),
+            new PoolType("botania", "OrechidRecipePool"),
+            new PoolType("botania", "OrechidIgnemRecipePool"),
+            new PoolType("botania", "MarimorphosisRecipePool"),
             new PoolType("bloodmagic", "AltarRecipePool"),
             new PoolType("bloodmagic", "AlchemyTableRecipePool"),
             new PoolType("bloodmagic", "TartaricForgeRecipePool"),
