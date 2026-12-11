@@ -51,6 +51,7 @@ import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataTy
 import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAstralImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenCompressorRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ic2.ZenIc2ImportCallback;
@@ -187,9 +188,10 @@ class ZenRecipeBridgeTest {
             ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
             ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
-            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class,
+            ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class, ZenAltarImportCallback.class,
             ZenParallelismSelection.class, ZenParallelismCallback.class))
             registry.registerNativeClass(type);
+        registry.registerNativeClass(com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarRecipePool.class);
         for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
@@ -329,19 +331,26 @@ class ZenRecipeBridgeTest {
     @Test
     void bloodMagicScriptBuildsTypedRequirementsAndIndependentJeiIngredients() throws Exception {
         Harness.editedRecipe = null;
+        Harness.importedFactories.clear();
         var compiled = compile("""
             import mods.prototype_eng.recipe.Builder;
             import mods.prototype_eng.recipe.Requirement;
+            import mods.prototype_eng.recipe.importing.bloodmagic.AltarRecipePool;
             import tests.prototype_eng.Harness;
             val recipe = Builder.create("blood_magic_test:recipe", 40);
             recipe.addRequirement(Requirement.lifeEssence("blood_magic_test:lp", 25, 2, 0, 70));
             recipe.addRequirement(Requirement.demonWillInput("blood_magic_test:input", "corrosive", 1.25, 3.0));
             recipe.addRequirement(Requirement.demonWillOutput("blood_magic_test:output", "destructive", 3.5, 20.0));
             Harness.captureEditedRecipe(recipe.build("blood-magic-test"), true);
+            Harness.captureImportedFactory(AltarRecipePool.create("blood_magic_test:altar", "title", "v1",
+                function(recipe, sourceId, minimumTier, lifeEssence, consumptionPerTick, drainPerTick) {
+                    return minimumTier <= 3 && lifeEssence > 0 && consumptionPerTick >= drainPerTick;
+                }));
             """, "blood_magic_requirements.zs");
         assertEquals("", compiled.diagnostics());
         Objects.requireNonNull(compiled.module().getMain()).run();
         var recipe = Objects.requireNonNull(Harness.editedRecipe).recipe();
+        assertTrue(Harness.importedFactories.getFirst().deferred());
         var display = DefaultRecipeDisplays.describe(recipe, new RecipeJeiDisplays());
         assertTrue(display.resources().isEmpty());
         assertEquals(5, display.bloodMagic().size());

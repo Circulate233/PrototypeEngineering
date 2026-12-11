@@ -52,7 +52,8 @@ public final class BloodMagicRequirements {
     public record DemonWill(WillType type, double amount, double limit, boolean output) {
         public DemonWill {
             Objects.requireNonNull(type);
-            if (!Double.isFinite(amount) || amount <= 0 || !Double.isFinite(limit) || limit < 0 || output && limit < amount)
+            if (!Double.isFinite(amount) || amount < 0 || !Double.isFinite(limit) || limit < 0
+                || amount == 0 && (output || limit == 0) || output && limit < amount)
                 throw new IllegalArgumentException("Invalid demon will quantity or balance limit");
         }
     }

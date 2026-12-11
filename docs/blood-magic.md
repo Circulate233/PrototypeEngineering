@@ -14,7 +14,7 @@
 
 ## 恶魔意志仓
 
-输入仓消耗自身区块的意志，输出仓向自身区块释放意志。同一区块、同一种意志共用余额与配方预留。支持 `default`、`corrosive`、`destructive`、`vengeful` 和 `steadfast`。输入需求可指定抽取后区块最少保留量，输出需求指定释放后区块内的上限。
+输入仓消耗自身区块的意志，输出仓向自身区块释放意志。同一区块、同一种意志共用余额与配方预留。支持 `default`、`corrosive`、`destructive`、`vengeful` 和 `steadfast`。输入需求可指定抽取后区块最少保留量。消耗量为零且保留量为正时只检查库存。输出需求指定释放后区块内的上限。
 
 两种意志仓共用 PE 普通机械外壳，侧面叠加血魔法原生灵域测量仪图标，并使用 PE 的输入或输出指示灯。图标在运行时从血魔法资源读取。
 
@@ -36,3 +36,29 @@ val declaredRecipe = recipe.build("v1");
 气血支持开工输入、逐 tick 输入与输出、完工输出四个字段。恶魔意志默认开工输入、完工输出。数量随实际并行数缩放，区块保留量与上限按整个区块判定。资源不足时使用 PE 当前阶段的阻塞处理。
 
 JEI 用虚弱气血宝珠显示 LP 输入，用贤者气血宝珠显示 LP 产出，用灵域测量仪显示相应种类的恶魔意志。时机、数量与区块限制显示在图标的提示中。
+
+## 导入配方池
+
+Java 从 `com.circulation.prototype_eng.api.recipe.importing.bloodmagic` 构造池。ZenScript 在 `mods.prototype_eng.recipe.importing.bloodmagic` 下用同名类的 `create` 方法创建池。首次读取才枚举血魔法登记的配方。创建回调接收可修改的配方和稳定的来源 ID，返回 `false` 排除该条。表中的参数接在 `recipe, sourceId` 之后。
+
+| 池 | 回调附加参数 | 默认转换 |
+| --- | --- | --- |
+| `AltarRecipePool` | `int minimumTier, int lifeEssence, int consumptionPerTick, int drainPerTick` | 保留原生物品匹配和总 LP。时长按总 LP 除以原始消耗速度向上取整。默认使用单输入池。 |
+| `AlchemyTableRecipePool` | `int minimumOrbTier, int lifeEssence, int durationTicks, String nativeRecipeClass, boolean requiresAdapter` | 导入原生 API 与旧式炼金桌注册表中的固定产物。保留原物品、时长和 LP。依赖实际材料计算的旧式配方由回调定义结果和相应条件。 |
+| `TartaricForgeRecipePool` | `double minimumWill, double willDrain` | 使用恶魔意志输入仓的默认意志，检查最低存量并扣除实际消耗。消耗为零时只检查存量。 |
+| `AlchemyArrayRecipePool` | `int durationTicks, String circleTexture, String effectId, boolean requiresAdapter` | 导入两套法阵注册表中的配方。固定产物保留原料和催化剂两个输入。世界效果由回调定义。 |
+| `BindingRecipePool` | `int durationTicks, String circleTexture, String effectId` | 导入束缚法阵的原料、催化剂、产物和 300 tick 时长。 |
+| `SacrificeCraftRecipePool` | `double healthRequired` | 提供原生献祭的物品输入输出。需要实体生命值的配方须由回调接入机器使用的消耗方式。 |
+| `LivingArmourDowngradeRecipePool` | `String upgradeId, int level, int upgradeCost, ItemStack key` | 提供仪式材料、触发物品和降级参数。ZenScript 的触发物品为 `IItemStack`。由回调定义产物或装备修改。 |
+
+祭坛和炼金桌默认在开工时一次扣除 LP。机器可在回调按最低祭坛阶位或宝珠阶位筛选配方。原生祭坛缺血时的进度损失保留为回调数据。需要回调适配的条目在省略回调时记录跳过原因。法阵纹理或效果 ID 缺失时对应参数为空字符串。来源注册表没有 Forge 配方 ID，PE 根据原始材料、产物和来源参数生成 ID。
+
+```zenscript
+import mods.prototype_eng.recipe.importing.bloodmagic.AltarRecipePool;
+
+val pool = AltarRecipePool.create("pack:blood_altar", "pool.pack.blood_altar", "v1",
+    function(recipe, sourceId, minimumTier, lifeEssence, consumptionPerTick, drainPerTick) {
+        return minimumTier <= 3;
+    });
+pool.register();
+```

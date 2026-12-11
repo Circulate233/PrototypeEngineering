@@ -8,6 +8,13 @@ public final class ImportedPoolTestCatalog {
 
     public static List<PoolType> types() {
         return List.of(
+            new PoolType("bloodmagic", "AltarRecipePool"),
+            new PoolType("bloodmagic", "AlchemyTableRecipePool"),
+            new PoolType("bloodmagic", "TartaricForgeRecipePool"),
+            new PoolType("bloodmagic", "AlchemyArrayRecipePool"),
+            new PoolType("bloodmagic", "BindingRecipePool"),
+            new PoolType("bloodmagic", "SacrificeCraftRecipePool"),
+            new PoolType("bloodmagic", "LivingArmourDowngradeRecipePool"),
             new PoolType("ic2", "BlastFurnaceRecipePool"),
             new PoolType("ic2", "BlockCutterRecipePool"),
             new PoolType("ic2", "CannerBottleRecipePool"),

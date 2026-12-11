@@ -87,7 +87,7 @@ Java 调用 `pool.poolType(RecipePoolType.SINGLE_INPUT)` 或 `pool.poolType(Reci
 
 ## 来源组与回调参数
 
-当前提供 74 个独立机器池，其中 44 个默认单输入，30 个默认通用池。完整类名、各池默认底层、Java/ZS 回调签名和专有规则见[机器配方池目录](machine-recipe-pools.md)。下表保留基础来源的参数说明。
+当前提供 81 个独立机器池，其中 45 个默认单输入，36 个默认通用池。完整类名、各池默认底层、Java/ZS 回调签名和专有规则见[机器配方池目录](machine-recipe-pools.md)。下表保留基础来源的参数说明。
 
 Java 构造器参数为 `(ResourceLocation id, String titleKey)`，可加创建回调；ZS `create` 参数为
 `(String id, String titleKey, String revision)`，可加对应回调。Java 和 ZS 的公开池类名相同。Java 使用各具体池的嵌套

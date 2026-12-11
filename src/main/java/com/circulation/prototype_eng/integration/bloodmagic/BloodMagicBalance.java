@@ -44,7 +44,7 @@ final class BloodMagicBalance {
         }
         double delta = supplied - taken;
         double next = current + delta;
-        return (taken == 0 || available >= taken + floor)
+        return (taken == 0 && floor == 0 || available >= taken + floor)
             && (supplied == 0 || occupied + delta <= ceiling)
             && Double.isFinite(next) && (delta == 0 || next != current);
     }

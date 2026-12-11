@@ -93,6 +93,10 @@ class BloodMagicBalanceTest {
         var balance = new BloodMagicBalance();
         assertNull(balance.reserve(access, 10.5, 0, 3, 20));
         assertNull(balance.reserve(access, 0, 8, 0, 20));
+        var presence = Objects.requireNonNull(balance.reserve(access, 0, 0, 12.75, Double.MAX_VALUE));
+        assertTrue(ResourceTransactions.commit(List.of(presence)));
+        assertEquals(12.75, holder.getWill(corrosive));
+        assertNull(balance.reserve(access, 0, 0, 13, Double.MAX_VALUE));
         var input = Objects.requireNonNull(balance.reserve(access, 9.75, 0, 3, 20));
         assertTrue(ResourceTransactions.commit(List.of(input)));
         assertEquals(3, holder.getWill(corrosive));

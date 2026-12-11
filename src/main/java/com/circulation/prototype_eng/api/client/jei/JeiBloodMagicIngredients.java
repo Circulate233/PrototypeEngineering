@@ -136,8 +136,10 @@ public final class JeiBloodMagicIngredients {
             var lines = new ObjectArrayList<String>();
             lines.add(HELPER.getDisplayName(ingredient));
             if (!ingredient.context().isEmpty()) {
-                String amount = ingredient.willType() == null ? (int) ingredient.amount() + " LP" : Double.toString(ingredient.amount());
-                lines.add((ingredient.role() == Role.INPUT ? JeiText.Consume : JeiText.Produce).getLocal(amount));
+                if (ingredient.amount() > 0) {
+                    String amount = ingredient.willType() == null ? (int) ingredient.amount() + " LP" : Double.toString(ingredient.amount());
+                    lines.add((ingredient.role() == Role.INPUT ? JeiText.Consume : JeiText.Produce).getLocal(amount));
+                }
                 for (var detail : ingredient.context()) lines.add(detail.local());
                 if (ingredient.willType() != null && ingredient.limit() != 0) {
                     var key = LANG + (ingredient.role() == Role.INPUT ? "minimum" : "maximum");

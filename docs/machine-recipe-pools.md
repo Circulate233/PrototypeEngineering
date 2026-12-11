@@ -1,11 +1,11 @@
 # 机器配方池目录
 
-当前提供 74 个独立池。Java 包为 `com.circulation.prototype_eng.api.recipe.importing.<modid>`，ZS 为
+当前提供 81 个独立池。Java 包为 `com.circulation.prototype_eng.api.recipe.importing.<modid>`，ZS 为
 `mods.prototype_eng.recipe.importing.<modid>`，两边公开池类名一致。每个实例独立，构造不读取来源；首次读取才转换。Java 使用构造器
 `(ResourceLocation id, String title[, OnCreate])`，ZS 使用 `create(id, title, revision[, callback])`。省略回调为
 null，不创建回调专用参数。下表均省略首个可编辑配方参数 recipe。
 
-SINGLE_INPUT 实际使用 SimpleRecipePool，GENERAL 使用 DefaultRecipePool。当前默认 44 个 SINGLE_INPUT、30 个
+SINGLE_INPUT 实际使用 SimpleRecipePool，GENERAL 使用 DefaultRecipePool。当前默认 45 个 SINGLE_INPUT、36 个
 GENERAL，根据来源的消耗主输入数量决定，多模式机器分别提供独立池。Java `pool.poolType(RecipePoolType.GENERAL)`、ZS
 `.poolType("general")` 可在首次读取前调整；也可改为 SINGLE_INPUT / `"single_input"`
 ，最终配方必须满足单主输入定义。公共辅助材料和非消耗存在条件独立于主输入。完整编辑与生命周期规则见 [配方导入](recipe-imports.md)。
@@ -15,6 +15,10 @@ GENERAL，根据来源的消耗主输入数量决定，多模式机器分别提�
 ## 星辉魔法
 
 `AltarRecipePool`、`InfusionRecipePool`、`GrindstoneRecipePool` 和 `TransmutationRecipePool` 默认使用 GENERAL。创建回调额外接收来源 ID。见[星辉魔法导入设备配方](astral-sorcery.md#导入设备配方)。
+
+## 血魔法
+
+血之祭坛默认使用 SINGLE_INPUT。炼金桌、灵魂熔炉、炼金法阵、束缚法阵、献祭合成和活化盔甲降级默认使用 GENERAL。池类、来源参数与脚本示例见[血魔法配方池](blood-magic.md#导入配方池)。
 
 ## 原版熔炉
 
