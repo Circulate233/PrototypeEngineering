@@ -100,6 +100,11 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         return Math.toIntExact(buffer.amount(key));
     }
 
+    @Override
+    public boolean hasFastRenderer() {
+        return true;
+    }
+
     private int transferMana(long requested, Actionable mode, boolean insert) {
         if (requested <= 0 || isInvalid() || world != null && world.isRemote && mode == Actionable.MODULATE) return 0;
         var storage = buffer;

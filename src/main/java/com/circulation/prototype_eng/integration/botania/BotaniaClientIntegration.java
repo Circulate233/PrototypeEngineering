@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Loader;
 import org.jetbrains.annotations.NotNull;
@@ -19,7 +20,9 @@ public final class BotaniaClientIntegration {
     }
 
     public static void registerRendering() {
-        ClientRegistry.bindTileEntitySpecialRenderer(ManaHatchTile.class, new ManaHatchRenderer());
+        var renderer = new ManaHatchRenderer();
+        ClientRegistry.bindTileEntitySpecialRenderer(ManaHatchTile.class, renderer);
+        MinecraftForge.EVENT_BUS.register(renderer);
         if (!Loader.isModLoaded("appbot")) AEKeyRendering.register(ManaKey.TYPE, ManaKey.class, new ManaRenderer());
     }
 

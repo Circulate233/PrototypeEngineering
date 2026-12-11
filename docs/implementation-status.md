@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-11 魔力仓体积渲染
+
+三类四级魔力仓继续使用 D 版方块和物品模型。仓内魔力使用 `H_window_rock` 的顶面和侧壁纹理，按已有的同步数据绘制一个顶面和四个侧面。液位在现有晶核底座之间升降，液体宽度沿用同级底座尺寸。侧壁从底部固定取样，液位变化时裁切上沿。液体统一提交给 Forge 的方块实体批次。
+
+离线 `build spotlessCheck` 通过。349 个测试组共 2,118 项全部通过，覆盖实际顶点缓冲区中的液面升降、侧壁裁切和底部 UV 固定。发布 JAR 中的 96 个原有魔力仓资源逐字节匹配工作树，两张新增液体纹理与 H 版来源一致。四个 Java 文件经本机 IDEA MCP 全级检查，错误、警告和弱警告均为零，指定文件构建通过。离线预览为 `build/mana-volume-preview.png`，日志为 `build/mana-volume-final.log`。游戏内表现待实测。
+
 ## 2026-12-11 Ender IO 配方池
 
 接入 Ender IO 5.3.72 和 EnderCore 0.5.78 的可选编译依赖，新增 16 个 Java 与 ZenScript 设备池。附魔器创建回调给出 `xpLevelCost`，灵魂绑定器创建回调给出 `xpPointCost`。设备映射和默认经验扣除方式见 [Ender IO 配方池](ender-io-recipe-pools.md)。
