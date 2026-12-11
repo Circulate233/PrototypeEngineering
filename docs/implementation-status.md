@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-11 专用服务端启动修复
+
+发布运行测试把 Revo Font 和 Revo UI 从共用目录复制到专用服务端。Revo UI 的 Mixin 插件在转换 `CommandHandler` 时调用 Revo Font 的 `NfrMixinConfig`，缺少 ModularUI UF 3.3.0 提供的 `cc.sirrus.modernconfig.api.MixinConfig`，最终导致 `ServerCommandManager` 无法加载。三个模组改由同一个客户端依赖配置管理，开发客户端和 CI 客户端均一次装载三者。共用运行测试目录继续存放服务端和客户端都需要的模组。
+
+Java 25 下 `build spotlessCheck` 通过，346 个测试组的 2,135 项测试全通过。已核对运行测试目录和生成的开发启动脚本，三个 JAR 只出现在客户端列表，共用目录有 24 个 JAR。客户端版 ModularUI UF JAR 包含所需类。两份 Gradle 脚本经 IDEA MCP 全级检查，无错误和弱警告，`extra.gradle` 保留两条已有的返回值检查警告。IDEA 指定文件构建通过。日志为 `build/ci-client-mod-staging.log` 和 `build/ci-client-mod-staging-final.log`。专用服务端启动仍待 CI 复验。
+
 ## 2026-12-11 机器主页面信息行
 
 默认机器界面提供 `MachineGuiInfoEvent`。声明机器时可按事件类注册，也可按已声明机器 ID 注册追加行。服务端在容器读取点收集当前查看者的内容，通过 AE 文本包同步。客户端按字体换行，正文超过可见行数时启用独立 AE 滑块。见[主页面信息行](machine-gui.md#主页面信息行)。

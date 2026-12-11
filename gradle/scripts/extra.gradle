@@ -444,6 +444,7 @@ tasks.register('stageRuntimeTestClientMods', Sync) {
     from(runtimeTestSupportDir) {
         include '*.jar'
     }
+    from(configurations.clientRuntimeMods)
     into(runtimeTestClientModsDir)
     include '*.jar'
     duplicatesStrategy = DuplicatesStrategy.FAIL

@@ -1,10 +1,21 @@
 apply from: 'gradle/scripts/helpers.gradle'
 apply from: 'gradle/scripts/crafttweaker.gradle'
 
-// Concrete GUIs use AEBaseGui. Keep ModularUI out of every project configuration, including
-// development/runtime classpaths and any future transitive mod dependency.
-configurations.configureEach {
-    exclude group: 'com.cleanroommc', module: 'modularui'
+configurations {
+    clientRuntimeMods {
+        canBeConsumed = false
+    }
+}
+
+sourceSets {
+    clientDevelopment {
+        runtimeClasspath = sourceSets.main.runtimeClasspath + configurations.clientRuntimeMods
+    }
+}
+
+mcpForge.runs.named('client') {
+    sourceSet.set(sourceSets.clientDevelopment)
+    additionalDiscoveryPaths.from(configurations.clientRuntimeMods)
 }
 
 dependencies {
@@ -13,8 +24,9 @@ dependencies {
         transitive = false
     }
     modImplementation 'mezz:jei:4.35.1'
-    modRuntimeOnly 'curse.maven:revo-font-1617673:10161856'
-    modRuntimeOnly("curse.maven:revo-ui-1620532:10163837")
+    clientRuntimeMods 'curse.maven:modularui-uf-1663175:10158675'
+    clientRuntimeMods 'curse.maven:revo-font-1617673:10161856'
+    clientRuntimeMods 'curse.maven:revo-ui-1620532:10163837'
     modRuntimeOnly 'curse.maven:fugue-1005815:8878028'
     modRuntimeOnly 'curse.maven:scalar-legacy-1235372:6842491'
     modRuntimeOnly 'org.scala-lang:scala-library:2.12.20'

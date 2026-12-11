@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-11 Revo Font、Revo UI 和对应版本的 ModularUI UF 统一由客户端开发运行和客户端 CI 装载。见[专用服务端启动修复](implementation-status.md#2026-12-11-专用服务端启动修复)。
+
 - 2026-12-11 默认机器主页面支持 Java 与 ZenScript 事件追加动态信息。右侧正文自动换行，超出可见范围时显示独立 AE 滑块。入口为[主页面信息行](machine-gui.md#主页面信息行)和[验证记录](implementation-status.md#2026-12-11-机器主页面信息行)。
 
 - 2026-12-11 增加 12 个 AE2 Supergiant Java 与 ZenScript 配方池，覆盖主要设备、世界转化、石英切割和元件加工。见 [AE2 配方池](ae2-recipe-pools.md)和[验证记录](implementation-status.md#2026-12-11-ae2-supergiant-配方池)。
