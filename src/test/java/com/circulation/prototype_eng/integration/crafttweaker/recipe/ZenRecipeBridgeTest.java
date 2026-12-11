@@ -50,6 +50,12 @@ import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentData;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenResourceKey;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenInscriberImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenInscriberRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenCrystalAssemblerImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenCrystalAssemblerRecipePool;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenEntropyImportCallback;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.ae2.ZenEntropyRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.astralsorcery.ZenAltarRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarImportCallback;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.botania.ZenPetalApothecaryImportCallback;
@@ -194,6 +200,7 @@ class ZenRecipeBridgeTest {
         }
         for (var type : List.of(ZenRecipeBuilder.class, ZenRecipeCreateCallback.class,
             ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
+            ZenInscriberImportCallback.class, ZenCrystalAssemblerImportCallback.class, ZenEntropyImportCallback.class,
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
             ZenNuclearImportCallback.class, ZenMeltingImportCallback.class,
             ZenInfusionImportCallback.class, ZenInsolatorImportCallback.class, ZenAstralImportCallback.class, ZenAltarImportCallback.class,
@@ -204,7 +211,8 @@ class ZenRecipeBridgeTest {
             ZenParallelismSelection.class, ZenParallelismCallback.class))
             registry.registerNativeClass(type);
         registry.registerNativeClass(com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.bloodmagic.ZenAltarRecipePool.class);
-        for (var type : List.of(ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
+        for (var type : List.of(ZenInscriberRecipePool.class, ZenCrystalAssemblerRecipePool.class, ZenEntropyRecipePool.class,
+            ZenFurnaceRecipePool.class, ZenCompressorRecipePool.class, ZenMaceratorRecipePool.class,
             ZenAlloyFurnaceRecipePool.class, ZenInfuserRecipePool.class, ZenChemicalReactorRecipePool.class, ZenMelterRecipePool.class,
             ZenMeltingRecipePool.class, ZenAlloyRecipePool.class, ZenInfusionRecipePool.class,
             ZenInsolatorRecipePool.class, ZenInsolatorTreeRecipePool.class, ZenAltarRecipePool.class, ZenLightwellRecipePool.class,
@@ -312,6 +320,33 @@ class ZenRecipeBridgeTest {
         assertSame(ProcessResult.SUCCESS, completed.tick());
         assertEquals(output.amount(), stock.availableAmount(output.what()));
         assertEquals(0, energy.storedEnergy());
+    }
+
+    @Test
+    void aeMachineFactoriesAcceptTypedCallbacksWithoutReadingTheRegistries() throws Exception {
+        Harness.importedFactories.clear();
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.importing.ae2.InscriberRecipePool;
+            import mods.prototype_eng.recipe.importing.ae2.CrystalAssemblerRecipePool;
+            import mods.prototype_eng.recipe.importing.ae2.EntropyRecipePool;
+            import tests.prototype_eng.Harness;
+            Harness.captureImportedFactory(InscriberRecipePool.create("pack:press", "pool.pack.press", "v1",
+                function(recipe, sourceId, mode, energyFePerTick, top, middle, bottom) {
+                    return mode == "press" && middle.length > 0 && energyFePerTick > 0;
+                }));
+            Harness.captureImportedFactory(CrystalAssemblerRecipePool.create("pack:assembler", "pool.pack.assembler", "v1",
+                function(recipe, sourceId, fluid, amount, itemAmounts, energyFePerTick) {
+                    return fluid == "water" && amount > 0 && itemAmounts.length > 0;
+                }));
+            Harness.captureImportedFactory(EntropyRecipePool.create("pack:entropy", "pool.pack.entropy", "v1",
+                function(recipe, sourceId, mode, input, output, inputFluid, outputFluid, requiresAdapter) {
+                    return !requiresAdapter && mode == "cool";
+                }));
+            """, "ae2_recipe_pools.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        assertEquals(3, Harness.importedFactories.size());
+        assertTrue(Harness.importedFactories.stream().allMatch(ZenRecipePool::deferred));
     }
 
     @Test

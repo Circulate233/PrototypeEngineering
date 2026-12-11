@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-11 增加 12 个 AE2 Supergiant Java 与 ZenScript 配方池，覆盖主要设备、世界转化、石英切割和元件加工。见 [AE2 配方池](ae2-recipe-pools.md)和[验证记录](implementation-status.md#2026-12-11-ae2-supergiant-配方池)。
+
 - 2026-12-11 生命源质仓将 M2 仓体与六阶宝珠分开烘焙，第三方宝珠按实际宝珠等级选用相同外观。见[生命源质仓](blood-magic.md#生命源质仓)和[验证记录](implementation-status.md#2026-12-11-生命源质仓模型分离)。
 
 - 2026-12-11 星辉魔法补齐五个导入池的设备参数，加入光井，支持祭坛物品升级与原生水晶、装备类动态产物。见[星辉魔法配方池](astral-sorcery.md#导入设备配方)和[验证记录](implementation-status.md#2026-12-11-星辉魔法配方池补充)。

@@ -8,6 +8,18 @@ public final class ImportedPoolTestCatalog {
 
     public static List<PoolType> types() {
         return List.of(
+            new PoolType("ae2", "InscriberRecipePool"),
+            new PoolType("ae2", "ChargerRecipePool"),
+            new PoolType("ae2", "CrystalAssemblerRecipePool"),
+            new PoolType("ae2", "CrystalFixerRecipePool"),
+            new PoolType("ae2", "CondenserRecipePool"),
+            new PoolType("ae2", "FluidTransformRecipePool"),
+            new PoolType("ae2", "ExplosionTransformRecipePool"),
+            new PoolType("ae2", "EntropyRecipePool"),
+            new PoolType("ae2", "CraftingUnitUpgradeRecipePool"),
+            new PoolType("ae2", "QuartzCuttingRecipePool"),
+            new PoolType("ae2", "StorageCellUpgradeRecipePool"),
+            new PoolType("ae2", "StorageCellDisassemblyRecipePool"),
             new PoolType("astralsorcery", "AltarRecipePool"),
             new PoolType("astralsorcery", "InfusionRecipePool"),
             new PoolType("astralsorcery", "GrindstoneRecipePool"),

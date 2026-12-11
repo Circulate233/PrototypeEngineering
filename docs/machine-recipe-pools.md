@@ -1,16 +1,20 @@
 # 机器配方池目录
 
-当前提供 95 个独立池。Java 包为 `com.circulation.prototype_eng.api.recipe.importing.<modid>`，ZS 为
+当前提供 107 个独立池。Java 包为 `com.circulation.prototype_eng.api.recipe.importing.<modid>`，ZS 为
 `mods.prototype_eng.recipe.importing.<modid>`，两边公开池类名一致。每个实例独立，构造不读取来源；首次读取才转换。Java 使用构造器
 `(ResourceLocation id, String title[, OnCreate])`，ZS 使用 `create(id, title, revision[, callback])`。省略回调为
 null，不创建回调专用参数。下表均省略首个可编辑配方参数 recipe。
 
-SINGLE_INPUT 实际使用 SimpleRecipePool，GENERAL 使用 DefaultRecipePool。当前默认 46 个 SINGLE_INPUT、49 个
+SINGLE_INPUT 实际使用 SimpleRecipePool，GENERAL 使用 DefaultRecipePool。当前默认 48 个 SINGLE_INPUT、59 个
 GENERAL，根据来源的消耗主输入数量决定，多模式机器分别提供独立池。Java `pool.poolType(RecipePoolType.GENERAL)`、ZS
 `.poolType("general")` 可在首次读取前调整；也可改为 SINGLE_INPUT / `"single_input"`
 ，最终配方必须满足单主输入定义。公共辅助材料和非消耗存在条件独立于主输入。完整编辑与生命周期规则见 [配方导入](recipe-imports.md)。
 
 外部底层通过 `RecipePoolType.register(typeId, factory)` 注册，Java 传入返回类型，ZS 使用 `.poolType("addon:custom")`。内置常量也通过同一注册表提供，完整 ID 为 `prototype_eng:single_input` 和 `prototype_eng:general`。注册及查询不读取来源，导入池可在首次初始化前选择外部工厂，详细签名与参数见[选择实际底层池](recipe-imports.md#选择实际底层池)。
+
+## AE2 Supergiant
+
+压印器、充能器、水晶装配器、水晶修复器、物质聚合器、两种世界转化、熵变、石英切割、合成单元升级及存储元件升级、拆解均有独立的 Java 与 ZenScript 入口。见 [AE2 配方池与回调](ae2-recipe-pools.md)。
 
 ## 星辉魔法
 
