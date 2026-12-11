@@ -26,6 +26,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +36,7 @@ import java.util.StringJoiner;
 public final class JeiEnvironmentIngredients {
     private static final IIngredientType<Environment> TYPE = () -> Environment.class;
     private static final ResourceLocation ATLAS = new ResourceLocation(Tags.MOD_ID, "textures/gui/jei_environment.png");
+    private static final ResourceLocation PORTAL_TEXTURE = new ResourceLocation("minecraft", "textures/blocks/portal.png");
     private static final Helper HELPER = new Helper();
     private static final Renderer RENDERER = new Renderer();
     private static boolean registered;
@@ -123,7 +125,7 @@ public final class JeiEnvironmentIngredients {
             switch (ingredient.condition().kind()) {
                 case BIOME -> sprite(minecraft, x, y, 0, 1);
                 case HEIGHT -> sprite(minecraft, x, y, 1, 1);
-                case DIMENSION -> sprite(minecraft, x, y, 2, 1);
+                case DIMENSION -> portal(minecraft, x, y);
                 case CLEAR -> sprite(minecraft, x, y, 3, 1);
                 case RAIN -> sprite(minecraft, x, y, 4, 1);
                 case THUNDER -> sprite(minecraft, x, y, 5, 1);
@@ -140,6 +142,28 @@ public final class JeiEnvironmentIngredients {
         private static void sprite(Minecraft minecraft, int x, int y, int column, int row) {
             minecraft.getTextureManager().bindTexture(ATLAS);
             Gui.drawModalRectWithCustomSizedTexture(x, y, column * 16, row * 16, 16, 16, 128, 32);
+        }
+
+        private static void portal(Minecraft minecraft, int x, int y) {
+            long tick = minecraft.world == null ? 0 : minecraft.world.getTotalWorldTime();
+            int frame = Math.floorMod(tick, 32);
+            minecraft.getTextureManager().bindTexture(PORTAL_TEXTURE);
+
+            boolean blending = GL11.glIsEnabled(GL11.GL_BLEND);
+            int sourceRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+            int destinationRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+            int sourceAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+            int destinationAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+            try {
+                GlStateManager.enableBlend();
+                GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+                GlStateManager.color(1, 1, 1, .8f);
+                Gui.drawModalRectWithCustomSizedTexture(x, y, 0, frame * 16, 16, 16, 16, 512);
+            } finally {
+                GlStateManager.color(1, 1, 1, 1);
+                GlStateManager.tryBlendFuncSeparate(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha);
+                if (!blending) GlStateManager.disableBlend();
+            }
         }
 
         @Override
