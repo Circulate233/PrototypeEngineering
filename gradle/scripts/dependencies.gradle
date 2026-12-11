@@ -13,6 +13,10 @@ dependencies {
         transitive = false
     }
     modImplementation 'mezz:jei:4.35.1'
+    modRuntimeOnly 'curse.maven:fugue-1005815:8878028'
+    modRuntimeOnly 'curse.maven:scalar-legacy-1235372:6842491'
+    modRuntimeOnly 'org.scala-lang:scala-library:2.12.20'
+    modRuntimeOnly 'org.scala-lang:scala-reflect:2.12.20'
     modCompileOnly('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     modCompileOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
     modRuntimeOnly('curse.maven:applied-flux-supergiant-1779410:9402938') { transitive = false }
