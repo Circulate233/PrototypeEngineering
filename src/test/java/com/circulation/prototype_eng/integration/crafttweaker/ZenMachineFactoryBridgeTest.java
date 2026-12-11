@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.integration.crafttweaker;
 import ae2.api.stacks.AEKeyTypes;
 import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.api.data.DataComponents;
+import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -11,6 +12,7 @@ import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.component.MachineScheduling;
 import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
@@ -35,6 +37,7 @@ import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipe;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeBindings;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipePool;
 import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenResource;
+import com.circulation.prototype_eng.integration.crafttweaker.text.ZenText;
 import com.circulation.prototype_eng.testsupport.TestResources;
 import crafttweaker.api.data.IData;
 import crafttweaker.zenscript.expand.ExpandAnyDict;
@@ -47,6 +50,9 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.nbt.NBTTagInt;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 import stanhebben.zenscript.ZenModule;
@@ -251,7 +257,42 @@ class ZenMachineFactoryBridgeTest {
         assertTrue(data.getBool("empty", false));
     }
 
-    @SuppressWarnings("SameParameterValue") // A reusable real compiler fixture has one focused script here.
+    @Test
+    void compiledGuiHandlersAppendLiteralAndTranslatedLinesFromMachineState() throws Exception {
+        Harness.machines.clear();
+        var module = compile("""
+            import mods.prototype_eng.MachineType;
+            import mods.prototype_eng.MachineGuiInfoEvent;
+            import mods.prototype_eng.text.Text;
+            import tests.prototype_eng.FactoryHarness;
+            FactoryHarness.machine(MachineType.create("test:gui", "test.gui", "test:shape").componentData()
+                .onGuiInfo(function(event as MachineGuiInfoEvent) {
+                    event.addLine("First");
+                })
+                .onGuiInfo(function(event as MachineGuiInfoEvent) {
+                    event.addLine(Text.translate("test.gui.total", [event.controller.data.getString("total", "")]).color("aqua"));
+                }));
+            MachineType.onGuiInfo("test:gui", function(event as MachineGuiInfoEvent) {
+                event.addLine("Extension");
+            });
+            """);
+        Objects.requireNonNull(module.getMain()).run();
+        var assembly = Harness.machines.getFirst().buildAssembly("v1");
+        var owner = assembly.create(new Host(assembly.type()), new MachineLifecycleRegistry());
+        new ZenControllerContext(owner).data().setString("total", "47");
+        var lines = new ObjectArrayList<ITextComponent>();
+        var event = new MachineGuiInfoEvent(owner, null, lines::add);
+        assembly.type().dispatchEvent(event);
+        assertEquals("First", lines.getFirst().getUnformattedText());
+        var translated = assertInstanceOf(TextComponentTranslation.class, lines.getLast());
+        assertEquals("test.gui.total", translated.getKey());
+        assertEquals("47", translated.getFormatArgs()[0]);
+        assertEquals(TextFormatting.AQUA, translated.getStyle().getColor());
+        MachineGuiRegistry.infoHandlers(assembly.type().id()).getFirst().accept(event);
+        assertEquals("Extension", lines.getLast().getUnformattedText());
+    }
+
+    @SuppressWarnings("SameParameterValue") // A reusable real compiler fixture.
     private ZenModule compile(String script) throws Exception {
         var output = new ByteArrayOutputStream();
         var environment = new GenericCompileEnvironment();
@@ -259,6 +300,7 @@ class ZenMachineFactoryBridgeTest {
         for (var type : List.of(ZenMachineType.class, ZenMachineFactory.class, ZenMachineComponent.class,
             ZenControllerContext.class, ZenControllerInventorySize.class, ZenComponentData.class, ZenControllerSlotVisitor.class,
             ZenResourceKey.class, ZenControllerInventoryCallback.class, ZenResource.class,
+            ZenMachineGuiInfoEvent.class, ZenMachineGuiInfoHandler.class, ZenText.class,
             ZenRecipeBindings.class, ZenRecipe.class, ZenRecipePool.class, ZenParallelismSelection.class, ZenParallelismCallback.class, IData.class, Harness.class))
             registry.registerNativeClass(type);
         for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))

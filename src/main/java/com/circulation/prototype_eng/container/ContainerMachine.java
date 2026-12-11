@@ -6,8 +6,10 @@ import ae2.container.guisync.GuiSync;
 import ae2.container.slot.AppEngSlot;
 import ae2.helpers.InventoryAction;
 import ae2.helpers.externalstorage.GenericStackInv;
+import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -15,6 +17,7 @@ import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Native controller resources, player inventory and the joined machine status snapshot.
@@ -29,9 +32,12 @@ public final class ContainerMachine extends AEBaseContainer {
     public MachineGuiSnapshot snapshot = MachineGuiSnapshot.EMPTY;
     @GuiSync(1)
     public int availableInventorySlots;
+    @GuiSync(2)
+    private MachineGuiInfo guiInfo = MachineGuiInfo.EMPTY;
     private int requestedOffset;
     private int visibleRows = MachineGuiSnapshot.MAX_ROWS;
     private boolean captureQueued;
+    private boolean infoCaptureFailed;
 
     public ContainerMachine(InventoryPlayer player, MachineControllerHost tile) {
         super(player, tile.blockEntity());
@@ -88,6 +94,10 @@ public final class ContainerMachine extends AEBaseContainer {
 
     public void requestView(int offset, int rows) {
         sendClientAction(VIEW, new View(offset, rows));
+    }
+
+    public MachineGuiInfo guiInfo() {
+        return guiInfo;
     }
 
     @Override
@@ -147,12 +157,31 @@ public final class ContainerMachine extends AEBaseContainer {
                     snapshot = machine == null || !machine.active() ? MachineGuiSnapshot.unavailable(tile.formed(), tile.type().structureId().toString(),
                         lifecycle == null ? null : lifecycle.structureMismatchPosition())
                         : MachineGuiSnapshot.capture(machine, requestedOffset, visibleRows);
+                    captureInfo(machine);
                 } finally {
                     captureQueued = false;
                 }
             });
         }
         super.broadcastChanges();
+    }
+
+    private void captureInfo(@Nullable MachineInstance machine) {
+        if (machine == null) {
+            guiInfo = MachineGuiInfo.EMPTY;
+            infoCaptureFailed = false;
+            return;
+        }
+        var type = tile.type();
+        try {
+            guiInfo = MachineGuiInfo.capture(type, machine, getPlayer());
+            infoCaptureFailed = false;
+        } catch (RuntimeException failure) {
+            if (!infoCaptureFailed)
+                PrototypeEngineering.LOGGER.error("Failed to collect GUI information for machine {} at {}", type.id(), tile.blockEntity().getPos(), failure);
+            infoCaptureFailed = true;
+            guiInfo = MachineGuiInfo.EMPTY;
+        }
     }
 
     /**

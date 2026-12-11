@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.integration.crafttweaker;
 
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
+import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
 import com.circulation.prototype_eng.api.machine.ComputerController;
 import com.circulation.prototype_eng.api.machine.DataCenterController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -9,6 +10,7 @@ import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.NetworkCenterController;
 import com.circulation.prototype_eng.api.machine.ResearchStationController;
 import com.circulation.prototype_eng.api.machine.event.MachineEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
 import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
@@ -471,6 +473,18 @@ public final class ZenMachineType {
         open();
         builder.onEvent(MachineLifecycleEvent.ControllerBroken.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
         return this;
+    }
+
+    @ZenMethod
+    public ZenMachineType onGuiInfo(ZenMachineGuiInfoHandler handler) {
+        open();
+        builder.onEvent(MachineGuiInfoEvent.class, event -> handler.handle(new ZenMachineGuiInfoEvent(event)));
+        return this;
+    }
+
+    @ZenMethod
+    public static void onGuiInfo(String machineId, ZenMachineGuiInfoHandler handler) {
+        MachineGuiRegistry.registerInfo(new ResourceLocation(machineId), event -> handler.handle(new ZenMachineGuiInfoEvent(event)));
     }
 
     @ZenMethod

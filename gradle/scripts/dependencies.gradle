@@ -13,6 +13,8 @@ dependencies {
         transitive = false
     }
     modImplementation 'mezz:jei:4.35.1'
+    modRuntimeOnly 'curse.maven:revo-font-1617673:10161856'
+    modRuntimeOnly("curse.maven:revo-ui-1620532:10163837")
     modRuntimeOnly 'curse.maven:fugue-1005815:8878028'
     modRuntimeOnly 'curse.maven:scalar-legacy-1235372:6842491'
     modRuntimeOnly 'org.scala-lang:scala-library:2.12.20'

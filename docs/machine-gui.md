@@ -18,6 +18,31 @@
 
 对照 PM 的 [DefaultMachineUI.kt](F:/clone/PrototypeMachinery/src/main/kotlin/client/gui/DefaultMachineUI.kt)：其七行工位列表与玩家背包是实际功能；`buildGridSlots` 的 4×4 区域新建临时 `ItemStackHandler`，`Status: Idle` 是固定文本，扩展页只含占位说明。当前默认 GUI 展示真实状态，4×4区域现已接入控制器持久化通用库存，不再创建临时占位库存。PM 的 [DefaultMachineUIBindings.kt](F:/clone/PrototypeMachinery/src/main/kotlin/impl/ui/binding/DefaultMachineUIBindings.kt) 为旧 bindKey/脚本 GUI 服务；本项目扩展改用 Java 容器与 screen，不迁入字符串绑定运行时。
 
+## 主页面信息行
+
+默认控制器的右侧正文可通过 `MachineGuiInfoEvent` 追加信息。标题固定在顶部，正文状态和追加行使用同一个可滚动区域。较长的文本会按可用宽度换行，正文超过十个显示行时出现 AE 滑块。鼠标滚轮在右侧信息区移动正文，也可拖动滑块到末尾。左侧工位列表有自己的滚动位置。
+
+在 Java 声明机器时使用 `MachineType.Builder.onEvent(MachineGuiInfoEvent.class, handler)`。扩展已声明的机器可在初始化时调用 `MachineGuiRegistry.registerInfo(machineId, handler)`。机器自身的监听器先执行，按 ID 注册的监听器随后按注册顺序执行。
+
+```java
+builder.onEvent(MachineGuiInfoEvent.class, event ->
+    event.addLine(new TextComponentTranslation("gui.pack.machine_temperature", readTemperature(event.machine()))));
+```
+
+启动 ZenScript 使用 `machine.onGuiInfo(handler)` 声明机器自己的监听器，或用 `MachineType.onGuiInfo(machineId, handler)` 扩展已有机器。事件提供 `controller` 和当前查看玩家 `viewer`。两侧 API 的 `addLine` 都支持直接传入字符串或本地化文本组件。
+
+```zenscript
+import mods.prototype_eng.MachineType;
+import mods.prototype_eng.MachineGuiInfoEvent;
+import mods.prototype_eng.text.Text;
+
+MachineType.onGuiInfo("pack:reactor", function(event as MachineGuiInfoEvent) {
+    event.addLine(Text.translate("gui.pack.machine_readout").color("aqua"));
+});
+```
+
+服务端在默认容器打开且机器实例可用时采集正文。回调在机器工作线程完成后的读取点执行，每次从空的追加行开始，回调内只读取机器和世界状态。追加行通过独立的 AE 容器同步字段发送，客户端负责翻译和换行。编码结果相同时不重复发送，追加字段最多使用 64 KiB。
+
 ## 控制器库存
 
 默认控制器左下角提供16个 AE 通用资源格。`controllerInventorySlots(int)` 设置开放数量，默认0；函数重载按当前机器计算，优先于固定值。函数缺失、被设为null、机器尚未装配或已注销时使用固定值；合法范围为0到16，越界抛出IllegalArgumentException。动态函数在服务端工作线程结束后的边界执行，必须只读取状态，禁止修改机器、库存或世界。

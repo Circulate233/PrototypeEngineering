@@ -352,6 +352,8 @@ ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, 
 
 `MachineGuiRegistry.register(typeId, factory)` 在双方初始化时注册公共侧容器；客户端用 `MachineScreenRegistry.register(typeId, containerClass, factory)` 注册匹配屏幕。容器直接继承 `AEBaseContainer`，屏幕直接继承 `AEBaseGui`。默认普通机器、中心、计算机和研究站已经使用对应容器与屏幕，自定义界面只注册需要覆盖的类型。
 
+默认机器正文可用 `MachineType.Builder.onEvent(MachineGuiInfoEvent.class, handler)` 或 `MachineGuiRegistry.registerInfo(typeId, handler)` 追加信息。`event.addLine` 接收字符串或 `ITextComponent`。事件在服务端界面的读取点提供当前机器和查看者。[主页面信息行](docs/machine-gui.md#主页面信息行)
+
 `MachineRenderRegistrationEvent` 在客户端 postInit 派发，通过 `event.bindings()` 的 `bindMachine/bindComponent/bindStructure` 分别绑定机器、实际组件和结构；提前声明可用 `ClientRenderDeclarations.register`。返回的 `Registration` 可以关闭绑定，旧句柄不能删除后续替换的新绑定。该 bindings 的 `view()` Map 只读，使用同一 bindings 的 `current(view)` 检查实际视图身份。必须把屏幕、原生渲染器、GL 调用和 JEI 类限制在客户端加载。
 
 `GeckoModelBinding.layers` 和 `MachineAnimationState` 发布的层列表在请求、快照或派生缓存仍被保留期间必须保持不变。未提供 animation 资源时不应用动画层；否则选择顺序为层列表非空的 `MachineAnimationState`、数据多层键、数据单层键、声明 layers、默认动画名，后面的层覆盖冲突骨骼通道。模型 offset 随机器朝向变换，yOffset 沿世界 Y 添加。`MachineRenderSnapshot`、预览模型的 cells/BOM/occurrences 和 occurrence 路径只读交付，禁止在构造器、getter 或每帧重复复制。

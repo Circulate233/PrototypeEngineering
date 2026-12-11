@@ -40,6 +40,8 @@ machine.controllerInventorySlots(function(controller as ControllerContext) as in
 machine.register("v1");
 ```
 
+`machine.onGuiInfo(handler)` 为所声明机器的默认主页面追加信息。用 `MachineType.onGuiInfo(machineId, handler)` 扩展已有机器。处理器接收 `MachineGuiInfoEvent`，可读取 `controller` 和 `viewer`，并用 `addLine(String)` 或 `addLine(Text)` 在正文追加信息。[主页面信息行用例](docs/machine-gui.md#主页面信息行)
+
 `onControllerInsert(callback)` 与 `onControllerExtract(callback)` 分别注册置入和取出回调，参数均为 `(controller as ControllerContext, key as ResourceKey, amount as long, slot as int)`，触发规则与Java相同：
 
 ```zenscript

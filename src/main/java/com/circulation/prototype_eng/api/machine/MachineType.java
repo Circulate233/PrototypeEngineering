@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.api.machine.event.ControllerInventoryCallba
 import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
+import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
@@ -46,6 +47,7 @@ import java.util.function.ToIntFunction;
  */
 public final class MachineType {
     private final List<Consumer<MachineEvent>> machineEvents;
+    private final boolean guiInfoHandlers;
     private final List<Consumer<NetworkDeviceEvent>> networkEvents;
     private final List<ComputerInputRecipe> computerInputRecipes;
     private final ResourceLocation id;
@@ -76,6 +78,7 @@ public final class MachineType {
 
     private MachineType(Builder builder) {
         machineEvents = List.copyOf(builder.machineEvents);
+        guiInfoHandlers = builder.guiInfoHandlers;
         networkEvents = builder.networkEvents;
         computerInputRecipes = builder.computerInputRecipes;
         id = builder.id;
@@ -132,6 +135,10 @@ public final class MachineType {
 
     public boolean hasMachineEvents() {
         return !machineEvents.isEmpty();
+    }
+
+    public boolean hasGuiInfoHandlers() {
+        return guiInfoHandlers;
     }
 
     public void dispatchEvent(MachineEvent event) {
@@ -240,6 +247,7 @@ public final class MachineType {
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
 
         private final List<Consumer<MachineEvent>> machineEvents = new ObjectArrayList<>();
+        private boolean guiInfoHandlers;
         private final ResourceLocation id;
         private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
         private final LocalizationEnum displayName;
@@ -282,6 +290,7 @@ public final class MachineType {
         @SuppressWarnings("UnusedReturnValue")
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, Consumer<E> handler) {
             if (machineEvents.isEmpty()) component(MachineEventHandlers.TYPE);
+            guiInfoHandlers |= eventType.isAssignableFrom(MachineGuiInfoEvent.class);
             machineEvents.add(event -> {
                 if (eventType.isInstance(event)) handler.accept(eventType.cast(event));
             });

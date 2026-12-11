@@ -1,0 +1,93 @@
+package com.circulation.prototype_eng.container;
+
+import ae2.container.guisync.PacketWritable;
+import ae2.text.TextComponents;
+import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.MachineType;
+import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.text.ITextComponent;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+
+public final class MachineGuiInfo implements PacketWritable {
+    private static final int MAX_BYTES = 64 * 1024;
+    public static final MachineGuiInfo EMPTY = new MachineGuiInfo(new byte[0]);
+    private final byte[] encoded;
+    private final List<ITextComponent> lines;
+
+    private MachineGuiInfo(byte[] encoded) {
+        this.encoded = encoded;
+        this.lines = List.of();
+    }
+
+    @SuppressWarnings("unused") // AE2 GuiSync constructs its client value from the packet.
+    public MachineGuiInfo(ByteBuf data) {
+        var packet = new PacketBuffer(data);
+        int length = packet.readVarInt();
+        if (length < 0 || length > MAX_BYTES || length > packet.readableBytes())
+            throw new IllegalArgumentException("Invalid machine GUI information size: " + length);
+        this.encoded = new byte[length];
+        packet.readBytes(encoded);
+        if (length == 0) {
+            this.lines = List.of();
+        } else {
+            var payload = new PacketBuffer(Unpooled.wrappedBuffer(encoded));
+            try {
+                var result = new ObjectArrayList<ITextComponent>();
+                while (payload.isReadable())
+                    result.add(Objects.requireNonNull(TextComponents.readFromPacket(payload), "Machine GUI information line"));
+                this.lines = List.copyOf(result);
+            } finally {
+                payload.release();
+            }
+        }
+    }
+
+    static MachineGuiInfo capture(MachineType type, MachineInstance machine, EntityPlayer viewer) {
+        var handlers = MachineGuiRegistry.infoHandlers(type.id());
+        if (!type.hasGuiInfoHandlers() && handlers.isEmpty()) return EMPTY;
+        machine.requirePersistenceBoundary();
+        var lines = new ObjectArrayList<ITextComponent>();
+        var event = new MachineGuiInfoEvent(machine, viewer, lines::add);
+        if (type.hasGuiInfoHandlers()) type.dispatchEvent(event);
+        for (int i = 0; i < handlers.size(); i++) handlers.get(i).accept(event);
+        if (lines.isEmpty()) return EMPTY;
+        var payload = new PacketBuffer(Unpooled.buffer(256, MAX_BYTES));
+        try {
+            for (int i = 0; i < lines.size(); i++) TextComponents.writeToPacket(payload, lines.get(i));
+            byte[] encoded = new byte[payload.readableBytes()];
+            payload.readBytes(encoded);
+            return new MachineGuiInfo(encoded);
+        } finally {
+            payload.release();
+        }
+    }
+
+    public List<ITextComponent> lines() {
+        return lines;
+    }
+
+    @Override
+    public void writeToPacket(ByteBuf data) {
+        new PacketBuffer(data).writeVarInt(encoded.length);
+        data.writeBytes(encoded);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other || other instanceof MachineGuiInfo info && Arrays.equals(encoded, info.encoded);
+    }
+
+    @Override
+    public int hashCode() {
+        return Arrays.hashCode(encoded);
+    }
+}

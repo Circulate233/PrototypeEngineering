@@ -3,9 +3,11 @@ package com.circulation.prototype_eng.client.gui;
 import ae2.client.Point;
 import ae2.client.gui.AEBaseGui;
 import ae2.client.gui.widgets.ITooltip;
+import ae2.client.gui.widgets.Scrollbar;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.container.ContainerMachine;
+import com.circulation.prototype_eng.container.MachineGuiInfo;
 import com.circulation.prototype_eng.container.MachineGuiSnapshot;
 import com.circulation.prototype_eng.localization.MachineGuiText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -13,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiUtilRenderComponents;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.init.SoundEvents;
@@ -35,6 +38,13 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     private static final ResourceLocation PROGRESS = GuiAtlas.texture("gui_controller_states");
     private static final int LIST_X = 27, LIST_Y = 8, ROW_HEIGHT = 33, LIST_HEIGHT = 238;
     private static final int SCROLL_X = 120, SCROLL_WIDTH = 13;
+    private static final int INFO_X = 144, INFO_Y = 27, INFO_ROW_HEIGHT = 13, INFO_VISIBLE_ROWS = 10;
+    private static final int INFO_SCROLL_X = 365, INFO_SCROLL_WIDTH = 7;
+    private static final int INFO_HEIGHT = INFO_VISIBLE_ROWS * INFO_ROW_HEIGHT;
+    private static final int INFO_WIDTH = INFO_SCROLL_X - INFO_X - 4;
+    private final InfoScrollbar infoScrollbar = new InfoScrollbar();
+    private MachineGuiInfo laidOutInfo = MachineGuiInfo.EMPTY;
+    private List<String> extraInfo = List.of();
     private int scrollIndex;
     private int requestedOffset = -1;
     private boolean dragging;
@@ -45,6 +55,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         xSize = 384;
         ySize = 256;
         widgets.add("mainPage", new PageTab(0, 0, 0), new Point(0, 0));
+        widgets.add("infoScroll", infoScrollbar);
     }
 
     @Override
@@ -72,11 +83,36 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     }
 
     @Override
+    protected void updateBeforeRender() {
+        super.updateBeforeRender();
+        var info = container.guiInfo();
+        if (info != laidOutInfo) {
+            var lines = info.lines();
+            if (lines.isEmpty()) {
+                extraInfo = List.of();
+            } else {
+                var wrapped = new ObjectArrayList<String>(lines.size());
+                for (int i = 0; i < lines.size(); i++) {
+                    var split = GuiUtilRenderComponents.splitText(lines.get(i), INFO_WIDTH, fontRenderer, true, true);
+                    for (int row = 0; row < split.size(); row++) wrapped.add(split.get(row).getFormattedText());
+                }
+                extraInfo = wrapped;
+            }
+            laidOutInfo = info;
+        }
+        var snapshot = container.snapshot;
+        int standard = 1 + (snapshot.formed() || snapshot.details().mismatchPosition() != null ? 1 : 0)
+            + (snapshot.active() ? 2 : 0);
+        infoScrollbar.showRows(standard + extraInfo.size());
+    }
+
+    @Override
     public void drawBG(int x, int y, int mouseX, int mouseY, float partialTicks) {
-        // The source image also contains an empty extension tab; draw only the body and main tab.
         GuiAtlas.draw(MAIN, x + 19, y, 19, 0, 365, 256, 384, 256);
         GuiAtlas.draw(MAIN, x, y, 0, 0, 19, 22, 384, 256);
         drawRect(x + 140, y + 9, x + 376, y + 165, 0x4c424242);
+        if (infoScrollbar.isVisible())
+            drawRect(x + INFO_SCROLL_X, y + INFO_Y, x + INFO_SCROLL_X + INFO_SCROLL_WIDTH, y + INFO_Y + INFO_HEIGHT, 0x3f000000);
         for (int row = 0; row < container.snapshot.entries().size(); row++) {
             int top = y + LIST_Y + row * ROW_HEIGHT;
             GuiAtlas.draw(PROGRESS, x + LIST_X, top, 0, 0, 89, ROW_HEIGHT, 256, 256);
@@ -91,26 +127,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         GuiLabel.draw(fontRenderer, container.getGuiTitle().getFormattedText(), 144, 13, 228, 10, 0xffffff, true);
         var snapshot = container.snapshot;
         var details = snapshot.details();
-        GuiLabel.draw(fontRenderer, MachineGuiText.Structure.getLocal((snapshot.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed).getLocal()),
-            144, 27, 228, 10, snapshot.formed() ? 0x55ff55 : 0xff5555, false);
-        int lineY = 40;
-        if (!snapshot.formed() && details.mismatchPosition() != null) {
-            var position = details.mismatchPosition();
-            GuiLabel.draw(fontRenderer, MachineGuiText.StructureMismatch.getLocal(position.getX(), position.getY(), position.getZ()),
-                144, lineY, 228, 10, 0xff5555, false);
-            lineY += 13;
-        }
-        if (snapshot.formed()) {
-            GuiLabel.draw(fontRenderer, MachineGuiText.Status.getLocal((snapshot.active()
-                ? MachineGuiText.status(snapshot.overallStatus()) : MachineGuiText.Inactive).getLocal()), 144, lineY, 228, 10, 0xe0e0e0, false);
-            lineY += 13;
-        }
-        if (snapshot.active()) {
-            GuiLabel.draw(fontRenderer, details.crossRecipe() ? MachineGuiText.Recipes.getLocal(details.running())
-                : MachineGuiText.Threads.getLocal(details.running(), details.threadLimit()), 144, lineY, 228, 10, 0xe0e0e0, false);
-            GuiLabel.draw(fontRenderer, MachineGuiText.Parallelism.getLocal(details.usedParallelism(), details.parallelismLimit()),
-                144, lineY + 13, 228, 10, 0xe0e0e0, false);
-        }
+        drawInfo(snapshot);
         for (int row = 0; row < snapshot.entries().size(); row++) {
             var entry = snapshot.entries().get(row);
             int top = LIST_Y + row * ROW_HEIGHT;
@@ -144,6 +161,36 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             Gui.drawScaledCustomSizeModalRect(SCROLL_X, handleY, dragging ? 172 : hover ? 159 : 146, 1,
                 13, 15, SCROLL_WIDTH, 15, 256, 256);
         }
+    }
+
+    private void drawInfo(MachineGuiSnapshot snapshot) {
+        var details = snapshot.details();
+        int index = 0;
+        drawInfoLabel(index++, MachineGuiText.Structure.getLocal((snapshot.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed).getLocal()),
+            snapshot.formed() ? 0x55ff55 : 0xff5555);
+        var mismatch = details.mismatchPosition();
+        if (!snapshot.formed() && mismatch != null)
+            drawInfoLabel(index++, MachineGuiText.StructureMismatch.getLocal(mismatch.getX(), mismatch.getY(), mismatch.getZ()), 0xff5555);
+        if (snapshot.formed())
+            drawInfoLabel(index++, MachineGuiText.Status.getLocal((snapshot.active()
+                ? MachineGuiText.status(snapshot.overallStatus()) : MachineGuiText.Inactive).getLocal()), 0xe0e0e0);
+        if (snapshot.active()) {
+            drawInfoLabel(index++, details.crossRecipe() ? MachineGuiText.Recipes.getLocal(details.running())
+                : MachineGuiText.Threads.getLocal(details.running(), details.threadLimit()), 0xe0e0e0);
+            drawInfoLabel(index++, MachineGuiText.Parallelism.getLocal(details.usedParallelism(), details.parallelismLimit()), 0xe0e0e0);
+        }
+        int first = infoScrollbar.getCurrentScroll();
+        int end = Math.min(extraInfo.size(), first + INFO_VISIBLE_ROWS - index);
+        for (int i = Math.max(0, first - index); i < end; i++) {
+            int row = index + i - first;
+            fontRenderer.drawString(extraInfo.get(i), INFO_X, INFO_Y + row * INFO_ROW_HEIGHT + 1, 0xe0e0e0);
+        }
+    }
+
+    private void drawInfoLabel(int index, String text, int color) {
+        int row = index - infoScrollbar.getCurrentScroll();
+        if (row >= 0 && row < INFO_VISIBLE_ROWS)
+            GuiLabel.draw(fontRenderer, text, INFO_X, INFO_Y + row * INFO_ROW_HEIGHT, INFO_WIDTH, 10, color, false);
     }
 
     @Override
@@ -230,6 +277,30 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         if (wheel != 0 && isPointInRegion(LIST_X, LIST_Y, SCROLL_X + SCROLL_WIDTH - LIST_X, LIST_HEIGHT, mouseX, mouseY)) {
             scrollIndex -= Integer.signum(wheel);
             updateView();
+        }
+    }
+
+    static final class InfoScrollbar extends Scrollbar {
+        private static final Point TRACK = new Point(INFO_SCROLL_X, INFO_Y);
+
+        InfoScrollbar() {
+            super(Scrollbar.SMALL);
+            setPosition(TRACK);
+            setHeight(INFO_HEIGHT);
+            setVisible(false);
+        }
+
+        void showRows(int count) {
+            int max = Math.max(0, count - INFO_VISIBLE_ROWS);
+            setRange(0, max, 1);
+            if (max == 0 && isVisible()) onMouseUp(TRACK, 0);
+            setVisible(max > 0);
+        }
+
+        @Override
+        public boolean onMouseWheel(Point mouse, double delta) {
+            return mouse.x() >= INFO_X && mouse.x() < INFO_SCROLL_X + INFO_SCROLL_WIDTH
+                && mouse.y() >= INFO_Y && mouse.y() < INFO_Y + INFO_HEIGHT && super.onMouseWheel(mouse, delta);
         }
     }
 
