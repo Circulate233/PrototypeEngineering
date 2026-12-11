@@ -843,4 +843,5 @@ recipe.prototype_eng.starlight.full=Need room for %s starlight
 recipe.prototype_eng.starlight.constellation=Requires %s visible above the controller
 recipe.prototype_eng.starlight.focus=Requires a starlight input linked to a %s beam
 recipe.prototype_eng.starlight.night=Requires an Astral Sorcery night
+recipe.prototype_eng.enderio.weather=The target weather is already active, or the machine has no world
 jei.prototype_eng.starlight.amount=%s starlight

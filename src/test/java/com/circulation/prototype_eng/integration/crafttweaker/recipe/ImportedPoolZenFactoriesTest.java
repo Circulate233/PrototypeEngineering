@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 import com.circulation.prototype_eng.api.recipe.importing.ImportedPoolTestCatalog;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentData;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.importing.enderio.ZenEnderIoRecipeDetails;
 import crafttweaker.api.data.IData;
 import crafttweaker.api.item.IIngredient;
 import crafttweaker.api.item.IItemStack;
@@ -50,7 +51,7 @@ class ImportedPoolZenFactoriesTest {
         for (var type : List.of(ZenRecipePool.class, ZenRecipeBuilder.class, ZenRecipe.class, ZenResource.class,
             ZenRequirement.class, ZenRecipeCreateCallback.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class,
             ZenRecipeEventAction.class, ZenRecipeEventTransaction.class, ZenParallelismSelection.class,
-            ZenParallelismCallback.class, IData.class, IIngredient.class, IItemStack.class, ILiquidStack.class, Harness.class))
+            ZenParallelismCallback.class, ZenEnderIoRecipeDetails.class, IData.class, IIngredient.class, IItemStack.class, ILiquidStack.class, Harness.class))
             registry.registerNativeClass(type);
         Set<Class<?>> callbacks = new ObjectLinkedOpenHashSet<>();
         callbacks.add(ZenRecipeCreateCallback.class);

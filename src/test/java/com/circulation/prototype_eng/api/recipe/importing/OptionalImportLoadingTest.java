@@ -50,7 +50,8 @@ class OptionalImportLoadingTest {
                 var pool = constructor.newInstance(id, "optional.pool.title");
                 assertSame(javaType, pool.getClass());
                 assertNotSame(pool, constructor.newInstance(id, "optional.pool.title"));
-                var callbackType = loader.loadClass(javaType.getName() + "$OnCreate");
+                var callbackType = Arrays.stream(javaType.getConstructors()).filter(candidate -> candidate.getParameterCount() == 3)
+                    .findFirst().orElseThrow().getParameterTypes()[2];
                 var filtered = javaType.getConstructor(ResourceLocation.class, String.class, callbackType)
                                        .newInstance(id, "optional.pool.title", null);
                 assertSame(javaType, filtered.getClass());
@@ -103,7 +104,8 @@ class OptionalImportLoadingTest {
             registry.getRoot().put(dataType.getName(), new SymbolType(dataType), registry.getErrorLogger());
             for (var simpleName : List.of("ZenRecipePool", "ZenRecipeBuilder",
                 "ZenRecipeEventContext", "ZenRecipeEventCallback", "ZenRecipeEventAction", "ZenRecipeEventTransaction",
-                "ZenRecipe", "ZenRequirement", "ZenResource", "ZenParallelismSelection", "ZenParallelismCallback")) {
+                "ZenRecipe", "ZenRequirement", "ZenResource", "ZenParallelismSelection", "ZenParallelismCallback",
+                "importing.enderio.ZenEnderIoRecipeDetails")) {
                 registry.registerNativeClass(loader.loadClass(RECIPE_PACKAGE + simpleName));
             }
             for (var callback : scriptCallbacks) registry.registerNativeClass(callback);
@@ -125,7 +127,8 @@ class OptionalImportLoadingTest {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             synchronized (getClassLoadingLock(name)) {
-                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.", "vazkii.botania.", "hellfirepvp.astralsorcery.")) {
+                for (var prefix : List.of("ic2.", "nc.", "slimeknights.", "thaumcraft.", "cofh.", "baubles.", "WayofTime.bloodmagic.",
+                    "vazkii.botania.", "hellfirepvp.astralsorcery.", "crazypants.enderio.", "com.enderio.core.")) {
                     if (name.startsWith(prefix)) {
                         rejected.incrementAndGet();
                         throw new ClassNotFoundException("Optional source mod excluded by test: " + name);

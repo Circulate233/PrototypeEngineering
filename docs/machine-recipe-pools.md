@@ -12,6 +12,10 @@ GENERAL，根据来源的消耗主输入数量决定，多模式机器分别提�
 
 外部底层通过 `RecipePoolType.register(typeId, factory)` 注册，Java 传入返回类型，ZS 使用 `.poolType("addon:custom")`。内置常量也通过同一注册表提供，完整 ID 为 `prototype_eng:single_input` 和 `prototype_eng:general`。注册及查询不读取来源，导入池可在首次初始化前选择外部工厂，详细签名与参数见[选择实际底层池](recipe-imports.md#选择实际底层池)。
 
+## Ender IO
+
+16 个设备池的 Java 和 ZenScript 类型、处理规则及经验参数见 [Ender IO 配方池](ender-io-recipe-pools.md)。
+
 ## AE2 Supergiant
 
 压印器、充能器、水晶装配器、水晶修复器、物质聚合器、两种世界转化、熵变、石英切割、合成单元升级及存储元件升级、拆解均有独立的 Java 与 ZenScript 入口。见 [AE2 配方池与回调](ae2-recipe-pools.md)。

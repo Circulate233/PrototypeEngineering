@@ -5,6 +5,21 @@ configurations {
     clientRuntimeMods {
         canBeConsumed = false
     }
+    enderIoDistribution {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
+def enderIoVersion = 'curse.maven:ender-io-64578:4674244'
+def enderIoLibraries = layout.buildDirectory.dir('enderio-libraries')
+def extractEnderIoLibraries = tasks.register('extractEnderIoLibraries', Sync) {
+    from({ zipTree(configurations.enderIoDistribution.singleFile) }) {
+        include 'META-INF/libraries/AutoConfig-*.jar', 'META-INF/libraries/AutoSave-*.jar'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(enderIoLibraries)
 }
 
 sourceSets {
@@ -44,6 +59,10 @@ dependencies {
     modRuntimeOnly('curse.maven:guide-api-228832:2645992') { transitive = false }
     modCompileOnly('curse.maven:astral-sorcery-241721:3044416') { transitive = false }
     modRuntimeOnly('curse.maven:astral-sorcery-241721:3044416') { transitive = false }
+    modCompileOnly(enderIoVersion) { transitive = false }
+    modCompileOnly('curse.maven:endercore-231868:4671384') { transitive = false }
+    enderIoDistribution(enderIoVersion)
+    compileOnly(fileTree(enderIoLibraries) { include '*.jar' }.builtBy(extractEnderIoLibraries))
     if (propertyBool('enable_junit_testing')) {
         testImplementation('curse.maven:the-one-probe-245211:2667280') { transitive = false }
     }

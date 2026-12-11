@@ -28,6 +28,8 @@ import org.apache.logging.log4j.Logger;
         + "after:circulation_networks@[1.3.4,);"
         + "after:crafttweaker@[4.1.20,);"
         + "after:ctm;"
+        + "after:enderio;"
+        + "after:enderiomachines;"
         + "after:fluxnetworks;"
         + "after:ic2;"
         + "after:mekanism;"

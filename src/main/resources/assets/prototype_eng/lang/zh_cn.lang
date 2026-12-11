@@ -843,4 +843,5 @@ recipe.prototype_eng.starlight.full=星能输出仓还需 %s 点空间
 recipe.prototype_eng.starlight.constellation=控制器上方须可见%s
 recipe.prototype_eng.starlight.focus=输入仓须接收%s的星光束
 recipe.prototype_eng.starlight.night=需要星辉魔法判定为夜间
+recipe.prototype_eng.enderio.weather=当前世界已是目标天气，或机器未绑定世界
 jei.prototype_eng.starlight.amount=%s 点星能
