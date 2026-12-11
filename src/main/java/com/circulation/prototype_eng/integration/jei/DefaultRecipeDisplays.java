@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequiremen
 import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
@@ -73,6 +74,8 @@ public class DefaultRecipeDisplays {
             }
         } else if (requirement.type() == RecipeRequirements.ENERGY) {
             energy((EnergyRequirement) requirement.payload(), display, inputStage);
+        } else if (requirement.type() == RecipeRequirements.CONDITION && requirement.payload() instanceof EnvironmentConditions.Declared condition) {
+            display.environment(condition.description());
         } else if (requirement.type() == AstralRequirements.STARLIGHT) {
             var starlight = (AstralRequirements.Starlight) requirement.payload();
             addStarlight(display, INPUT, starlight.input(), inputStage);
@@ -108,6 +111,7 @@ public class DefaultRecipeDisplays {
                 appendAlternative(display, candidate, OUTPUT, outputs, requirement.id().toString());
                 for (var icon : candidate.bloodMagic()) display.bloodMagic(icon);
                 for (var icon : candidate.starlight()) display.starlight(icon);
+                for (var icon : candidate.environment()) display.environment(icon);
                 var elements = candidate.information();
                 for (int index = 0; index < elements.size(); index++) {
                     var line = elements.get(index);

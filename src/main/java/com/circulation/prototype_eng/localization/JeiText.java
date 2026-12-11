@@ -8,6 +8,7 @@ public enum JeiText implements LocalizationEnum {
     ResearchDownload, ResearchDatabaseImport, ResearchDownloadRequirement, ResearchImportIncrement, ResearchLevelConsumption, ResearchNoConsumption,
     Consume, Produce, ConsumeAt, ProduceAt, ConsumeChance, ProduceChance, NotConsumed, PresentAmount, Catalyst, CatalystTooltip,
     Weighted, Alternative, Fuzzy, CheckpointScaled, CheckpointUnscaled,
+    EnvironmentBiome, EnvironmentHeight, EnvironmentTime, EnvironmentDimension, EnvironmentMoonPhase, EnvironmentWeather,
     EnergyInput, EnergyOutput, EnergyInputPerTick, EnergyOutputPerTick, VoidExcess, CustomRequirement, UnsupportedIngredient, QueryIdentityConflict, MissingRenderer, Page, Previous, Next, PatternNoResources, PatternAmountOverflow, PatternCapacity, PatternStructureUnavailable, PatternStructureName;
 
     private final String translationKey = "jei." + Tags.MOD_ID + "." + name();

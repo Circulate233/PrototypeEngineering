@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-11 默认 JEI 配方页在能量说明下方显示六类环境条件图标，悬停查看声明的条件。时间使用原版时钟。见[环境条件](recipes.md#环境条件)和[验证记录](implementation-status.md#2026-12-11-jei-环境条件图标)。
+
 - 2026-12-11 D 版魔力仓采用 H 版青色魔力纹理，按同步的存量比例绘制顶部液面和四侧。见[魔力仓](botania-mana.md)和[验证记录](implementation-status.md#2026-12-11-魔力仓体积渲染)。
 
 - 2026-12-11 添加 Ender IO 的 Java 与 ZenScript 设备配方池。附魔器回调使用原版等级，灵魂绑定器回调使用实际经验点。见 [Ender IO 配方池](ender-io-recipe-pools.md)和[验证记录](implementation-status.md#2026-12-11-ender-io-配方池)。

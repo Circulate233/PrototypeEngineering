@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiEnvironmentIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiQueryIdentityIndex;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
@@ -492,6 +493,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
         JeiEnergyIngredients.register(registration);
         if (Loader.isModLoaded("bloodmagic")) JeiBloodMagicIngredients.register(registration);
         if (Loader.isModLoaded("astralsorcery")) JeiStarlightIngredients.register(registration);
+        JeiEnvironmentIngredients.register(registration);
     }
 
     @Override

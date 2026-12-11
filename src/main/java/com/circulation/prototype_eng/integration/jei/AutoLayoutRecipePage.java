@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.integration.jei;
 
 import ae2.api.client.AEKeyRendering;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiEnvironmentIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiEnergyIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiPatternRecipe;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDecorator;
@@ -312,6 +313,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 }
                 int bloodSlot = 0;
                 int starlightSlot = 0;
+                int environmentSlot = 0;
                 for (var slot : explanation.icons()) {
                     int y = geometry.informationY + slot.y();
                     switch (slot.ingredient()) {
@@ -319,6 +321,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                             JeiBloodMagicIngredients.slot(layout, bloodSlot++, blood, slot.x(), y);
                         case JeiRecipeDisplay.Starlight starlight ->
                             JeiStarlightIngredients.slot(layout, starlightSlot++, starlight, slot.x(), y);
+                        case JeiRecipeDisplay.Environment environment ->
+                            JeiEnvironmentIngredients.slot(layout, environmentSlot++, environment, slot.x(), y);
                     }
                 }
             }

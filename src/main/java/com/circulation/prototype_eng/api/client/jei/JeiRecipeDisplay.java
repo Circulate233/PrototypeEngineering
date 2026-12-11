@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.api.client.jei;
 import ae2.api.stacks.GenericStack;
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements.WillType;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import net.minecraftforge.fml.relauncher.Side;
@@ -18,7 +19,7 @@ import java.util.List;
  */
 @SideOnly(Side.CLIENT)
 public record JeiRecipeDisplay(List<Resource> resources, List<Text> information, List<BloodMagic> bloodMagic,
-                               List<Starlight> starlight) {
+                               List<Starlight> starlight, List<Environment> environment) {
     public JeiRecipeDisplay(List<Resource> resources, List<Text> information) {
         this(resources, information, List.of());
     }
@@ -27,9 +28,13 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         this(resources, information, bloodMagic, List.of());
     }
 
+    public JeiRecipeDisplay(List<Resource> resources, List<Text> information, List<BloodMagic> bloodMagic, List<Starlight> starlight) {
+        this(resources, information, bloodMagic, starlight, List.of());
+    }
+
     public enum Role {INPUT, OUTPUT}
 
-    public sealed interface ResourceIcon permits BloodMagic, Starlight {
+    public sealed interface ResourceIcon permits BloodMagic, Starlight, Environment {
         Role role();
     }
 
@@ -38,6 +43,13 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
     }
 
     public record Starlight(Role role, int amount, List<Text> context) implements ResourceIcon {
+    }
+
+    public record Environment(EnvironmentConditions.Description condition, List<Text> context) implements ResourceIcon {
+        @Override
+        public Role role() {
+            return Role.INPUT;
+        }
     }
 
     /**
@@ -140,6 +152,7 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         private final ObjectArrayList<Text> information;
         private final ObjectArrayList<BloodMagic> bloodMagic;
         private final ObjectArrayList<Starlight> starlight;
+        private final ObjectArrayList<Environment> environment;
         private final List<Text> scope;
         @Nullable
         private final Chance chance;
@@ -147,16 +160,18 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         private final CandidateGroup candidates;
 
         public Builder() {
-            this(new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), ObjectLists.emptyList(), null, null);
+            this(new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(),
+                ObjectLists.emptyList(), null, null);
         }
 
         private Builder(ObjectArrayList<Resource> resources, ObjectArrayList<Text> information, ObjectArrayList<BloodMagic> bloodMagic,
-                        ObjectArrayList<Starlight> starlight, List<Text> scope,
+                        ObjectArrayList<Starlight> starlight, ObjectArrayList<Environment> environment, List<Text> scope,
                         @Nullable Chance chance, @Nullable CandidateGroup candidates) {
             this.resources = resources;
             this.information = information;
             this.bloodMagic = bloodMagic;
             this.starlight = starlight;
+            this.environment = environment;
             this.scope = scope;
             this.chance = chance;
             this.candidates = candidates;
@@ -165,15 +180,15 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         public Builder scoped(Text... explanation) {
             var nested = new ObjectArrayList<>(scope);
             nested.addAll(ObjectArrayList.of(explanation));
-            return new Builder(resources, information, bloodMagic, starlight, nested, chance, candidates);
+            return new Builder(resources, information, bloodMagic, starlight, environment, nested, chance, candidates);
         }
 
         public Builder chance(double percent, boolean attributeDriven) {
-            return new Builder(resources, information, bloodMagic, starlight, scope, new Chance(percent, attributeDriven), candidates);
+            return new Builder(resources, information, bloodMagic, starlight, environment, scope, new Chance(percent, attributeDriven), candidates);
         }
 
         public Builder candidates(CandidateGroup group) {
-            return new Builder(resources, information, bloodMagic, starlight, scope, chance, group);
+            return new Builder(resources, information, bloodMagic, starlight, environment, scope, chance, group);
         }
 
         public void resource(GenericStack stack, Role role, Text... details) {
@@ -207,11 +222,25 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             starlight.add(new Starlight(ingredient.role(), ingredient.amount(), context));
         }
 
+        public void environment(EnvironmentConditions.Description condition) {
+            environment.add(new Environment(condition, scope));
+        }
+
+        public void environment(Environment ingredient) {
+            if (scope.isEmpty()) {
+                environment.add(ingredient);
+                return;
+            }
+            var context = new ObjectArrayList<>(scope);
+            context.addAll(ingredient.context());
+            environment.add(new Environment(ingredient.condition(), context));
+        }
+
         /**
          * Transfers the accumulated lists; this builder and its scoped builders must no longer be mutated.
          */
         public JeiRecipeDisplay build() {
-            return new JeiRecipeDisplay(resources, information, bloodMagic, starlight);
+            return new JeiRecipeDisplay(resources, information, bloodMagic, starlight, environment);
         }
     }
 }

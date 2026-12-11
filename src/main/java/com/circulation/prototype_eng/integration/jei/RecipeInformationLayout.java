@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.integration.jei;
 
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
+import com.circulation.prototype_eng.api.client.jei.JeiEnvironmentIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -24,6 +25,7 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
         var ingredients = new ObjectArrayList<JeiRecipeDisplay.ResourceIcon>();
         if (JeiBloodMagicIngredients.registered()) ingredients.addAll(display.bloodMagic());
         if (JeiStarlightIngredients.registered()) ingredients.addAll(display.starlight());
+        if (JeiEnvironmentIngredients.registered()) ingredients.addAll(display.environment());
         if (ingredients.isEmpty()) return text;
         var slots = new ObjectArrayList<ResourceIconSlot>(ingredients.size());
         int y = text.height() == 0 ? 0 : text.height() + 4;
