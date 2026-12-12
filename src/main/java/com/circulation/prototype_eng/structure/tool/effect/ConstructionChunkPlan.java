@@ -33,6 +33,15 @@ public final class ConstructionChunkPlan {
         return ids[index] - 1;
     }
 
+    public static ConstructionChunkPlan calculate(LongArrayList positions) {
+        var builder = new Builder(positions);
+        boolean complete;
+        do {
+            complete = builder.step();
+        } while (!complete);
+        return builder.result();
+    }
+
     static final class Builder {
         private final LongArrayList positions;
         private final int count;

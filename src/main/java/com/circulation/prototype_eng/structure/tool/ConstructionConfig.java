@@ -13,6 +13,7 @@ public final class ConstructionConfig {
     private static final int DEFAULT_BUDGET_MILLIS = 10;
     private static final String CATEGORY = "construction";
     private static final String KEY = "tickBudgetMillis";
+    private static boolean directHarvest = true;
     private static File configurationFile;
     private static int budgetMillis = DEFAULT_BUDGET_MILLIS;
 
@@ -49,6 +50,8 @@ public final class ConstructionConfig {
         var construction = config.getCategory(CATEGORY);
         if (construction.containsKey("blocksPerBatch")) construction.remove("blocksPerBatch");
         if (construction.containsKey("workIntervalTicks")) construction.remove("workIntervalTicks");
+        boolean capture = config.get(CATEGORY, "directHarvest", true,
+            "Collect ordinary dismantling drops before item entities spawn. Disable for mods that require EntityJoinWorldEvent.").getBoolean();
         if (config.hasChanged()) {
             config.save();
             // Forge logs write failures without throwing, so read back before updating the live budget.
@@ -58,6 +61,7 @@ public final class ConstructionConfig {
                 throw new IOException("Could not save " + configurationFile);
             }
         }
+        directHarvest = capture;
         budgetMillis = requested;
         return requested;
     }
@@ -75,6 +79,10 @@ public final class ConstructionConfig {
         return config.get(CATEGORY, KEY, Integer.toString(DEFAULT_BUDGET_MILLIS),
             "Shared server budget in milliseconds per tick for construction and dismantling. Reload with /pe builder reload.",
             Property.Type.INTEGER);
+    }
+
+    static boolean directHarvest() {
+        return directHarvest;
     }
 
     static long tickBudgetNanos() {

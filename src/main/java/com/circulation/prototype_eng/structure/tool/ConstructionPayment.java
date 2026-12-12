@@ -13,6 +13,8 @@ import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -22,12 +24,19 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.wrapper.PlayerInvWrapper;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Objects;
+
 import static com.circulation.prototype_eng.structure.StructureMaterials.matchesItem;
 
 final class ConstructionPayment {
+    interface Network {
+        long extract(AEKey key, long amount, Actionable action);
+        long insert(AEKey key, long amount);
+    }
+
     static final ConstructionPayment FREE = new ConstructionPayment(null, null, 0, null, ObjectLists.emptyList(), null);
     private final @Nullable GenericStack resource;
-    private final @Nullable ConstructionMEAccess me;
+    private final @Nullable Network me;
     private final long networkAmount;
     private final @Nullable ItemTake item;
     private final ObjectList<FluidEdit> fluids;
@@ -35,9 +44,10 @@ final class ConstructionPayment {
     private final Quote quote = new Quote(this, 0);
     private long networkTaken;
     private ItemStack itemTaken = ItemStack.EMPTY;
+    private boolean splitInPlace;
     private int edited;
 
-    private ConstructionPayment(@Nullable GenericStack resource, @Nullable ConstructionMEAccess me, long networkAmount,
+    private ConstructionPayment(@Nullable GenericStack resource, @Nullable Network me, long networkAmount,
                                 @Nullable ItemTake item, ObjectList<FluidEdit> fluids, @Nullable Sources sources) {
         this.resource = resource;
         this.me = me;
@@ -56,20 +66,27 @@ final class ConstructionPayment {
             && ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
     }
 
+    boolean canBatch() {
+        return networkAmount == 1 && networkTaken == 0 && resource != null && resource.what() instanceof AEItemKey;
+    }
+
     boolean commit() {
+        return commit(1);
+    }
+
+    boolean commit(int consecutive) {
         if (resource == null || sources == null) return true;
+        if (item != null && networkAmount == 0) return takeItem(sources, item, (AEItemKey) resource.what());
         if (!fluidsCurrent(sources)) return false;
-        if (me != null && networkAmount > 0) {
-            networkTaken = me.extract(resource.what(), networkAmount, Actionable.MODULATE);
-            if (networkTaken < 0 || networkTaken > networkAmount)
+        if (me != null && networkAmount > 0 && networkTaken == 0) {
+            long request = consecutive > 1 && canBatch() ? consecutive : networkAmount;
+            networkTaken = me.extract(resource.what(), request, Actionable.MODULATE);
+            if (networkTaken < 0 || networkTaken > request)
                 throw new IllegalStateException("Invalid construction network extraction amount");
-            if (networkTaken != networkAmount) return false;
+            if (networkTaken < networkAmount) return false;
         }
-        if (item != null) {
-            if (!(resource.what() instanceof AEItemKey key) || !sources.current(item.inventory)) return false;
-            itemTaken = item.inventory.extractItem(item.slot, 1, false);
-            return itemTaken.getCount() == 1 && matchesItem(key, itemTaken);
-        }
+        if (item != null) return takeItem(sources, item, (AEItemKey) resource.what());
+        if (fluids.isEmpty()) return true;
         if (!fluidsCurrent(sources)) return false;
         for (int index = 0; index < fluids.size(); index++) {
             var edit = fluids.get(index);
@@ -81,6 +98,23 @@ final class ConstructionPayment {
         return true;
     }
 
+    private boolean takeItem(Sources current, ItemTake take, AEItemKey key) {
+        if (take.plainSlot) {
+            var stack = current.owner.inventory.mainInventory.get(take.slot);
+            if (stack.getCount() > 1 && stack.getTagCompound() == null) {
+                if (!matchesItem(key, stack)) return false;
+                // A plain split only shrinks the source. Materialize its independent copy only on rollback.
+                stack.shrink(1);
+                splitInPlace = true;
+                current.owner.inventory.markDirty();
+                return true;
+            }
+        }
+        if (!current.current(take.inventory)) return false;
+        itemTaken = take.inventory.extractItem(take.slot, 1, false);
+        return itemTaken.getCount() == 1 && matchesItem(key, itemTaken);
+    }
+
     private boolean fluidsCurrent(Sources current) {
         for (int index = 0; index < fluids.size(); index++) {
             if (!sourceCurrent(current, fluids.get(index))) return false;
@@ -90,8 +124,16 @@ final class ConstructionPayment {
 
     void finish() {
         if (sources == null) return;
+        if (networkTaken > 0) {
+            networkTaken -= networkAmount;
+            if (networkTaken > 0) {
+                sources.release();
+                sources.reserved = this;
+            }
+        }
         if (item != null && networkAmount == 0) {
             itemTaken = ItemStack.EMPTY;
+            splitInPlace = false;
             sources.completedItem = this;
             return;
         }
@@ -119,16 +161,25 @@ final class ConstructionPayment {
             if (!restored && resource != null)
                 give(player, GenericResourcePackageItem.wrap(resource.what(), edit.amount));
         }
+        if (splitInPlace) {
+            itemTaken = ((AEItemKey) Objects.requireNonNull(resource).what()).toStack(1);
+            splitInPlace = false;
+        }
         if (item != null && !itemTaken.isEmpty()) {
             give(player, sources != null && sources.current(item.inventory) && item.slot < item.inventory.getSlots()
                 ? item.inventory.insertItem(item.slot, itemTaken, false) : itemTaken);
             itemTaken = ItemStack.EMPTY;
         }
         if (resource != null && networkTaken > 0) {
-            long restored = me == null ? 0 : me.insert(resource.what(), networkTaken);
-            if (restored < networkTaken)
-                give(player, GenericResourcePackageItem.wrap(resource.what(), networkTaken - restored));
+            long balance = networkTaken;
             networkTaken = 0;
+            long restored = me == null ? 0 : me.insert(resource.what(), balance);
+            if (restored < balance) {
+                long rest = balance - restored;
+                if (resource.what() instanceof AEItemKey key) {
+                    give(player, key.toStack(Math.toIntExact(rest)));
+                } else give(player, GenericResourcePackageItem.wrap(resource.what(), rest));
+            }
         }
     }
 
@@ -140,6 +191,14 @@ final class ConstructionPayment {
         private final ObjectArrayList<IItemHandler> inventories = new ObjectArrayList<>();
         private boolean enumerated;
         private @Nullable ConstructionPayment completedItem;
+        private @Nullable ConstructionPayment reserved;
+
+        void release() {
+            var unused = reserved;
+            if (unused == null) return;
+            reserved = null;
+            unused.refund(owner);
+        }
 
         Sources(EntityPlayer owner) {
             this.owner = owner;
@@ -215,12 +274,20 @@ final class ConstructionPayment {
         }
 
         private ItemTake remember(AEItemKey key, IItemHandler handler, int slot) {
-            var take = new ItemTake(handler, slot);
+            var take = new ItemTake(handler, slot, handler == direct && owner.inventory.getClass() == InventoryPlayer.class
+                && slot < owner.inventory.mainInventory.size() && key.getItem() instanceof ItemBlock
+                && key.getItem().getClass().getPackageName().equals("net.minecraft.item"));
             verified.put(key, take);
             return take;
         }
 
-        Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
+        Quote prepare(GenericStack resource, @Nullable Network me) {
+            var held = reserved;
+            if (held != null) {
+                reserved = null;
+                if (held.me == me && resource.equals(held.resource)) return held.quote;
+                held.refund(owner);
+            }
             if (resource.what() instanceof AEItemKey key) {
                 var item = find(resource, key);
                 // Nested inventories can call back into payment preparation during simulated extraction.
@@ -277,7 +344,7 @@ final class ConstructionPayment {
             return quote(resource, me, local, null, fluids);
         }
 
-        private Quote quote(GenericStack resource, @Nullable ConstructionMEAccess me, long local, @Nullable ItemTake item,
+        private Quote quote(GenericStack resource, @Nullable Network me, long local, @Nullable ItemTake item,
                             ObjectList<FluidEdit> fluids) {
             long remaining = resource.amount() - local;
             long available = me == null || remaining <= 0 ? 0 : me.extract(resource.what(), remaining, Actionable.SIMULATE);
@@ -291,7 +358,7 @@ final class ConstructionPayment {
     record Quote(@Nullable ConstructionPayment payment, long missing) {
     }
 
-    private record ItemTake(IItemHandler inventory, int slot) {
+    private record ItemTake(IItemHandler inventory, int slot, boolean plainSlot) {
     }
 
     private record FluidEdit(IItemHandlerModifiable inventory, int slot, ItemStack before, ItemStack after,

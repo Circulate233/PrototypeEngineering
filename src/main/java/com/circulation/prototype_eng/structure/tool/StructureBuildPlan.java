@@ -5,7 +5,10 @@ import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
+import com.circulation.prototype_eng.structure.tool.effect.ConstructionChunkPlan;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrays;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -17,11 +20,14 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
-import java.util.PriorityQueue;
+import java.util.concurrent.CompletableFuture;
 
 public final class StructureBuildPlan {
     private StructureBuildPlan() {
@@ -89,44 +95,89 @@ public final class StructureBuildPlan {
         }
     }
 
-    /** Inspection already visits positions from bottom to top. Only static columns need another sort. */
+    record Layout(StructureTransform rotation, Cell[] cells, int[] columns, @Nullable ConstructionChunkPlan plan) {
+        private static final Comparator<Cell> HEIGHT = Comparator.comparingInt((Cell c) -> c.position.getY())
+            .thenComparingInt(c -> c.position.getX()).thenComparingInt(c -> c.position.getZ());
+        private static final Comparator<Cell> COLUMN = Comparator.comparingInt((Cell c) -> c.position.getX())
+            .thenComparingInt(c -> c.position.getZ()).thenComparingInt(c -> -c.position.getY());
+
+        static Layout calculate(StructureCatalogView view, ResourceLocation id, BlockOrientation orientation, Object2IntMap<String> slices) {
+            var expansion = new Expansion(view, id, orientation, slices);
+            expansion.complete();
+            var cells = expansion.cells.values().toArray(Cell[]::new);
+            Arrays.sort(cells, HEIGHT);
+            int[] columns = new int[cells.length];
+            for (int i = 0; i < columns.length; ++i) columns[i] = i;
+            IntArrays.quickSort(columns, (a, b) -> COLUMN.compare(cells[a], cells[b]));
+            return new Layout(expansion.rotation, cells, columns, plan(cells));
+        }
+
+        static ConstructionChunkPlan clippedPlan(Cell[] cells, @Nullable BitSet clipped, BlockPos anchor) {
+            var positions = new LongArrayList(cells.length);
+            for (int i = 0; i < cells.length; i++) {
+                if (clipped == null || !clipped.get(i)) positions.add(add(anchor, cells[i].position).toLong());
+            }
+            return ConstructionChunkPlan.calculate(positions);
+        }
+
+        private static @Nullable ConstructionChunkPlan plan(Cell[] cells) {
+            var positions = new LongArrayList(cells.length);
+            for (var cell : cells) {
+                var pos = cell.position;
+                if (pos.getY() < -255 || pos.getY() > 255 || pos.getX() < -30000000 || pos.getX() >= 30000000
+                    || pos.getZ() < -30000000 || pos.getZ() >= 30000000) return null;
+                positions.add(pos.toLong());
+            }
+            return ConstructionChunkPlan.calculate(positions);
+        }
+    }
+
+    // Accessed by the server thread. Workers only read the immutable catalog and detached slice counts.
+    static final class LayoutCache {
+        private record Entry(StructureCatalogView catalog, ResourceLocation structure, BlockOrientation facing,
+                             Object2IntMap<String> counts, CompletableFuture<Layout> layout) {
+        }
+
+        private SoftReference<Entry> recent = new SoftReference<>(null);
+
+        CompletableFuture<Layout> request(StructureCatalogView view, ResourceLocation id, BlockOrientation orientation,
+                                          Object2IntMap<String> slices) {
+            var last = recent.get();
+            if (last != null && last.catalog == view && last.facing == orientation && id.equals(last.structure)
+                && slices.equals(last.counts) && !last.layout.isCompletedExceptionally()) return last.layout;
+            var result = CompletableFuture.supplyAsync(() -> Layout.calculate(view, id, orientation, slices));
+            recent = new SoftReference<>(new Entry(view, id, orientation, slices, result));
+            return result;
+        }
+
+        void clear() {
+            recent.clear();
+        }
+    }
+
     static final class GroupedOrder<T> {
-        private final ObjectArrayList<Group<T>> groups;
+        private final ObjectArrayList<ArrayDeque<T>> groups;
         private final boolean dismantle;
-        private final Comparator<T> columns;
         private int cursor;
 
-        GroupedOrder(int count, boolean dismantle, Comparator<T> columns) {
+        GroupedOrder(int count, boolean dismantle) {
             groups = new ObjectArrayList<>(count);
-            for (int i = 0; i < count; i++) groups.add(new Group<>());
+            for (int i = 0; i < count; i++) groups.add(new ArrayDeque<>());
             this.dismantle = dismantle;
-            this.columns = columns;
             cursor = dismantle ? count - 1 : 0;
         }
 
-        void add(int group, T target, boolean staticBlock) {
-            var bucket = groups.get(group);
-            if (dismantle) bucket.ordered.addFirst(target);
-            else if (!staticBlock) bucket.ordered.addLast(target);
-            else {
-                if (bucket.columns == null) bucket.columns = new PriorityQueue<>(columns);
-                bucket.columns.add(target);
-            }
+        void add(int group, T target) {
+            groups.get(group).addLast(target);
         }
 
         @Nullable T poll() {
             while (cursor >= 0 && cursor < groups.size()) {
                 var bucket = groups.get(cursor);
-                if (bucket.columns != null && !bucket.columns.isEmpty()) return bucket.columns.remove();
-                if (!bucket.ordered.isEmpty()) return bucket.ordered.removeFirst();
+                if (!bucket.isEmpty()) return dismantle ? bucket.removeLast() : bucket.removeFirst();
                 cursor += dismantle ? -1 : 1;
             }
             return null;
-        }
-
-        private static final class Group<T> {
-            final ArrayDeque<T> ordered = new ArrayDeque<>();
-            @Nullable PriorityQueue<T> columns;
         }
     }
 

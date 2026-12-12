@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.structure.tool;
 
 import ae2.api.config.Actionable;
 import ae2.api.orientation.BlockOrientation;
+import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AmountFormat;
 import ae2.api.stacks.GenericStack;
@@ -19,6 +20,7 @@ import com.circulation.prototype_eng.structure.reload.ServerStructureReloads;
 import com.circulation.prototype_eng.structure.tool.ConstructionPlacement.Removal;
 import com.circulation.prototype_eng.structure.tool.ConstructionProgress.Phase;
 import com.circulation.prototype_eng.structure.tool.ConstructionProgress.Step;
+import com.circulation.prototype_eng.structure.tool.effect.ConstructionChunkPlan;
 import com.circulation.prototype_eng.structure.tool.effect.ServerConstructionEffects;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -54,12 +56,12 @@ import net.minecraftforge.fml.common.gameevent.PlayerEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Comparator;
+import java.util.BitSet;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.PriorityQueue;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 @Mod.EventBusSubscriber(modid = Tags.MOD_ID)
@@ -71,10 +73,8 @@ public final class StructureBuildTasks {
     private static final ConstructionBudget BUDGET = new ConstructionBudget(System::nanoTime);
     private static final ConstructionLightingBatch LIGHTING = new ConstructionLightingBatch();
     private static final ReferenceLinkedOpenHashSet<ServerConstructionEffects.Effect> SETTLING = new ReferenceLinkedOpenHashSet<>();
-    private static final Comparator<Target> POSITION_ORDER = Comparator.comparingInt((Target target) -> target.pos.getY())
-                                                                       .thenComparingInt(target -> target.pos.getX()).thenComparingInt(target -> target.pos.getZ());
-    private static final Comparator<Target> STATIC_COLUMN_ORDER = Comparator.comparingInt((Target target) -> target.pos.getX())
-                                                                            .thenComparingInt(target -> target.pos.getZ()).thenComparingInt(target -> -target.pos.getY());
+    private static final StructureBuildPlan.LayoutCache LAYOUTS = new StructureBuildPlan.LayoutCache();
+
     private StructureBuildTasks() {
     }
 
@@ -88,7 +88,7 @@ public final class StructureBuildTasks {
         var task = TASKS.get(player.getUniqueID());
         if (task == null || !task.controls(snapshot)) return;
         BuilderState.state(snapshot, task.state());
-        BuilderState.progress(snapshot, task.progress.done(), task.effectStarted ? task.targets.size() : 0);
+        BuilderState.progress(snapshot, task.progress.done(), task.effectStarted ? task.workCount : 0);
     }
 
     public static void toggle(EntityPlayer player, int slot, ItemStack tool) {
@@ -178,6 +178,7 @@ public final class StructureBuildTasks {
             ACTIVE.clear();
             RUNNABLE.clear();
             settle(profiler);
+            if (TASKS.isEmpty()) LIGHTING.releaseBuffers();
         }
     }
 
@@ -253,6 +254,7 @@ public final class StructureBuildTasks {
         for (var task : TASKS.values()) task.stop();
         TASKS.clear();
         LIGHTING.clear();
+        LAYOUTS.clear();
         SETTLING.clear();
         BuilderDismantleRecovery.stop();
         ServerConstructionEffects.stop();
@@ -286,7 +288,8 @@ public final class StructureBuildTasks {
         return state.getBlock() instanceof IFluidBlock || state.getBlock() instanceof BlockLiquid || state.getMaterial().isLiquid();
     }
 
-    private static Step operate(Task task, Target target, Phase phase) {
+    private static Step operate(Task task, int index, Phase phase) {
+        var target = task.targets.get(index);
         if (phase == Phase.SKIP_FLUIDS) {
             if (!task.reportedFluidsSkipped) {
                 task.reportedFluidsSkipped = true;
@@ -341,7 +344,8 @@ public final class StructureBuildTasks {
         BlockSnapshot snapshot = null;
         boolean finished = false;
         try {
-            if (payment != ConstructionPayment.FREE && (!payment.commit() || !task.authorized(pos, chunk, current)))
+            if (payment != ConstructionPayment.FREE && (!payment.commit(payment.canBatch() ? task.consecutive(index) : 1)
+                || !task.authorized(pos, chunk, current)))
                 return Step.RETRY;
             if (!air(world, pos, current)) {
                 if (!task.requireSpace) {
@@ -415,8 +419,11 @@ public final class StructureBuildTasks {
             return removed ? Removal.REMOVED : Removal.BLOCKED;
         }
         try (var drops = task.drops()) {
+            var batch = task.dismantle && !creative && ConstructionConfig.directHarvest()
+                && ConstructionPlacement.isStatic(state) && !state.getBlock().hasTileEntity(state) ? drops.batch() : null;
             drops.capture();
-            return ConstructionPlacement.removeWithCallbacks(world, pos, chunk, state, player, !creative, harvestedWith, event.getExpToDrop());
+            return ConstructionPlacement.removeWithCallbacks(world, pos, chunk, state, player, !creative, harvestedWith,
+                event.getExpToDrop(), task.dismantle, batch);
         }
     }
 
@@ -429,7 +436,7 @@ public final class StructureBuildTasks {
         final boolean staticBlock;
         @Nullable GenericStack resource;
         State outcome = State.PENDING;
-        int layoutIndex;
+        int layoutIndex, columnIndex;
         int group;
         boolean first, fluid;
 
@@ -455,7 +462,8 @@ public final class StructureBuildTasks {
         final boolean dismantle, requireSpace, replaceFluids, requireMaterials, waitMaterials, autoCraft;
         final @Nullable Consumer<ItemStack> overflow;
         final ConstructionPayment.Sources sources;
-        final StructureCatalogView view;
+        @Nullable StructureBuildPlan.GroupedOrder<Target> pendingOrder;
+        int workCount;
         final int meMode;
         final long queuedAtNanos = System.nanoTime();
         final ConstructionProgress progress = new ConstructionProgress();
@@ -491,7 +499,6 @@ public final class StructureBuildTasks {
             hand = slot == owner.inventory.getSizeInventory() - 1 ? EnumHand.OFF_HAND : EnumHand.MAIN_HAND;
             this.controller = controller;
             orientation = controller.orientation(view);
-            this.view = view;
             builderIdentity = BuilderState.identity(settings);
             this.dismantle = dismantle;
             overflow = dismantle ? this::retainDrop : null;
@@ -502,6 +509,7 @@ public final class StructureBuildTasks {
             meMode = BuilderState.meMode(settings);
             autoCraft = meMode == 2;
             sources = new ConstructionPayment.Sources(owner);
+            prepare = new Preparation(this, view);
             builderWindow = window;
         }
 
@@ -532,15 +540,18 @@ public final class StructureBuildTasks {
         }
 
         boolean authorized(BlockPos pos, Chunk chunk, IBlockState expected) {
-            return valid() && blockPermission(this, pos) && ConstructionPlacement.accepts(world)
-                && world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == chunk && chunk.getBlockState(pos).equals(expected);
+            if (!owner.isEntityAlive() || owner.world != world || !blockPermission(this, pos) || !ConstructionPlacement.accepts(world)
+                || world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) != chunk) return false;
+            var anchor = controller.position();
+            boolean sameChunk = chunk.x == (anchor.getX() >> 4) && chunk.z == (anchor.getZ() >> 4);
+            return (sameChunk ? controller.current(chunk) : controller.current()) && chunk.getBlockState(pos).equals(expected);
         }
 
         boolean runnable() {
             return !paused && (!dismantle || world.getTotalWorldTime() >= retryRecoveryTick)
                 && (!startingDismantle || controllerUnformedTick >= 0 && world.getTotalWorldTime() > controllerUnformedTick)
                 && (craftingWindow == null || owner.openContainer != craftingWindow)
-                && (!effectStarted || effect().ready());
+                && (!effectStarted || pendingOrder != null || effect().ready());
         }
 
         private boolean awaitingRecovery() {
@@ -600,6 +611,14 @@ public final class StructureBuildTasks {
             return Objects.requireNonNull(projection);
         }
 
+        private int consecutive(int index) {
+            var resource = Objects.requireNonNull(targets.get(index).resource);
+            int limit = Math.min(targets.size() - index, ((AEItemKey) resource.what()).getMaxStackSize());
+            int count = 1;
+            while (count < limit && resource.equals(targets.get(index + count).resource)) count++;
+            return count;
+        }
+
         boolean advance(ConstructionBudget.Slice slice) {
             long now = world.getTotalWorldTime();
             if (startingDismantle) {
@@ -616,7 +635,6 @@ public final class StructureBuildTasks {
                 me = meMode == 0 ? null
                     : ((BuilderInstrumentItem) tool.getItem()).getGuiHost(owner, _ -> tool, null);
                 projection = ServerConstructionEffects.create(owner, controller.position(), dismantle);
-                prepare = new Preparation(this, view);
                 initialized = true;
             }
             if (awaitingRecovery()) {
@@ -639,12 +657,31 @@ public final class StructureBuildTasks {
                 }
                 return true;
             }
+            var order = pendingOrder;
+            if (order != null) {
+                while (slice.available()) {
+                    var next = order.poll();
+                    if (next == null) {
+                        pendingOrder = null;
+                        if (!effect().ready()) return false;
+                        break;
+                    }
+                    targets.add(next);
+                    progress.add(targets.size() - 1, next.first, !dismantle && next.fluid);
+                }
+                if (pendingOrder != null) return true;
+            }
             var phase = progress.nextPhase();
             waitingMaterial = null;
             boolean again = false;
             if (phase != Phase.DONE) {
-                again = progress.advance(now, phase, () -> now >= retryRecoveryTick && slice.available(),
-                    index -> operate(this, targets.get(index), phase));
+                try {
+                    again = progress.advance(now, phase, () -> now >= retryRecoveryTick && slice.available(),
+                        index -> operate(this, index, phase));
+                } finally {
+                    sources.release();
+                    if (dropRecovery != null) dropRecovery.flush();
+                }
             }
             status();
             if (awaitingRecovery()) return false;
@@ -766,16 +803,22 @@ public final class StructureBuildTasks {
 
     private static final class Preparation {
         private final Task task;
-        private StructureBuildPlan.Expansion expansion;
+        private final CompletableFuture<StructureBuildPlan.Layout> layout;
         private StructureBuildPlan.Palette palette;
-        private PriorityQueue<Target> ordered;
+        private StructureBuildPlan.Cell[] cells;
+        private int[] columnOrder;
+        private BitSet clipped;
+        private int included;
+        private CompletableFuture<ConstructionChunkPlan> planning;
+        private ConstructionChunkPlan groups;
+        private Target[] columns;
+        private int cursor;
         private StructureBuildPlan.GroupedOrder<Target> grouped;
         private int admitted;
-        private ObjectArrayList<Target> candidates = new ObjectArrayList<>();
+        private final ObjectArrayList<Target> candidates = new ObjectArrayList<>();
         private @Nullable ConstructionInventory inventory;
         private final ConstructionPreflight.Stock allocations = new ConstructionPreflight.Stock();
         private final ObjectArrayList<GenericStack> craft = new ObjectArrayList<>();
-        private @Nullable Iterator<StructureBuildPlan.Cell> cells;
         private @Nullable Iterator<AEKey> materialKeys;
         private @Nullable ConstructionInventory.Request stock;
         private @Nullable GenericStack material;
@@ -786,26 +829,34 @@ public final class StructureBuildTasks {
 
         Preparation(Task task, StructureCatalogView view) {
             this.task = task;
-            expansion = new StructureBuildPlan.Expansion(view, task.controller.structure(), task.orientation, BuilderState.sliceCounts(task.settings));
-            ordered = new PriorityQueue<>(POSITION_ORDER);
+            layout = LAYOUTS.request(view, task.controller.structure(), task.orientation, BuilderState.sliceCounts(task.settings));
         }
 
         boolean step() {
             switch (phase) {
-                case EXPAND -> expand();
+                case EXPAND -> {
+                    if (!layout.isDone()) return false;
+                    var shape = layout.join();
+                    if (!task.dismantle) palette = new StructureBuildPlan.Palette(task.settings, task.orientation, shape.rotation());
+                    cells = shape.cells();
+                    columnOrder = shape.columns();
+                    groups = shape.plan();
+                    phase = Phase.RESOLVE;
+                }
                 case RESOLVE -> resolve();
-                case SORT -> inspect();
                 case INVENTORY -> inventory();
                 case MATERIALS -> materials();
                 case PLAN -> {
-                    if (task.effect().prepareChunkPlanStep()) {
-                        workByGroup = new int[task.effect().chunkPlan().size()];
-                        phase = Phase.ADMIT;
+                    if (planning != null) {
+                        if (!planning.isDone()) return false;
+                        groups = planning.join();
                     }
+                    workByGroup = new int[groups.size()];
+                    phase = Phase.ADMIT;
                 }
                 case ADMIT -> admit();
                 case GROUP -> group();
-                case QUEUE -> queue();
+                case COLUMNS -> column();
                 case START -> {
                     start();
                     return false;
@@ -814,56 +865,9 @@ public final class StructureBuildTasks {
             return task.prepare == this;
         }
 
-        private void expand() {
-            if (!expansion.step()) {
-                if (!task.dismantle) palette = new StructureBuildPlan.Palette(task.settings, task.orientation, expansion.rotation);
-                cells = expansion.cells();
-                expansion = null;
-                phase = Phase.RESOLVE;
-            }
-        }
-
         private void resolve() {
-            var iterator = Objects.requireNonNull(cells);
-            if (!iterator.hasNext()) {
-                cells = null;
+            if (cursor == cells.length) {
                 palette = null;
-                phase = Phase.SORT;
-                if (task.me != null && task.me.connect() == null && !task.owner.isCreative() && !task.dismantle)
-                    task.owner.sendMessage(task.me.unavailableReason());
-                return;
-            }
-            var cell = iterator.next();
-            var pos = StructureBuildPlan.add(task.controller.position(), cell.position());
-            task.total++;
-            if (!task.inBuildBounds(pos)) {
-                task.progress.missSolid();
-                task.errors++;
-                return;
-            }
-            task.effect().includeInArea(pos);
-            if (task.dismantle) {
-                ordered.add(new Target(pos, null, null));
-                return;
-            }
-            var display = cell.display();
-            if (display != null && display.complete()) {
-                var state = palette.resolve(display, cell.position());
-                if (state != null) {
-                    ordered.add(new Target(pos, state, display.tileNbt()));
-                    return;
-                }
-            }
-            invalid++;
-            task.errors++;
-            task.progress.missSolid();
-            ordered.add(new Target(pos, null, null));
-        }
-
-        private void inspect() {
-            var target = ordered.poll();
-            if (target == null) {
-                ordered = null;
                 task.pickWorld = null;
                 if (invalid > 0 || unavailable)
                     task.owner.sendMessage(StructureToolText.BuildInstrumentReqUnknown.text());
@@ -875,12 +879,45 @@ public final class StructureBuildTasks {
                     task.prepare = null;
                     return;
                 }
+                if (groups == null || clipped != null) {
+                    var input = cells;
+                    var excluded = clipped;
+                    var anchor = task.controller.position();
+                    planning = CompletableFuture.supplyAsync(() -> StructureBuildPlan.Layout.clippedPlan(input, excluded, anchor));
+                }
+                if (task.me != null && task.me.connect() == null && !task.owner.isCreative() && !task.dismantle)
+                    task.owner.sendMessage(task.me.unavailableReason());
                 if (!allocations.itemsOnly()) inventory = new ConstructionInventory();
                 phase = allocations.isEmpty() ? Phase.PLAN : Phase.INVENTORY;
                 return;
             }
-            target.layoutIndex = task.effect().includeInLayout(target.pos);
-            if (!task.dismantle && target.desired == null) return;
+            var cell = cells[cursor++];
+            var pos = StructureBuildPlan.add(task.controller.position(), cell.position());
+            task.total++;
+            if (!task.inBuildBounds(pos)) {
+                if (clipped == null) clipped = new BitSet();
+                clipped.set(cursor - 1);
+                task.progress.missSolid();
+                task.errors++;
+                return;
+            }
+            task.effect().includeInArea(pos);
+            int index = included++;
+            var display = cell.display();
+            Target target;
+            if (task.dismantle) target = new Target(pos, null, null);
+            else {
+                var state = display != null && display.complete() ? palette.resolve(display, cell.position()) : null;
+                if (state == null) {
+                    invalid++;
+                    task.errors++;
+                    task.progress.missSolid();
+                    return;
+                }
+                target = new Target(pos, state, display.tileNbt());
+            }
+            target.layoutIndex = index;
+            target.columnIndex = cursor - 1;
             var chunk = task.chunk(target.pos);
             if (chunk == null) {
                 task.setOutcome(target, State.UNLOADED);
@@ -964,10 +1001,10 @@ public final class StructureBuildTasks {
         private void admit() {
             if (scan == candidates.size()) {
                 task.effect().planFades(workByGroup);
-                grouped = new StructureBuildPlan.GroupedOrder<>(workByGroup.length, task.dismantle, STATIC_COLUMN_ORDER);
+                grouped = new StructureBuildPlan.GroupedOrder<>(workByGroup.length, task.dismantle);
+                phase = columns == null ? Phase.GROUP : Phase.COLUMNS;
                 if (skipped > 0) task.owner.sendMessage(StructureToolText.BuilderSkipped.text(skipped));
                 scan = 0;
-                phase = Phase.GROUP;
                 return;
             }
             var target = candidates.get(scan++);
@@ -978,30 +1015,35 @@ public final class StructureBuildTasks {
                 skipped++;
                 return;
             }
-            target.group = task.effect().chunkPlan().chunkAt(target.layoutIndex);
+            target.group = groups.chunkAt(target.layoutIndex);
+            if (target.staticBlock) {
+                if (columns == null) columns = new Target[cells.length];
+                columns[target.columnIndex] = target;
+            }
             workByGroup[target.group]++;
             candidates.set(admitted++, target);
         }
 
+        private void column() {
+            var target = columns[columnOrder[scan++]];
+            if (target != null) grouped.add(target.group, target);
+            if (scan == columnOrder.length) {
+                columns = null;
+                scan = 0;
+                phase = Phase.GROUP;
+            }
+        }
+
         private void group() {
             if (scan == admitted) {
-                candidates = null;
-                phase = Phase.QUEUE;
+                task.pendingOrder = grouped;
+                task.workCount = admitted;
+                phase = Phase.START;
                 return;
             }
             var target = candidates.get(scan++);
             task.effect().add(target.pos, target.fluid, target.group);
-            grouped.add(target.group, target, target.staticBlock);
-        }
-
-        private void queue() {
-            var target = grouped.poll();
-            if (target == null) {
-                phase = Phase.START;
-                return;
-            }
-            task.targets.add(target);
-            task.progress.add(task.targets.size() - 1, target.first, !task.dismantle && target.fluid);
+            if (!target.staticBlock) grouped.add(target.group, target);
         }
 
         private void start() {
@@ -1015,10 +1057,13 @@ public final class StructureBuildTasks {
                 cancel(task);
                 return;
             }
-            if (task.craftingWindow != null) return;
+            if (task.craftingWindow != null) {
+                task.prepare = null;
+                return;
+            }
             task.start();
         }
 
-        private enum Phase {EXPAND, RESOLVE, SORT, INVENTORY, MATERIALS, PLAN, ADMIT, GROUP, QUEUE, START}
+        private enum Phase {EXPAND, RESOLVE, INVENTORY, MATERIALS, PLAN, ADMIT, COLUMNS, GROUP, START}
     }
 }

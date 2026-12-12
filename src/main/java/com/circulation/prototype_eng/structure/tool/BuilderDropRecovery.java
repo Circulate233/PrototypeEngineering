@@ -35,6 +35,7 @@ public final class BuilderDropRecovery implements AutoCloseable {
     private final @Nullable BlockPos feet;
     private final @Nullable ConstructionMEAccess ae;
     private final @Nullable Consumer<ItemStack> overflow;
+    private @Nullable ConstructionDrops batch;
     private @Nullable EntityItem firstDrop;
     private @Nullable ObjectArrayList<EntityItem> additionalDrops;
 
@@ -44,6 +45,20 @@ public final class BuilderDropRecovery implements AutoCloseable {
         feet = overflow == null ? player.getPosition() : null;
         this.ae = ae;
         this.overflow = overflow;
+    }
+
+    ConstructionDrops batch() {
+        if (batch == null) batch = new ConstructionDrops(this::returnStack);
+        return batch;
+    }
+
+    void flush() {
+        if (batch != null) batch.flush();
+    }
+
+    private void returnStack(ItemStack stack) {
+        var remaining = playerAvailable() ? recover(player, ae, stack) : stack;
+        if (!remaining.isEmpty()) Objects.requireNonNull(overflow).accept(remaining);
     }
 
     void capture() {

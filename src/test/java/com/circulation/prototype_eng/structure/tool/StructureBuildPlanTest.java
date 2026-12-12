@@ -27,7 +27,8 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -64,16 +65,40 @@ class StructureBuildPlanTest {
 
     @Test
     void groupedWorkPreservesSupportsAndReversesHeightAndGroupsForDismantling() {
-        var build = new StructureBuildPlan.GroupedOrder<Integer>(4, false, Comparator.reverseOrder());
-        var remove = new StructureBuildPlan.GroupedOrder<Integer>(4, true, Comparator.reverseOrder());
-        for (int height = 1; height <= 6; height++) {
-            int group = height == 2 || height == 5 ? 3 : 1;
-            boolean column = height == 3 || height == 6;
-            build.add(group, height, column);
-            remove.add(group, height, column);
+        var shape = new StructureBuildPlan.LayoutCache().request(view(), ROOT, BlockOrientation.NORTH_UP,
+            Object2IntMaps.singleton("0", 3)).join();
+        var cells = shape.cells();
+        var build = new StructureBuildPlan.GroupedOrder<Integer>(2, false);
+        var remove = new StructureBuildPlan.GroupedOrder<Integer>(2, true);
+        assertEquals(List.of(0, 2, 2, 4, 4, 4), Arrays.stream(cells).map(c -> c.position().getY()).toList());
+        for (int index : shape.columns()) {
+            if (cells[index].position().getX() == 0) build.add(0, index);
         }
-        assertEquals(List.of(6, 3, 1, 4, 2, 5), drain(build));
-        assertEquals(List.of(5, 2, 6, 4, 3, 1), drain(remove));
+        for (int index = 0; index < cells.length; index++) {
+            var pos = cells[index].position();
+            if (pos.getX() != 0) build.add(pos.getZ(), index);
+            remove.add(pos.getZ(), index);
+        }
+        assertEquals(List.of(3, 1, 0, 2, 4, 5), drain(build));
+        assertEquals(List.of(5, 4, 3, 2, 1, 0), drain(remove));
+    }
+
+    @Test
+    void layoutReuseRespectsSliceSelectionRotationAndCatalogReplacement() {
+        var cache = new StructureBuildPlan.LayoutCache();
+        var catalog = view();
+        var replacement = new StructureCatalogView(UUID.randomUUID(), 1, catalog.nodes(),
+            Map.of(ROOT, catalog.entries().get(CHILD)));
+        for (var facing : BlockOrientation.values()) {
+            for (int count : List.of(1, 3)) {
+                var slices = Object2IntMaps.singleton("0", count);
+                for (var current : List.of(catalog, catalog, replacement)) {
+                    var layout = cache.request(current, ROOT, facing, slices).join();
+                    var expected = StructureBuildPlan.expand(current, ROOT, facing, slices);
+                    assertEquals(new HashSet<>(expected.cells()), new HashSet<>(Arrays.asList(layout.cells())));
+                }
+            }
+        }
     }
 
     private static List<Integer> drain(StructureBuildPlan.GroupedOrder<Integer> grouped) {

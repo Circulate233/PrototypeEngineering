@@ -15,6 +15,7 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.Constants;
+import org.jetbrains.annotations.Nullable;
 
 enum ConstructionPlacement {
     CHUNK, WORLD;
@@ -68,19 +69,20 @@ enum ConstructionPlacement {
     }
 
     static Removal removeWithCallbacks(World world, BlockPos pos, Chunk chunk, IBlockState state, EntityPlayer player,
-                                       boolean willHarvest, ItemStack tool, int experience) {
+                                       boolean willHarvest, ItemStack tool, int experience, boolean dismantle, @Nullable ConstructionDrops drops) {
         var block = state.getBlock();
-        var tile = willHarvest ? world.getTileEntity(pos) : null;
+        var tile = willHarvest && drops == null ? world.getTileEntity(pos) : null;
         if (!block.removedByPlayer(state, world, pos, player, willHarvest)) return Removal.BLOCKED;
         block.onPlayerDestroy(world, pos, state);
         // A block can defer removal until harvestBlock has read its tile and generated drops.
-        if (willHarvest) block.harvestBlock(world, player, pos, state, tile, tool);
+        if (drops != null) drops.harvest(world, pos, state, tile, player, tool);
+        else if (willHarvest) block.harvestBlock(world, player, pos, state, tile, tool);
         if (chunk.getBlockState(pos).equals(state)) {
             PrototypeEngineering.LOGGER.warn("Construction removal left {} unchanged at {} in dimension {} after block callbacks",
                 block.getRegistryName(), pos, world.provider.getDimension());
             return Removal.UNCHANGED;
         }
-        world.playEvent(player, 2001, pos, Block.getStateId(state));
+        if (!dismantle) world.playEvent(player, 2001, pos, Block.getStateId(state));
         if (willHarvest && experience > 0) block.dropXpOnBlockBreak(world, pos, experience);
         return Removal.REMOVED;
     }

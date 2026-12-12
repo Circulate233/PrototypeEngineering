@@ -1,6 +1,8 @@
 package com.circulation.prototype_eng.structure.tool;
 
+import ae2.api.config.Actionable;
 import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.structure.StructureMaterials;
 import com.circulation.prototype_eng.structure.StructurePickWorld;
@@ -34,11 +36,13 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConstructionRemovalTest {
@@ -70,6 +74,80 @@ class ConstructionRemovalTest {
     }
 
     @Test
+    void networkBatchChargesOnlySuccessfulPlacementsAndReturnsUnusedItemsAtSliceEnd() {
+        var player = new TestWorld().player;
+        var sources = new ConstructionPayment.Sources(player);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(new ItemStack(Blocks.STONE))), 1);
+        var network = new Stock();
+        for (int i = 0; i < 2; i++) {
+            var placement = Objects.requireNonNull(sources.prepare(cost, network).payment());
+            assertTrue(placement.commit(12));
+            placement.finish();
+        }
+        assertEquals(1, network.simulations);
+        assertEquals(1, network.extractions);
+        assertEquals(0, network.stock);
+        sources.release();
+        assertEquals(3, network.stock);
+        var blocked = Objects.requireNonNull(sources.prepare(cost, network).payment());
+        assertTrue(blocked.commit(4));
+        network.connected = false;
+        blocked.refund(player);
+        sources.release();
+        assertEquals(3, player.inventory.getStackInSlot(0).getCount());
+        assertSame(Blocks.STONE, Block.getBlockFromItem(player.inventory.getStackInSlot(0).getItem()));
+    }
+
+    private static final class Stock implements ConstructionPayment.Network {
+        long stock = 5;
+        int simulations, extractions;
+        boolean connected = true;
+
+        @Override
+        public long extract(AEKey key, long amount, Actionable action) {
+            long taken = Math.min(stock, amount);
+            if (action == Actionable.MODULATE) {
+                extractions++;
+                stock -= taken;
+            } else simulations++;
+            return taken;
+        }
+
+        @Override
+        public long insert(AEKey key, long amount) {
+            if (!connected) return 0;
+            stock += amount;
+            return amount;
+        }
+    }
+
+    @Test
+    void harvestMergesMatchingStacksWithoutMixingMetadataAndRestoresForgeCaptureOnFailure() {
+        var received = new ArrayList<ItemStack>();
+        var batch = new ConstructionDrops(received::add);
+        var world = new TestWorld();
+        var block = new HarvestBlock(true, false) {
+            @Override
+            public void harvestBlock(@NotNull World level, @NotNull EntityPlayer player, @NotNull BlockPos pos,
+                                     @NotNull IBlockState state, @Nullable TileEntity tile, @NotNull ItemStack tool) {
+                Block.spawnAsEntity(level, pos, new ItemStack(Blocks.STONE, 3));
+                Block.spawnAsEntity(level, pos, new ItemStack(Blocks.STONE, 2));
+                Block.spawnAsEntity(level, pos, new ItemStack(Blocks.STONE).setStackDisplayName("named"));
+                throw new IllegalStateException("harvest interrupted");
+            }
+        };
+        var previous = Block.capturedDrops.get();
+        assertThrows(IllegalStateException.class, () -> batch.harvest(world, BlockPos.ORIGIN,
+            block.getDefaultState(), null, world.player, ItemStack.EMPTY));
+        batch.flush();
+        assertFalse(Block.captureDrops.get());
+        assertSame(previous, Block.capturedDrops.get());
+        assertEquals(2, received.size());
+        assertEquals(5, received.getFirst().getCount());
+        assertEquals("named", received.getLast().getDisplayName());
+    }
+
+    @Test
     void overlappingPaymentsRefundOnlyTheirOwnItemsAfterAnEarlierCommit() {
         var player = new TestWorld().player;
         var sources = new ConstructionPayment.Sources(player);
@@ -87,6 +165,23 @@ class ConstructionRemovalTest {
         inner.finish();
         outer.refund(player);
         assertEquals(3, player.inventory.getStackInSlot(0).getCount());
+    }
+
+    @Test
+    void refundedPlainBlocksDoNotInheritChangesToTheirFormerStack() {
+        var player = new TestWorld().player;
+        var sources = new ConstructionPayment.Sources(player);
+        var original = new ItemStack(Blocks.STONE, 4);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(original)), 1);
+        player.inventory.setInventorySlotContents(0, original);
+        var payment = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(payment.commit());
+        original.setStackDisplayName("changed");
+        payment.refund(player);
+        assertEquals(3, original.getCount());
+        var returned = player.inventory.getStackInSlot(1);
+        assertEquals(1, returned.getCount());
+        assertEquals(cost.what(), AEItemKey.of(returned));
     }
 
     @Test
@@ -280,7 +375,7 @@ class ConstructionRemovalTest {
                     return state;
                 }
             };
-            return ConstructionPlacement.removeWithCallbacks(this, BlockPos.ORIGIN, chunk, state, player, true, tool, 2);
+            return ConstructionPlacement.removeWithCallbacks(this, BlockPos.ORIGIN, chunk, state, player, true, tool, 2, false, null);
         }
 
         @Override

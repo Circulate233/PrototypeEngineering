@@ -12,7 +12,6 @@ import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPay
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Visibility;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -219,13 +218,10 @@ public final class ServerConstructionEffects {
         private final boolean dismantle;
         private final int dimension;
         private final ConstructionArea.Builder areaBuilder = new ConstructionArea.Builder();
-        private final LongArrayList positions = new LongArrayList();
         private final Region[] regions = new Region[ConstructionEffectPayload.REGION_COUNT];
         private final Long2ObjectLinkedOpenHashMap<Sector> sectors = new Long2ObjectLinkedOpenHashMap<>();
         private final Reference2ObjectOpenHashMap<EntityPlayerMP, Audience> audience = new Reference2ObjectOpenHashMap<>();
         private final ObjectOpenHashSet<Region> unsettled = new ObjectOpenHashSet<>();
-        private @Nullable ConstructionChunkPlan.Builder chunkPlanBuilder;
-        private @Nullable ConstructionChunkPlan chunkPlan;
         private @Nullable ConstructionFadePlan fadePlan;
         private @Nullable Layout layout;
         private boolean publishing;
@@ -254,25 +250,6 @@ public final class ServerConstructionEffects {
         public void includeInArea(BlockPos position) {
             if (startTick >= 0) throw new IllegalStateException("Cannot change a published construction area");
             areaBuilder.include(position);
-        }
-
-        public int includeInLayout(BlockPos position) {
-            int index = positions.size();
-            positions.add(position.toLong());
-            return index;
-        }
-
-        public boolean prepareChunkPlanStep() {
-            if (startTick >= 0) throw new IllegalStateException("Cannot prepare a published construction plan");
-            if (chunkPlan != null) return true;
-            var builder = chunkPlanBuilder;
-            if (builder == null) chunkPlanBuilder = builder = new ConstructionChunkPlan.Builder(positions);
-            if (!builder.step()) return false;
-            chunkPlan = builder.result();
-            chunkPlanBuilder = null;
-            positions.clear();
-            positions.trim();
-            return true;
         }
 
         public void planFades(int[] workByGroup) {
@@ -306,10 +283,6 @@ public final class ServerConstructionEffects {
             return ConstructionEffectPayload.region(group, fluid && Objects.requireNonNull(fadePlan).size() > 1);
         }
 
-        public ConstructionChunkPlan chunkPlan() {
-            return Objects.requireNonNull(chunkPlan, "Construction chunks have not been prepared");
-        }
-
         public void start() {
             if (startTick >= 0 || !live()) throw new IllegalStateException("Cannot start this construction projection");
             var plan = Objects.requireNonNull(fadePlan);
@@ -317,7 +290,6 @@ public final class ServerConstructionEffects {
             startTick = currentTick();
             wireTicks = ConstructionEffectPayload.wireTicks(cellCount);
             if (area != null) layout = new Layout(anchor, dismantle, startTick, wireTicks, plan.size(), area);
-            chunkPlan = null;
             queueHud();
             if (!sectors.isEmpty()) {
                 publishing = true;

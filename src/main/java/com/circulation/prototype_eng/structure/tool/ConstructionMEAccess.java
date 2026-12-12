@@ -45,7 +45,7 @@ import java.util.Objects;
  * Tasks and delayed recovery must reuse this session.
  */
 public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentItem>
-    implements IActionHost, ISubGuiHost, InternalInventoryHost {
+    implements IActionHost, ISubGuiHost, InternalInventoryHost, ConstructionPayment.Network {
     private static final String SINGULARITY = "BuilderSingularity";
     private final ItemStack tool;
     private final PlayerSource source;
@@ -186,7 +186,8 @@ public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentIte
         return node;
     }
 
-    long extract(AEKey key, long amount, Actionable action) {
+    @Override
+    public long extract(AEKey key, long amount, Actionable action) {
         if (amount <= 0) return 0;
         var current = connect();
         if (current == null) return 0;
@@ -202,7 +203,8 @@ public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentIte
         return insert(key, stack.getCount());
     }
 
-    long insert(AEKey key, long amount) {
+    @Override
+    public long insert(AEKey key, long amount) {
         return insert(getPlayer(), key, amount, Actionable.MODULATE);
     }
 

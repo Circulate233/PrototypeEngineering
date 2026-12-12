@@ -9,6 +9,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
@@ -48,11 +49,15 @@ public record ConstructionTarget(World world, BlockPos position, ResourceLocatio
     }
 
     public boolean current() {
-        if (!world.isBlockLoaded(position, false)) return false;
+        var chunk = world.getChunkProvider().getLoadedChunk(position.getX() >> 4, position.getZ() >> 4);
+        return chunk != null && current(chunk);
+    }
+
+    boolean current(Chunk chunk) {
         if (controller != null)
-            return world.getTileEntity(position) == controller && !controller.blockEntity().isInvalid()
+            return !controller.blockEntity().isInvalid() && chunk.getTileEntity(position, Chunk.EnumCreateEntityType.CHECK) == controller
                 && controller.type().id().equals(binding) && controller.orientation() == orientation;
-        var state = world.getBlockState(position);
+        var state = chunk.getBlockState(position);
         if (state.getBlock() != anchorState.getBlock()) return false;
         var entry = state.equals(anchorState) ? external : StructureConstructionRegistry.INSTANCE.find(state);
         if (entry == null || !entry.structure().equals(structure) || entry.fixed() != Objects.requireNonNull(external).fixed())

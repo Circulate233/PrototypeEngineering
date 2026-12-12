@@ -4,18 +4,24 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import it.unimi.dsi.fastutil.longs.LongArrays;
 import it.unimi.dsi.fastutil.objects.ObjectArrays;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
+import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.WorldServerMulti;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.Constants;
-
+import net.minecraftforge.event.ForgeEventFactory;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.EnumSet;
 
 final class ConstructionLightingBatch {
     private final Reference2ObjectLinkedOpenHashMap<Chunk, Lights> lighting = new Reference2ObjectLinkedOpenHashMap<>();
@@ -111,7 +117,7 @@ final class ConstructionLightingBatch {
                     try {
                         var state = updates.after[i];
                         if (state.equals(chunk.getBlockState(pos)))
-                            world.markAndNotifyBlock(pos, chunk, updates.before[i], state, Constants.BlockFlags.DEFAULT);
+                            publish(world, chunk, pos, updates.before[i], state);
                     } catch (RuntimeException failure) {
                         PrototypeEngineering.LOGGER.error("Construction notification failed at {} in dimension {}", pos, world.provider.getDimension(), failure);
                     }
@@ -120,6 +126,43 @@ final class ConstructionLightingBatch {
             updates.clear();
             freeNotifications.addLast(updates);
         }
+    }
+
+    private static void publish(World world, Chunk chunk, BlockPos pos, IBlockState before, IBlockState state) {
+        int x = pos.getX() & 15;
+        int z = pos.getZ() & 15;
+        if ((world.getClass() != WorldServer.class && world.getClass() != WorldServerMulti.class)
+            || x == 0 || x == 15 || z == 0 || z == 15 || pos.getY() == 0 || pos.getY() == 255
+            || state.hasComparatorInputOverride()) {
+            world.markAndNotifyBlock(pos, chunk, before, state, Constants.BlockFlags.DEFAULT);
+            return;
+        }
+        if (chunk.isPopulated()) world.notifyBlockUpdate(pos, before, state, Constants.BlockFlags.DEFAULT);
+        notifyInterior(world, chunk, pos, before.getBlock());
+    }
+
+    static void notifyInterior(World world, Chunk chunk, BlockPos pos, Block source) {
+        if (ForgeEventFactory.onNeighborNotify(world, pos, world.getBlockState(pos), EnumSet.allOf(EnumFacing.class), true).isCanceled())
+            return;
+        // A Forge listener can replace any neighbor. Inspect the live chunk only after the event.
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        if (chunk.isLoaded() && world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z) == chunk
+            && inert(chunk.getBlockState(x - 1, y, z)) && inert(chunk.getBlockState(x + 1, y, z))
+            && inert(chunk.getBlockState(x, y - 1, z)) && inert(chunk.getBlockState(x, y + 1, z))
+            && inert(chunk.getBlockState(x, y, z - 1)) && inert(chunk.getBlockState(x, y, z + 1))) return;
+        world.neighborChanged(pos.west(), source, pos);
+        world.neighborChanged(pos.east(), source, pos);
+        world.neighborChanged(pos.down(), source, pos);
+        world.neighborChanged(pos.up(), source, pos);
+        world.neighborChanged(pos.north(), source, pos);
+        world.neighborChanged(pos.south(), source, pos);
+        world.updateObservingBlocksAt(pos, source);
+    }
+
+    private static boolean inert(IBlockState state) {
+        return state.getBlock() == Blocks.AIR || ConstructionPlacement.isStatic(state);
     }
 
     void flushLighting() {
@@ -148,6 +191,10 @@ final class ConstructionLightingBatch {
         recentUpdates = null;
         lighting.clear();
         notifications.clear();
+        releaseBuffers();
+    }
+
+    void releaseBuffers() {
         freeLights.clear();
         freeNotifications.clear();
         freePages.clear();
@@ -166,9 +213,12 @@ final class ConstructionLightingBatch {
         long[] before = new long[positions.length];
 
         void add(BlockPos pos, long properties) {
-            int index = localIndex(pos);
-            if (seen.get(index)) return;
-            seen.set(index);
+            if (count != 0) {
+                if (count == 1) seen.set(localIndex(positions[0]));
+                int index = localIndex(pos);
+                if (seen.get(index)) return;
+                seen.set(index);
+            }
             if (count == positions.length) {
                 positions = ObjectArrays.grow(positions, count + 1);
                 before = LongArrays.grow(before, count + 1);
@@ -189,51 +239,73 @@ final class ConstructionLightingBatch {
         @Nullable Chunk chunk;
         int count;
         // Each page covers 8 x 4 x 8 cells. Only touched pages need storage.
-        final int[][] pages = new int[256][];
+        int[][] pages;
         int size;
         BlockPos[] positions = new BlockPos[16];
         IBlockState[] before = new IBlockState[positions.length];
         IBlockState[] after = new IBlockState[positions.length];
 
         void add(BlockPos pos, IBlockState previous, IBlockState state) {
-            int x = pos.getX() & 15;
-            int z = pos.getZ() & 15;
-            int y = pos.getY();
-            int page = (y & ~3) | ((z >> 3) << 1) | (x >> 3);
-            int slot = ((y & 3) << 6) | ((z & 7) << 3) | (x & 7);
-            int[] indices = pages[page];
-            if (indices == null) {
-                indices = freePages.pollLast();
-                if (indices == null) indices = new int[256];
-                pages[page] = indices;
+            if (count == 0) {
+                append(pos, previous, state);
+                return;
             }
+            if (count == 1) {
+                if (pages == null) pages = new int[256][];
+                page(positions[0])[slot(positions[0])] = 1;
+            }
+            int[] indices = page(pos);
+            int slot = slot(pos);
             int index = indices[slot] - 1;
             if (index < 0) {
-                if (count == positions.length) {
-                    positions = ObjectArrays.grow(positions, count + 1);
-                    before = ObjectArrays.grow(before, count + 1);
-                    after = ObjectArrays.grow(after, count + 1);
-                }
                 indices[slot] = count + 1;
-                size++;
-                positions[count] = pos.toImmutable();
-                before[count] = previous;
-                after[count++] = state;
+                append(pos, previous, state);
             } else if (before[index] == state) {
-                // Rewriting a reverted coordinate must append a new notification in source order.
                 indices[slot] = 0;
                 size--;
                 positions[index] = null;
             } else after[index] = state;
         }
 
+        private static int slot(BlockPos pos) {
+            return ((pos.getY() & 3) << 6) | ((pos.getZ() & 7) << 3) | (pos.getX() & 7);
+        }
+
+        private int[] page(BlockPos pos) {
+            int x = pos.getX() & 15;
+            int z = pos.getZ() & 15;
+            int y = pos.getY();
+            int page = (y & ~3) | ((z >> 3) << 1) | (x >> 3);
+            int[] indices = pages[page];
+            if (indices == null) {
+                indices = freePages.pollLast();
+                if (indices == null) indices = new int[256];
+                pages[page] = indices;
+            }
+            return indices;
+        }
+
+        private void append(BlockPos pos, IBlockState previous, IBlockState state) {
+            if (count == positions.length) {
+                positions = ObjectArrays.grow(positions, count + 1);
+                before = ObjectArrays.grow(before, count + 1);
+                after = ObjectArrays.grow(after, count + 1);
+            }
+            size++;
+            positions[count] = pos.toImmutable();
+            before[count] = previous;
+            after[count++] = state;
+        }
+
         void clear() {
-            for (int i = 0; i < pages.length; i++) {
-                var indices = pages[i];
-                if (indices == null) continue;
-                Arrays.fill(indices, 0);
-                freePages.addLast(indices);
-                pages[i] = null;
+            if (pages != null) {
+                for (int i = 0; i < pages.length; i++) {
+                    var indices = pages[i];
+                    if (indices == null) continue;
+                    Arrays.fill(indices, 0);
+                    freePages.addLast(indices);
+                    pages[i] = null;
+                }
             }
             chunk = null;
             size = 0;

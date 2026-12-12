@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.structure.tool;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
@@ -293,6 +294,33 @@ class ConstructionLightingBatchTest {
         assertFalse(batch.hasPending());
     }
 
+    @Test
+    void interiorObserversStillReceiveEachDistinctSourceInNativeOrder() {
+        var sources = new ArrayList<BlockPos>();
+        var world = new TestWorld() {
+            @Override
+            public void neighborChanged(@NotNull BlockPos pos, @NotNull Block source, @NotNull BlockPos from) {
+                sources.add(from);
+            }
+
+            @Override
+            public void observedNeighborChanged(@NotNull BlockPos pos, @NotNull Block source, @NotNull BlockPos from) {
+                if (getBlockState(pos).getBlock() == Blocks.OBSERVER) sources.add(from);
+            }
+        };
+        var chunk = new TestChunk(world);
+        var first = new BlockPos(-10, 64, 37);
+        var second = first.up(2);
+        ConstructionLightingBatch.notifyInterior(world, chunk, first, Blocks.STONE);
+        assertTrue(sources.isEmpty());
+        chunk.setBlockState(first.up(), Blocks.OBSERVER.getDefaultState());
+        ConstructionLightingBatch.notifyInterior(world, chunk, first, Blocks.STONE);
+        ConstructionLightingBatch.notifyInterior(world, chunk, second, Blocks.STONE);
+        assertEquals(14, sources.size());
+        assertEquals(first, sources.get(6));
+        assertEquals(second, sources.getLast());
+    }
+
     private record LightCheck(EnumSkyBlock type, BlockPos pos) {
     }
 
@@ -400,6 +428,11 @@ class ConstructionLightingBatchTest {
             if (old == state) return null;
             states.put(pos.toImmutable(), state);
             return old;
+        }
+
+        @Override
+        public @NotNull IBlockState getBlockState(int x, int y, int z) {
+            return getBlockState(new BlockPos(x, y, z));
         }
 
         @Override
