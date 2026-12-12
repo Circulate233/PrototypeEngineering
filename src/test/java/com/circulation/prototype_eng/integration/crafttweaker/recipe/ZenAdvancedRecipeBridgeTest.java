@@ -168,7 +168,7 @@ class ZenAdvancedRecipeBridgeTest {
                 "base", 1.0, "MULTIPLY_BASE", true, true);
             var selection = Requirement.selective("advanced_bridge:selection",
                 [Requirement.energy("advanced_bridge:optional", 0, 0, 0, 0, false)],
-                [SelectiveModifier.create("advanced_bridge:select", function(context) {
+                [SelectiveModifier.create("advanced_bridge:select", true, function(context) {
                     context.putAttribute("prototype_eng:process_parallelism", "total", 1.0, "MULTIPLY_TOTAL");
                     context.putEnergyPatch(energy, "rates", 0, -1, -1);
                     context.putResourcePatch(outputs, "inherit", [], null, null, null, -1);

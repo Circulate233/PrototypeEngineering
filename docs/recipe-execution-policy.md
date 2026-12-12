@@ -17,7 +17,7 @@ Java 在机器创建声明中调用 `MachineType.Builder.executionPolicy(Control
 
 生命周期、GUI 信息和结构更新事件在各自的调用位置执行。只注册这些事件不改变配方工作线程。机器 tick、配方执行通知、配方检查、开始、运行、完成、失败和产物回调按监听器选择线程。注册父事件类型会匹配对应子类。
 
-Java 的 `MachineType.Builder.onEvent`、`RecipeBuilder.onEvent`、`RecipeConfiguration.Builder.onEvent` 和 `RecipePool.withEvent` 在事件类和回调之间接受 `CallbackThread` 参数。`RecipeBuilder.onResults` 的第一个参数也可以填写该枚举。旧签名默认在主线程调用监听器。直接实现 `RecipeResultEvent` 可以覆盖 `thread()`。使用 `CallbackThread.ASYNC` 必须保证回调只读取线程安全的数据或操作当前独占的配方状态。该选项沿用调用方的执行策略，同步策略和主线程准入不会额外派发任务。
+Java 的 `MachineType.Builder.onEvent`、`RecipeBuilder.onEvent`、`RecipeConfiguration.Builder.onEvent` 和 `RecipePool.withEvent` 在事件类和回调之间接受 `CallbackThread` 参数。`RecipeBuilder.onResults` 的第一个参数也可以填写该枚举。省略线程声明的 Java 监听器在主线程调用。直接实现 `RecipeResultEvent` 可以覆盖 `thread()`。使用 `CallbackThread.ASYNC` 必须保证回调只读取线程安全的数据或操作当前独占的配方状态。该选项沿用调用方的执行策略，同步策略和主线程准入不会额外派发任务。
 
 ```java
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
@@ -31,11 +31,11 @@ builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
 });
 ```
 
-监听器按注册顺序执行，先机器再配方。主线程回调结束后，后续异步监听器回到原工作线程。可拒绝的事件返回失败时停止后续监听器。`event.addTransaction(transaction)` 沿用添加事务时的执行线程，也可用 `event.addTransaction(CallbackThread.OWNER, transaction)` 单独指定。提交按添加顺序执行，回滚按相反顺序执行。旧式 `RecipeEventHandler` 可通过 `threading()` 单独指定各步骤，默认随控制器策略执行。
+监听器按注册顺序执行，先机器再配方。主线程回调结束后，后续异步监听器回到原工作线程。可拒绝的事件返回失败时停止后续监听器。`event.addTransaction(transaction)` 沿用添加事务时的执行线程，也可用 `event.addTransaction(CallbackThread.OWNER, transaction)` 单独指定。提交按添加顺序执行，回滚按相反顺序执行。`RecipeEventHandler` 可通过 `threading()` 单独指定各步骤，默认随控制器策略执行。
 
 `new InventoryInputRequirement(checkThread, check, consumptionThread, consumption)` 分别指定可用性检查和消耗选择的线程。`new SelectiveModifierDescriptor(id, thread, modifier)` 指定选择器或催化剂的单个修改器线程。两个构造器省略线程参数时，自定义回调默认在主线程执行。库存汇总、资源检查、催化剂匹配和内置速度修改器可在工作线程执行。
 
-`RecipeRequirementSystem.threading(payload, stage)` 分别为 `START`、`TICK`、`END` 声明线程。声明在创建需求定义时计算，运行时覆盖数量和属性沿用定义的声明。选择 `RequirementThreading.ASYNC` 允许调度器使用工作线程，`OWNER` 要求全部步骤在主线程，`OWNER_EFFECTS` 允许纯计算在工作线程。旧实现覆盖 `requiresOwnerThread()` 并返回 true 时默认采用 `OWNER_EFFECTS`。同步策略不会因为需求允许异步而启动工作线程。
+`RecipeRequirementSystem.threading(payload, stage)` 分别为 `START`、`TICK`、`END` 声明线程。声明在创建需求定义时计算，运行时覆盖数量和属性沿用定义的声明。选择 `RequirementThreading.ASYNC` 允许调度器使用工作线程，`OWNER` 要求全部步骤在主线程，`OWNER_EFFECTS` 允许纯计算在工作线程。未覆盖 `threading` 的需求采用 `ASYNC`。同步策略不会因为需求允许异步而启动工作线程。
 
 | `RequirementThreading.Step` | 作用范围 |
 | --- | --- |
@@ -48,7 +48,7 @@ builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
 | `CANCEL` | 配方取消时解除长期效果 |
 | `CONTEXT` | 枚举可能访问的存储域 |
 
-`CONTEXT` 与 `CANCEL` 只要有一个阶段要求主线程就会生效。其余步骤只约束所声明的阶段。`RecipeProcess.requiresOwnerThread()` 汇总需求阶段和事件的声明，不能据此推断整组调度位置。需求内部还可以局部调用主线程。
+`CONTEXT` 与 `CANCEL` 只要有一个阶段要求主线程就会生效。其余步骤只约束所声明的阶段。需求内部还可以局部调用主线程。
 
 以下声明让开始阶段在主线程读取外部数据、提交、完成和回滚，纯计算和基于快照的预留可在工作线程执行。若预留也要读写原生对象，必须加入 `Step.ACQUIRE`。
 
@@ -66,18 +66,18 @@ public RequirementThreading threading(MyInput payload, RecipeStage stage) {
 
 ## ZS 回调线程
 
-ZS 在回调前增加一个 `async as bool` 参数。`true` 允许在当前工作线程执行，`false` 要求使用服务端主线程。它遵循控制器的执行策略。扫描时的最终准入、试运行和显式同步策略仍可能在主线程调用允许异步的回调。省略参数时保留旧脚本的行为。
+ZS 必须在下表所列回调前指定一个 `async as bool` 参数。`true` 允许在当前工作线程执行，`false` 要求使用服务端主线程。它遵循控制器的执行策略。扫描时的最终准入、试运行和显式同步策略仍可能在主线程调用允许异步的回调。
 
-| 注册位置 | 用法 | 省略时 |
-| --- | --- | --- |
-| MachineType、Builder、Pool | `onRecipeStart(async, handler)` 等全部类型化配方事件，含 PRE、POST 和输出 | 主线程 |
-| MachineType | `onMachinePreTick(async, handler)`、`onMachineTick(async, handler)`、`onMachinePostTick(async, handler)` | 主线程 |
-| MachineType | `onEvent("tick", async, callback)`、`onRecipeEvent(kind, async, callback)` | 主线程 |
-| Builder | `onResults(async, callback)` | 主线程 |
-| Builder、Pool | `event(id, stage, async, callback)` | 随控制器策略执行 |
-| Requirement | `condition(id, reason, async, check)`、`inventoryInput(id, reason, async, check, consumption)` | 主线程 |
-| SelectiveModifier | `create(id, async, callback)` | 主线程 |
-| 允许附加事务的配方事件 | `event.transaction(async, transaction)` | 沿用添加事务时的执行线程 |
+| 注册位置 | 用法 |
+| --- | --- |
+| MachineType、Builder、Pool | `onRecipeStart(async, handler)` 等全部类型化配方事件，含 PRE、POST 和输出 |
+| MachineType | `onMachinePreTick(async, handler)`、`onMachineTick(async, handler)`、`onMachinePostTick(async, handler)` |
+| MachineType | `onEvent("tick", async, callback)`、`onRecipeEvent(kind, async, callback)` |
+| Builder | `onResults(async, callback)` |
+| Builder、Pool | `event(id, stage, async, callback)` |
+| Requirement | `condition(id, reason, async, check)`、`inventoryInput(id, reason, async, check, consumption)` |
+| SelectiveModifier | `create(id, async, callback)` |
+| 允许附加事务的配方事件 | `event.transaction(async, transaction)` |
 
 `inventoryInput` 的两个回调共享同一个开关。字符串形式的机器事件只有 `preTick`、`tick`、`postTick` 参与工作线程调度。加载、卸载、结构更新、控制器破坏和 GUI 在原调用位置执行。
 

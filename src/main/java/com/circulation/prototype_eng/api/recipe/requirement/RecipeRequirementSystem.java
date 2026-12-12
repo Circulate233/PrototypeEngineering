@@ -17,21 +17,11 @@ import java.util.List;
  */
 public interface RecipeRequirementSystem<C> {
     /**
-     * Immutable execution capability for this system's definitions. True keeps acquisition,
-     * settlement and cancellation on the scheduler owner even under an asynchronous work policy.
-     * Pure preparation kernels may still use workers. Declare every potential structural child;
-     * dynamic wrappers must return true if an undeclared child may require the owner.
-     */
-    default boolean requiresOwnerThread() {
-        return false;
-    }
-
-    /**
      * Immutable per-definition policy. Context discovery and cancellation are not tied to a
      * particular stage, so an owner declaration at any stage covers those two operations.
      */
     default RequirementThreading threading(C payload, RecipeStage stage) {
-        return requiresOwnerThread() ? RequirementThreading.OWNER_EFFECTS : RequirementThreading.ASYNC;
+        return RequirementThreading.ASYNC;
     }
 
     /**
@@ -53,8 +43,7 @@ public interface RecipeRequirementSystem<C> {
 
     /**
      * Optional pure preparation at this requirement's actual arrival, after preceding modifiers and
-     * overlays. Capture has no effects; only the returned computation runs on a worker. Opaque legacy
-     * callbacks retain their owner execution. Null selects the ordinary start/tick/end callback.
+     * overlays. Capture has no effects; only the returned computation runs on a worker. Null selects the ordinary start/tick/end callback.
      */
     default @Nullable RequirementPreparation prepare(RecipeProcess process,
                                                      RecipeRequirement<C> requirement,

@@ -92,7 +92,7 @@ import mods.prototype_eng.recipe.SelectiveContext;
 import mods.prototype_eng.recipe.SelectiveModifier;
 
 val power = Requirement.energy("pack:power", 100, 0, 0, 0, false);
-val discount = SelectiveModifier.create("pack:startup_discount", function(ctx as SelectiveContext) {
+val discount = SelectiveModifier.create("pack:startup_discount", true, function(ctx as SelectiveContext) {
     ctx.putEnergyIO(power, "startup", 50, -1, -1, -1, -1);
 });
 val catalyst = Requirement.catalyst("pack:catalyst", Resource.mana(500), 0.0, [discount],
@@ -455,7 +455,7 @@ final class OreRecipe {
 
 随机数量区间含两个端点。每个并行独立抽样，数量为零时跳过转移。准入和执行使用相同进程种子与需求路径。Java 与 ZS 的配方构建器均提供 `randomInput`、`randomOutput`。ZS 的 `onResults(context, inputs, outputs)` 中，输入支持 `size/get`，输出支持 `size/get/set/insert/add/remove/clear`。同一进程收到的 ZS 输入视图不能被修改。
 
-`RecipeRequirements.INVENTORY_INPUT` 接受 `InventoryInputRequirement(check, consumption)`。两个回调依次收到同一份可用库存快照和当前候选并行数。库存只包含该进程可访问的输入，已预留的数量已扣除。第一个回调返回 `ProcessResult`，成功时第二个回调向列表追加本次应消耗的总量。框架按资源键累加并实际预留，库存不足时回滚，禁止回调自行扣料。扫描、并行选择和真正开工均可重查，因此两个回调必须无副作用。ZS 使用 `Requirement.inventoryInput(id, unavailableReason, check, consumption)`，判定返回布尔值，消耗回调返回资源数组。只检查条件可使用 `RecipeRequirements.CONDITION` 或 `Requirement.condition`，无需读取库存。
+`RecipeRequirements.INVENTORY_INPUT` 接受 `InventoryInputRequirement(check, consumption)`。两个回调依次收到同一份可用库存快照和当前候选并行数。库存只包含该进程可访问的输入，已预留的数量已扣除。第一个回调返回 `ProcessResult`，成功时第二个回调向列表追加本次应消耗的总量。框架按资源键累加并实际预留，库存不足时回滚，禁止回调自行扣料。扫描、并行选择和真正开工均可重查，因此两个回调必须无副作用。ZS 使用 `Requirement.inventoryInput(id, unavailableReason, async, check, consumption)`，判定返回布尔值，消耗回调返回资源数组。只检查条件可使用 `RecipeRequirements.CONDITION` 或 `Requirement.condition`，无需读取库存。
 
 ### 环境条件
 
@@ -492,11 +492,11 @@ val conditions as Requirement[] = [
 
 按机器声明注册 `MachineType.Builder.onEvent(EventClass.class, handler)`。成型变化通过 `MachineLifecycleEvent.FormedChanged` 获取前后状态，每次已接受的结构更新可监听 `MachineStructureUpdateEvent`。加载、卸载、破坏及 pre/normal/post tick 分别使用现有类型。配方结算后发布 `RecipeExecutionEvent`，包含进程、阶段、结果及 `STARTED/TICKED/FINISHED/BLOCKED/FAILED/CANCELLED`。显式取消没有阶段。需要事务控制时继续使用 `RecipeBuilder.event(id, stage, handler)`。
 
-ZS 机器声明的 `onEvent` 接受 `loaded/unloaded/formed/unformed/structureUpdate/broken/preTick/tick/postTick`。回调取得控制器和细节值，如加载边界、卸载原因或结构更新后的成型状态。机器声明的 `onRecipeEvent(kind, callback)` 接受上述六种配方通知，回调取得配方上下文、原因和参数；显式取消时 `context.stage` 为空字符串。
+ZS 机器声明的 `onEvent(kind, async, callback)` 接受 `loaded/unloaded/formed/unformed/structureUpdate/broken/preTick/tick/postTick`。回调取得控制器和细节值，如加载边界、卸载原因或结构更新后的成型状态。机器声明的 `onRecipeEvent(kind, async, callback)` 接受上述六种配方通知，回调取得配方上下文、原因和参数；显式取消时 `context.stage` 为空字符串。
 
 ## 类型化配方事件与原生消息
 
-ZS 可以在回调前加一个布尔参数。例如 `builder.onRecipePreTick(true, handler)` 允许异步，`builder.onRecipePreTick(false, handler)` 指定主线程。见[各入口的默认值](recipe-execution-policy.md#zs-回调线程)和[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)。
+ZS 必须在支持线程选择的回调前指定一个布尔参数。例如 `builder.onRecipePreTick(true, handler)` 允许异步，`builder.onRecipePreTick(false, handler)` 指定主线程。见[各入口的参数](recipe-execution-policy.md#zs-回调线程)和[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)。
 
 Java 的 MachineType.Builder、RecipeBuilder 和 RecipeConfiguration.Builder 均使用 onEvent(EventClass.class, handler)。配方池使用 withEvent(EventClass.class, handler)。注册按声明顺序执行，机器处理器先于配方处理器；控制事件拒绝当前阶段后停止后续同次事件处理器。配方复制、配置合并和池冻结保留具体回调。存在可改写开始行为的事件时，库存索引保留候选并交由实际准入检查。
 
@@ -544,14 +544,14 @@ import mods.prototype_eng.recipe.Result;
 import mods.prototype_eng.text.Text;
 
 var builder = Builder.create("example:temperature", 200);
-builder.onRecipePreTick(function(event as TickEvent) {
+builder.onRecipePreTick(true, function(event as TickEvent) {
     if (event.parallelism > 4) {
         return Result.failure(false,
             Text.translate("example.temperature.insufficient", ["4"]).color("RED"));
     }
     return Result.success();
 });
-builder.onRecipeFailure(function(event as FailureEvent) {
+builder.onRecipeFailure(true, function(event as FailureEvent) {
     if (event.canChangeProgress) {
         event.regressProgress(1.0);
     }
@@ -567,7 +567,7 @@ builder.onRecipeFailure(function(event as FailureEvent) {
 
 失败回调读取 cause、destructRecipe 和 result，并返回保留或替换结果。返回 event.result 保留当前拒绝结果；返回 blocked 或 failure 替换原因和终止策略，后续失败处理器能读取已替换的结果。失败回调中的 success() 表示该处理器没有替换意见，保留当前拒绝；已经回滚的阶段不能通过此回调标记为完成。重试必须重新执行完整阶段，禁止跳过支付和产物结算。
 
-PRE/POST 中的外部效果必须通过 event.transaction(EventTransaction.create(commit, rollback)) 登记完整可回滚操作，登记后仍须返回控制结果。禁止先修改世界再遗漏撤销操作。失败回调发生在回滚完成后，禁止登记事务。业务拒绝必须返回结果；回调抛异常时记录日志并按运行故障处理。
+PRE/POST 中的外部效果必须通过 event.transaction(async, EventTransaction.create(commit, rollback)) 登记完整可回滚操作，登记后仍须返回控制结果。禁止先修改世界再遗漏撤销操作。失败回调发生在回滚完成后，禁止登记事务。业务拒绝必须返回结果；回调抛异常时记录日志并按运行故障处理。
 
 Java 的 ProcessResult.message() 返回 ITextComponent。显式文本通过原生组件构造 Blocked/Failure，旧 reason 和 arguments 构造方法保留，并通过 TextComponentTranslation 在客户端解释。ZS 可用 Result.success、Result.blocked(Text)、Result.failure(destructRecipe, Text) 创建结果包装，并读取 successful、blocked、failed、destructRecipe 和 message。EventTransaction.result(result) 可用于已有事务式事件 API。
 

@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.network.resource;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.api.machine.ComputerController;
 import com.circulation.prototype_eng.api.network.ComputerInputWork;
 import com.circulation.prototype_eng.api.network.ComputerRecipeEvent;
@@ -42,11 +43,13 @@ public final class ComputerInputRecipe {
             requirement.payload().cancel(process);
         }
     });
+    private static final RequirementThreading EVENT_THREADS = RequirementThreading.onOwner(
+        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.ROLLBACK);
     private static final RecipeRequirementType<Consumer<ComputerRecipeEvent>> EVENTS = new RecipeRequirementType<>(
         new ResourceLocation("prototype_eng", "computer_recipe_event"), new RecipeRequirementSystem<>() {
         @Override
-        public boolean requiresOwnerThread() {
-            return true;
+        public RequirementThreading threading(Consumer<ComputerRecipeEvent> payload, RecipeStage stage) {
+            return EVENT_THREADS;
         }
 
         @Override

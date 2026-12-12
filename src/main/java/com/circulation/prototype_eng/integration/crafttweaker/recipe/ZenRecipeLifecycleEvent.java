@@ -64,11 +64,6 @@ public class ZenRecipeLifecycleEvent {
     }
 
     @ZenMethod
-    public void transaction(ZenRecipeEventTransaction transaction) {
-        event.addTransaction(transaction.value());
-    }
-
-    @ZenMethod
     public void transaction(boolean async, ZenRecipeEventTransaction transaction) {
         event.addTransaction(CallbackThread.fromAsync(async), transaction.value());
     }

@@ -209,21 +209,11 @@ public class ZenRecipePool {
     }
 
     @ZenMethod
-    public ZenRecipePool onRecipePreCheck(ZenRecipeCheckHandler handler) {
-        return onRecipePreCheck(false, handler);
-    }
-
-    @ZenMethod
     public ZenRecipePool onRecipePreCheck(boolean async, ZenRecipeCheckHandler handler) {
         return transformed(value.withEvent(RecipeCheckEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeCheckEvent(event)).value();
         }));
-    }
-
-    @ZenMethod
-    public ZenRecipePool onRecipePostCheck(ZenRecipeCheckHandler handler) {
-        return onRecipePostCheck(false, handler);
     }
 
     @ZenMethod
@@ -235,21 +225,11 @@ public class ZenRecipePool {
     }
 
     @ZenMethod
-    public ZenRecipePool onRecipePreTick(ZenRecipeTickHandler handler) {
-        return onRecipePreTick(false, handler);
-    }
-
-    @ZenMethod
     public ZenRecipePool onRecipePreTick(boolean async, ZenRecipeTickHandler handler) {
         return transformed(value.withEvent(RecipeTickEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeTickEvent(event)).value();
         }));
-    }
-
-    @ZenMethod
-    public ZenRecipePool onRecipePostTick(ZenRecipeTickHandler handler) {
-        return onRecipePostTick(false, handler);
     }
 
     @ZenMethod
@@ -261,18 +241,8 @@ public class ZenRecipePool {
     }
 
     @ZenMethod
-    public ZenRecipePool onRecipeCheck(ZenRecipeCheckHandler handler) {
-        return onRecipeCheck(false, handler);
-    }
-
-    @ZenMethod
     public ZenRecipePool onRecipeCheck(boolean async, ZenRecipeCheckHandler handler) {
         return transformed(value.withEvent(RecipeCheckEvent.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenRecipeCheckEvent(event)).value()));
-    }
-
-    @ZenMethod
-    public ZenRecipePool onRecipeStart(ZenRecipeStartHandler handler) {
-        return onRecipeStart(false, handler);
     }
 
     @ZenMethod
@@ -281,18 +251,8 @@ public class ZenRecipePool {
     }
 
     @ZenMethod
-    public ZenRecipePool onRecipeTick(ZenRecipeTickHandler handler) {
-        return onRecipeTick(false, handler);
-    }
-
-    @ZenMethod
     public ZenRecipePool onRecipeTick(boolean async, ZenRecipeTickHandler handler) {
         return transformed(value.withEvent(RecipeTickEvent.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenRecipeTickEvent(event)).value()));
-    }
-
-    @ZenMethod
-    public ZenRecipePool onRecipeFinish(ZenRecipeFinishHandler handler) {
-        return onRecipeFinish(false, handler);
     }
 
     @ZenMethod
@@ -301,29 +261,14 @@ public class ZenRecipePool {
     }
 
     @ZenMethod
-    public ZenRecipePool onRecipeFailure(ZenRecipeFailureHandler handler) {
-        return onRecipeFailure(false, handler);
-    }
-
-    @ZenMethod
     public ZenRecipePool onRecipeFailure(boolean async, ZenRecipeFailureHandler handler) {
         return transformed(value.withEvent(RecipeFailureEvent.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenRecipeFailureEvent(event)).value()));
-    }
-
-    @ZenMethod
-    public ZenRecipePool onRecipeOutputs(ZenRecipeOutputHandler handler) {
-        return onRecipeOutputs(false, handler);
     }
 
     @ZenMethod
     public ZenRecipePool onRecipeOutputs(boolean async, ZenRecipeOutputHandler handler) {
         return transformed(value.withEvent(RecipeOutputEvent.class, CallbackThread.fromAsync(async),
             event -> handler.handle(new ZenRecipeOutputEvent(event))));
-    }
-
-    @ZenMethod
-    public ZenRecipePool event(String id, String stage, ZenRecipeEventCallback callback) {
-        return event(id, stage, true, callback);
     }
 
     @ZenMethod

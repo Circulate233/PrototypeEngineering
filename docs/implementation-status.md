@@ -1,8 +1,14 @@
 # 实施进度
 
+## 2026-12-12 回调线程参数与需求声明
+
+移除 42 个省略线程参数的 ZS 重载。机器 tick、配方和配方池事件、结果、附加事务、条件、动态库存和选择器修改器必须在回调前传入布尔值。同步更新测试、运行脚本和[用法示例](recipe-execution-policy.md#zs-回调线程)。Java 自定义需求用 `threading(payload, stage)` 声明步骤，默认允许异步。删除需求的旧线程开关、配方进程的整体线程查询及其缓存。计算机输入事件只在获取、提交和回滚时要求主线程。
+
+与本轮施工优化一起验证。Java 25 离线 `spotlessApply build spotlessCheck` 成功，351 组共 2,177 项测试，失败、错误和跳过均为 0，含真实 ZenScript 编译与执行及控制器线程调度。IDEA 本机 MCP 对 20 个改动 Java 文件执行 `get_file_problems(errorsOnly:false)`，错误、警告及弱警告均为 0，`build_project` 成功。记录见本机 `build/perf9-final.log`、`build/perf9-idea-checks.log` 和 `build/perf9-idea-build.log`。
+
 ## 2026-12-12 ZS 回调线程与主线程任务
 
-ZS 的机器 tick、配方和配方池事件、结果回调、附加事务、自定义条件、动态库存和选择器修改器都可以在回调前传入 `async`。动态库存检查和消耗选择共用一个布尔值。已有脚本省略该参数时沿用原执行方式。见[回调参数](recipe-execution-policy.md#zs-回调线程)。
+ZS 的机器 tick、配方和配方池事件、结果回调、附加事务、自定义条件、动态库存和选择器修改器都可以在回调前传入 `async`。动态库存检查和消耗选择共用一个布尔值。见[回调参数](recipe-execution-policy.md#zs-回调线程)。
 
 Java 与 ZS 的 `Sync.addSyncTask` 复用调度器已有的主线程队列。调度器将当前实例绑定到 tick、关闭流程及自有工作线程，外部线程向当前服务端会话提交。已有批次退出后顺序执行，嵌套提交排到队尾。任务独立于事务。机器和配方的异步回调可使用 `Sync.runSync`、`Sync.callSync` 等待局部主线程操作完成，返回原工作线程后继续同一事务。见[执行时机和示例](recipe-execution-policy.md#向主线程提交任务)。
 

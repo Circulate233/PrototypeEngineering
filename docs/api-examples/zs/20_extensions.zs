@@ -23,7 +23,7 @@ names.defineMatcher(sameKey);
 var parallelism = ParallelismSelection.create(function(suggested as int) {
     return suggested > 2 ? 2 : suggested;
 });
-var faster = SelectiveModifier.create("example:faster", function(context) {
+var faster = SelectiveModifier.create("example:faster", true, function(context) {
     context.mulProcessSpeed("speed", 1.25);
 });
 names.defineSelective(faster);

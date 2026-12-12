@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.machine;
 
-import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import ae2.core.localization.LocalizationEnum;
@@ -53,7 +52,6 @@ public final class MachineType {
     private final boolean guiInfoHandlers;
     private final boolean recipeHandlers;
     private final boolean executionHandlers;
-    private final boolean ownerRecipeHandlers;
     private final List<Consumer<NetworkDeviceEvent>> networkEvents;
     private final List<ComputerInputRecipe> computerInputRecipes;
     private final ResourceLocation id;
@@ -87,7 +85,6 @@ public final class MachineType {
         guiInfoHandlers = builder.guiInfoHandlers;
         recipeHandlers = builder.recipeHandlers;
         executionHandlers = builder.executionHandlers;
-        ownerRecipeHandlers = builder.ownerRecipeHandlers;
         networkEvents = builder.networkEvents;
         computerInputRecipes = builder.computerInputRecipes;
         id = builder.id;
@@ -164,10 +161,6 @@ public final class MachineType {
 
     public boolean hasExecutionEvents() {
         return executionHandlers;
-    }
-
-    public boolean hasOwnerRecipeEvents() {
-        return ownerRecipeHandlers;
     }
 
     public boolean hasGuiInfoHandlers() {
@@ -280,7 +273,7 @@ public final class MachineType {
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
 
         private final List<EventHandler<?>> machineEvents = new ObjectArrayList<>();
-        private boolean guiInfoHandlers, recipeHandlers, executionHandlers, ownerRecipeHandlers;
+        private boolean guiInfoHandlers, recipeHandlers, executionHandlers;
         private final ResourceLocation id;
         private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
         private final LocalizationEnum displayName;
@@ -334,11 +327,8 @@ public final class MachineType {
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, CallbackThread thread, Consumer<E> handler) {
             if (machineEvents.isEmpty()) component(MachineEventHandlers.TYPE);
             guiInfoHandlers |= eventType.isAssignableFrom(MachineGuiInfoEvent.class);
-            boolean recipe = RecipeEvent.class.isAssignableFrom(eventType) || eventType.isAssignableFrom(RecipeEvent.class);
-            recipeHandlers |= recipe;
+            recipeHandlers |= RecipeEvent.class.isAssignableFrom(eventType) || eventType.isAssignableFrom(RecipeEvent.class);
             executionHandlers |= eventType.isAssignableFrom(RecipeExecutionEvent.class);
-            ownerRecipeHandlers |= thread == CallbackThread.OWNER && (recipe || eventType.isAssignableFrom(RecipeExecutionEvent.class)
-                || eventType.isAssignableFrom(RecipeOutputEvent.class));
             machineEvents.add(new EventHandler<>(eventType, Objects.requireNonNull(thread), Objects.requireNonNull(handler)));
             return this;
         }

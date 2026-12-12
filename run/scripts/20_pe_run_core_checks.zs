@@ -103,7 +103,7 @@ CoreCases.capture("chance_attribute", Recipe.create("pe_run_tests:core_chance_at
 var selection = Requirement.selective("pe_run_tests:core_selective",
     [Requirement.resources("pe_run_tests:core_unavailable_candidate", [material.withAmount(200)], []),
      Requirement.energy("pe_run_tests:core_optional", 0, 0, 0, 0, false)],
-    [SelectiveModifier.create("pe_run_tests:core_select_patch", function(context) {
+    [SelectiveModifier.create("pe_run_tests:core_select_patch", true, function(context) {
         NativeChecks.check("core_selective_second_candidate", context.candidateIndex == 1);
         context.putResourcePatch(stageResources, "partial", [], null, null, [], -1);
         context.putEnergyPatch(stageEnergy, "partial", 0, -1, -1);

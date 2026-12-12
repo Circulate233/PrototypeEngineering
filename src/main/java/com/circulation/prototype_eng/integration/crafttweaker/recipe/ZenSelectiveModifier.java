@@ -15,11 +15,6 @@ import stanhebben.zenscript.annotations.ZenMethod;
 public record ZenSelectiveModifier(SelectiveModifierDescriptor value) {
 
     @ZenMethod
-    public static ZenSelectiveModifier create(String id, ZenSelectiveCallback callback) {
-        return create(id, false, callback);
-    }
-
-    @ZenMethod
     public static ZenSelectiveModifier create(String id, boolean async, ZenSelectiveCallback callback) {
         return new ZenSelectiveModifier(new SelectiveModifierDescriptor(ZenRecipeSupport.id(id), CallbackThread.fromAsync(async),
             context -> callback.apply(new ZenSelectiveContext(context))));

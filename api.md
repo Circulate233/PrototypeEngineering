@@ -416,7 +416,6 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 | `tick(process, requirement)`  | 工作期间处理持续消耗、输出或条件。                     |
 | `end(process, requirement)`   | 配方完成时准备产出或结束效果。                         |
 | `cancel(...)`                 | 清理本需求仍持有的持续状态；可能在开始尚未成功时调用。 |
-| `requiresOwnerThread()` | 返回 true 时默认保留主线程操作，允许独立的纯计算异步。 |
 | `threading(payload, stage)` | 按阶段返回 `RequirementThreading`，只有指定操作需要主线程。 |
 | `crossRecipeTickIo(payload)`  | 描述逐 tick IO 是否相同，供跨配方控制器决定能否合批。  |
 
@@ -504,6 +503,8 @@ MachineType.create("example:smelter", "example.machine.smelter", "example:smelte
 `create` 的三个参数是机器 ID、显示名称的翻译键、结构 ID。`recipePool` 确定扫描范围。`processing` 安装工作槽、扫描器和配方保存支持，两个数字是候选预算与尝试预算，必须为正数。`register` 提交机器并关闭此 builder，之后继续修改会报错。
 
 `MachineFactory.multithreaded()` 和 `crossRecipe()` 分别选择多线程与跨配方控制器，传给 `.factory(...)`。`.workSlot(...)` 添加指定名称和配方组的逻辑工位。执行策略与 Java 表格相同，脚本参数使用枚举名称字符串。
+
+ZS 的机器 tick、配方事件、结果回调、事务、条件、动态输入和选择器修改器必须在回调前填写 `async`。例如 `onRecipeStart(true, handler)` 允许异步，`onRecipeStart(false, handler)` 指定主线程。异步回调可以用 `Sync.addSyncTask` 排队执行独立任务，也可以用 `Sync.runSync` 或 `Sync.callSync` 等待局部操作完成。见[回调签名与主线程调用](docs/recipe-execution-policy.md#zs-回调线程)。
 
 `controllerInventorySlots(int count)` 设置固定开放格数；函数重载接收 `ControllerContext` 并返回 `0..16`，null 清除动态设置后回到固定值。两种形式使用与 Java 相同的服务器执行边界和槽位检查，回调只读取捕获状态。
 

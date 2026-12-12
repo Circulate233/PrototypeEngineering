@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
-import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading.Step;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
@@ -113,8 +112,6 @@ public final class RecipeProcess {
     private boolean purePreparation;
     @Nullable
     private RecipeWorkBudget preparationWork;
-    // Frozen requirement systems/structural children make this process-local capability cache stable.
-    private byte ownerThreadRequirement;
     @Nullable
     private CrossRecipeBatch.Timing crossRecipeTiming;
     private @Nullable MachineHatches receiptHatchSource;
@@ -543,31 +540,6 @@ public final class RecipeProcess {
         if (session != null) session.environment = captured;
         else if (activeProbe != null) probeEnvironment = captured;
         return captured;
-    }
-
-    /** True if at least one declared callback needs the scheduler owner. Other callbacks can still run asynchronously. */
-    public boolean requiresOwnerThread() {
-        var type = owner.type();
-        if (type != null && type.hasOwnerRecipeEvents()) return true;
-        for (var event : recipe.events()) if (event.thread() == CallbackThread.OWNER) return true;
-        for (var event : recipe.resultEvents()) if (event.thread() == CallbackThread.OWNER) return true;
-        if (ownerThreadRequirement == 0) {
-            var pending = new ObjectArrayList<>(orderedRequirements);
-            var visited = new ReferenceOpenHashSet<RecipeRequirement<?>>();
-            while (!pending.isEmpty()) {
-                var requirement = pending.removeLast();
-                if (!visited.add(requirement)) continue;
-                for (var stage : RecipeStage.VALUES) {
-                    if (requirement.threading(stage) != RequirementThreading.ASYNC) {
-                        ownerThreadRequirement = 2;
-                        return true;
-                    }
-                }
-                pending.addAll(structuralChildren(requirement));
-            }
-            ownerThreadRequirement = 1;
-        }
-        return ownerThreadRequirement == 2;
     }
 
     /**

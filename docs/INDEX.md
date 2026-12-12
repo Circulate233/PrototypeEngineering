@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-12 ZS 对可选线程的回调强制填写 `async`，Java 需求按阶段声明线程。见[回调签名](recipe-execution-policy.md#zs-回调线程)和[验证记录](implementation-status.md#2026-12-12-回调线程参数与需求声明)。更新脚本时同时核对回调内的世界操作和事务线程。
+
 - 2026-12-12 ZS 用单个布尔参数指定回调线程，Java 与 ZS 支持排队提交和等待式主线程调用。见[ZS 回调线程](recipe-execution-policy.md#zs-回调线程)、[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)和[验证记录](implementation-status.md#2026-12-12-zs-回调线程与主线程任务)。下一步在整合包里测量并发机器大量提交任务时的主线程耗时。
 
 - 2026-12-12 机器 tick、配方监听器、需求步骤和物理存储可分别指定线程，环境条件使用不可变快照。见[需求与事件的线程选择](recipe-execution-policy.md#需求与事件的线程选择)、[环境快照](recipe-execution-policy.md#环境快照)和[验证记录](implementation-status.md#2026-12-12-配方分阶段线程控制)。下一步在整合包里测量多台机器同时操作同一宝珠网络时的主线程耗时。

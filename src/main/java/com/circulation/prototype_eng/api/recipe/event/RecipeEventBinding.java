@@ -10,28 +10,15 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 public record RecipeEventBinding<E extends MachineEvent>(Class<E> type, CallbackThread thread, Function<E, ProcessResult> handler) {
-    @SuppressWarnings("unused")
-    public RecipeEventBinding(Class<E> type, Function<E, ProcessResult> handler) {
-        this(type, CallbackThread.OWNER, handler);
-    }
-
     public RecipeEventBinding {
         Objects.requireNonNull(type);
         Objects.requireNonNull(thread);
         Objects.requireNonNull(handler);
     }
 
-    public static <E extends RecipeEvent> RecipeEventBinding<E> control(Class<E> type, RecipeCallback<E> callback) {
-        return control(type, CallbackThread.OWNER, callback);
-    }
-
     public static <E extends RecipeEvent> RecipeEventBinding<E> control(Class<E> type, CallbackThread thread, RecipeCallback<E> callback) {
         Objects.requireNonNull(callback);
         return new RecipeEventBinding<>(type, thread, callback::handle);
-    }
-
-    public static <E extends MachineEvent> RecipeEventBinding<E> observer(Class<E> type, Consumer<E> callback) {
-        return observer(type, CallbackThread.OWNER, callback);
     }
 
     public static <E extends MachineEvent> RecipeEventBinding<E> observer(Class<E> type, CallbackThread thread, Consumer<E> callback) {

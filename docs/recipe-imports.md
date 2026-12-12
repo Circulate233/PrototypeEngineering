@@ -230,7 +230,7 @@ Bindings.create().registerPools([washing, original, lowHeat, alloy], []);
 准入 probe 不调用事件。START 事件若改变准入前提，必须另提供 `RecipeScanPreparation` 对等可逆投影，否则扫描不能依据该事件推断准入成功。任意外部效果都不能用空
 rollback 冒充可逆。
 
-ZS 的 `pool.event(id, stage, callback)` 和 `builder.event(...)` 接收 `EventContext` 并返回 `EventTransaction`。上下文提供
+ZS 的 `pool.event(id, stage, async, callback)` 和 `builder.event(...)` 接收 `EventContext` 并返回 `EventTransaction`。上下文提供
 `recipeId/stage/parallelism/data`；`data` 需要宿主已经安装 `DataComponents.PROCESS` 并使用包含该组件的 codec 保存。
 `EventTransaction.success()` 表示无业务效果，`blocked(reason)` 与 `failure(reason)` 表示业务结果，
 `create(commit, rollback)` 接收两个无参 `EventAction` 函数。rollback 必须撤销获取和提交的全部已有影响，包括提交抛异常前的部分修改。
@@ -238,7 +238,7 @@ ZS 的 `pool.event(id, stage, callback)` 和 `builder.event(...)` 接收 `EventC
 ```zenscript
 import mods.prototype_eng.recipe.EventTransaction;
 
-var counted = original.event("example:completed_count", "END", function(context) {
+var counted = original.event("example:completed_count", "END", true, function(context) {
     var previous = context.data.getInt("completed", 0);
     return EventTransaction.create(function() {
         context.data.setInt("completed", previous + 1);

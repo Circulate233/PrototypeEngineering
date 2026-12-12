@@ -495,7 +495,7 @@ class ZenRecipeBridgeTest {
             
             val power = Requirement.energy("bridge:power", 6, 0, 0, 0, false);
             val resources = Requirement.resources("bridge:material", [Harness.resource()], []);
-            val discount = SelectiveModifier.create("bridge:discount", function(ctx as SelectiveContext) {
+            val discount = SelectiveModifier.create("bridge:discount", true, function(ctx as SelectiveContext) {
                 ctx.putEnergyIO(power, "power", 3, -1, -1, -1, -1);
                 ctx.putResourceChance(resources, "chance", 100.0);
             });
@@ -609,8 +609,8 @@ class ZenRecipeBridgeTest {
                 })
                 .onResults(true, function(ctx, inputs, outputs) { Harness.mark("results"); })
                 .onRecipeOutputs(false, function(event) { Harness.mark("outputs"); })
-                .onRecipePreTick(function(event) {
-                    Harness.mark("default");
+                .onRecipePreTick(false, function(event) {
+                    Harness.mark("pre");
                     return Result.success();
                 })
                 .event("async_zs:event", "END", false, function(ctx) {
@@ -653,7 +653,7 @@ class ZenRecipeBridgeTest {
             assertNotSame(Thread.currentThread(), lane);
             for (var name : List.of("start", "check", "stock", "consume", "results", "finish"))
                 assertSame(lane, threads.get(name), name);
-            for (var name : List.of("commit", "default", "outputs", "end"))
+            for (var name : List.of("commit", "pre", "outputs", "end"))
                 assertSame(Thread.currentThread(), threads.get(name), name);
             assertFalse(threads.containsKey("rollback"));
         } finally {
@@ -672,11 +672,11 @@ class ZenRecipeBridgeTest {
             import mods.prototype_eng.sync.Packets;
             import tests.prototype_eng.Harness;
             var recipe = Builder.create("typed_zs:recipe", 1)
-                .onRecipeTick(function(event as TickEvent) {
+                .onRecipeTick(true, function(event as TickEvent) {
                     if (event.phase == "PRE") return Result.failure(true, Text.translate("typed_zs.reason", ["7"]).color("RED"));
                     return Result.success();
                 })
-                .onRecipeFailure(function(event as FailureEvent) {
+                .onRecipeFailure(true, function(event as FailureEvent) {
                     if (event.canChangeProgress) {
                         event.setRetryProgress(event.progress);
                         event.regressProgress(1.0);
@@ -749,11 +749,11 @@ class ZenRecipeBridgeTest {
             
             var target = Requirement.energy("bridge:energy", 0, 0, 0, 0, false);
             var candidate = Requirement.energy("bridge:optional_energy", 0, 0, 0, 0, false);
-            names.defineSelective(SelectiveModifier.create("bridge:speed", function(context) {
+            names.defineSelective(SelectiveModifier.create("bridge:speed", true, function(context) {
                 context.addProcessSpeed("speed", 1.0);
             }));
             var oldSelection = Requirement.selective("bridge:selection", [candidate], [names.selective("bridge:speed")]);
-            names.defineSelective(SelectiveModifier.create("bridge:speed", function(context) {
+            names.defineSelective(SelectiveModifier.create("bridge:speed", true, function(context) {
                 context.mulProcessSpeed("speed", 3.0);
             }));
             var newSelection = Requirement.selective("bridge:selection", [candidate], [names.selective("bridge:speed")]);
@@ -1206,7 +1206,7 @@ class ZenRecipeBridgeTest {
                     recipe.durationTicks(7);
                     return recipe.id == "deferred_bridge:accepted";
                 }).durationTicks(1).maxThreads(3).groups(["deferred_bridge:group"])
-                  .event("deferred_bridge:event", "END", function(context) {
+                  .event("deferred_bridge:event", "END", true, function(context) {
                       return EventTransaction.create(function() { Harness.commitEvent(); }, function() { Harness.rollbackEvent(); });
                   });
                 var combined = Pool.combine("deferred_bridge:combined", "title", [pool]);

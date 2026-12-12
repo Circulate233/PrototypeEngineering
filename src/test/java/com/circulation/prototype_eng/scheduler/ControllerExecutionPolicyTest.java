@@ -270,11 +270,6 @@ class ControllerExecutionPolicyTest {
                 try {
                     scheduler.tick();
                     fixture.assertCompleted();
-                    int reads = fixture.ownerCapabilityReads.get();
-                    assertTrue(reads > 0);
-                    assertTrue(fixture.created.element().requiresOwnerThread());
-                    assertTrue(fixture.created.element().requiresOwnerThread());
-                    assertEquals(reads, fixture.ownerCapabilityReads.get(), "The immutable nested capability must be cached per process");
                 } finally {
                     fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
                 }
@@ -304,7 +299,6 @@ class ControllerExecutionPolicyTest {
                 try {
                     scheduler.tick();
                     fixture.assertCompleted();
-                    assertEquals(execution, fixture.created.element().requiresOwnerThread());
                     if (execution) assertEquals(List.of("outputs", "finished"), events);
                 } finally {
                     fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
@@ -569,7 +563,6 @@ class ControllerExecutionPolicyTest {
         private final ConcurrentLinkedQueue<MachineGuiSnapshot> snapshots = new ConcurrentLinkedQueue<>();
         private final ConcurrentLinkedQueue<RecipeProcess> created = new ConcurrentLinkedQueue<>();
         private final AtomicInteger callbacks = new AtomicInteger();
-        private final AtomicInteger ownerCapabilityReads = new AtomicInteger();
         private final Key raw = new Key(KEYS, "raw");
         private final Key product = new Key(KEYS, "product");
         private final BufferedResourceHatch resources = new BufferedResourceHatch(HatchMode.MIXED, 2,
@@ -609,9 +602,8 @@ class ControllerExecutionPolicyTest {
                 }
 
                 @Override
-                public boolean requiresOwnerThread() {
-                    ownerCapabilityReads.incrementAndGet();
-                    return ownerRequired;
+                public RequirementThreading threading(String payload, RecipeStage stage) {
+                    return ownerRequired ? RequirementThreading.OWNER_EFFECTS : RequirementThreading.ASYNC;
                 }
 
                 @Override

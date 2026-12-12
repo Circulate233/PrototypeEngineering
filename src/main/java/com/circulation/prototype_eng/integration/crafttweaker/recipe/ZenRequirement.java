@@ -111,11 +111,6 @@ public final class ZenRequirement {
     }
 
     @ZenMethod
-    public static ZenRequirement condition(String id, String unavailableReason, ZenRecipeCheck check) {
-        return condition(id, unavailableReason, false, check);
-    }
-
-    @ZenMethod
     public static ZenRequirement condition(String id, String unavailableReason, boolean async, ZenRecipeCheck check) {
         return new ZenRequirement(RecipeRequirements.CONDITION.requirement(ZenRecipeSupport.id(id), new RecipeCondition() {
             @Override
@@ -172,12 +167,6 @@ public final class ZenRequirement {
     public static ZenRequirement weather(String id, String weather) {
         var kind = EnvironmentConditions.Weather.valueOf(weather.toUpperCase(Locale.ROOT));
         return new ZenRequirement(EnvironmentConditions.weather(ZenRecipeSupport.id(id), kind));
-    }
-
-    @ZenMethod
-    public static ZenRequirement inventoryInput(String id, String unavailableReason, ZenInventoryCheck check,
-                                                ZenInventoryConsumption consumption) {
-        return inventoryInput(id, unavailableReason, false, check, consumption);
     }
 
     @ZenMethod
