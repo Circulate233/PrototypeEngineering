@@ -40,6 +40,7 @@ public final class ControllerRenderChunks {
 
     private static List<Part> split(byte[] bytes, ControllerDisplayData display, MachineRenderSnapshot.CatalogToken catalog) {
         int count = chunks(bytes.length);
+        if (count == 1) return List.of(new Part(display, catalog, bytes.length, 0, bytes));
         var parts = new ObjectArrayList<Part>(count);
         for (int i = 0; i < count; i++)
             parts.add(new Part(display, catalog, bytes.length, i,
@@ -207,11 +208,14 @@ public final class ControllerRenderChunks {
             }
             parts[part.index()] = bytes;
             if (++received != parts.length) return null;
-            byte[] complete = new byte[part.totalBytes()];
-            int offset = 0;
-            for (var chunk : parts) {
-                System.arraycopy(chunk, 0, complete, offset, chunk.length);
-                offset += chunk.length;
+            byte[] complete = bytes;
+            if (parts.length > 1) {
+                complete = new byte[part.totalBytes()];
+                int offset = 0;
+                for (var chunk : parts) {
+                    System.arraycopy(chunk, 0, complete, offset, chunk.length);
+                    offset += chunk.length;
+                }
             }
             var completedParts = parts;
             parts = null;

@@ -408,8 +408,9 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
     }
 
     private @Nullable MEResourceHatch.METransfer meTransfer() {
-        if (mainNode == null || !mainNode.isActive() || mainNode.getGrid() == null) return null;
+        if (mainNode == null || !mainNode.isActive()) return null;
         var grid = mainNode.getGrid();
+        if (grid == null) return null;
         var inventory = grid.getStorageService().getInventory();
         var energy = grid.getEnergyService();
         var source = IActionSource.ofMachine(this);
@@ -432,8 +433,10 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         if (world.isRemote) return;
         if (!remountStorage()) return;
         rebuildPatterns();
-        var transfer = meTransfer();
-        if (transfer != null) storage().exportOutput(transfer);
+        if (storage == null || storage.output().needsExport()) {
+            var transfer = meTransfer();
+            if (transfer != null) storage().exportOutput(transfer);
+        }
         if ((boolean) STORAGE_DIRTY.getAndSet(this, false)) markDirty();
     }
 

@@ -8,12 +8,28 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.ByteOrder;
 
 /**
- * Native BLOCK layout: position 0, RGBA 12, atlas UV 16, lightmap UV 24; seven ints per vertex.
+ * Vertex writers for block meshes and line overlays.
  */
 final class PreviewBlockVertices {
     static final int STRIDE = 28;
     static final int FULLBRIGHT = 0x00F000F0;
     static final float ALPHA = 0.65f;
+
+    // Each pair is one GL_LINES edge. Bits 0, 1 and 2 select the high X, Y and Z plane.
+    private static final int[] EDGES = {0, 1, 1, 5, 5, 4, 4, 0, 2, 3, 3, 7, 7, 6, 6, 2, 0, 2, 1, 3, 5, 7, 4, 6};
+
+    static int outlineVertices() {
+        return EDGES.length;
+    }
+
+    static void outline(BufferBuilder buffer, double x, double y, double z, double margin, float r, float g, float b, float a) {
+        double minX = x - margin, minY = y - margin, minZ = z - margin;
+        double maxX = x + 1 + margin, maxY = y + 1 + margin, maxZ = z + 1 + margin;
+        for (int corner : EDGES) {
+            buffer.pos((corner & 1) == 0 ? minX : maxX, (corner & 2) == 0 ? minY : maxY, (corner & 4) == 0 ? minZ : maxZ)
+                .color(r, g, b, a).endVertex();
+        }
+    }
 
     private PreviewBlockVertices() {
     }

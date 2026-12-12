@@ -147,8 +147,8 @@ public final class NetworkParticipants {
     }
 
     private boolean settlePending() {
+        if (pending.isEmpty()) return true;
         Throwable failure = null;
-
         var elements = new ObjectArrayList<>(pending);
         for (int index = 0; index < elements.size(); index++) {
             var work = elements.get(index);
@@ -169,9 +169,8 @@ public final class NetworkParticipants {
         boolean previous = operating;
         operating = true;
         try {
-            var result = new CaptureSet();
+            var result = new CaptureSet(registrations.size());
             for (var registration : registrations.values()) {
-
                 var state = registration.participant.state();
                 if (state == NetworkParticipant.State.UNREGISTERED) {
                     throw new IllegalStateException("Registered participant reported UNREGISTERED");
@@ -192,10 +191,12 @@ public final class NetworkParticipants {
     }
 
     boolean current(CaptureSet captures) {
+        if (captures.observed.isEmpty()) return true;
         boolean previous = operating;
         operating = true;
         try {
-            for (var entry : captures.observed.reference2ObjectEntrySet()) {
+            for (var it = captures.observed.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                var entry = it.next();
                 var registration = entry.getKey();
                 var observed = entry.getValue();
                 if (!registration.active || registrations.get(registration.id) != registration) return false;
@@ -228,13 +229,17 @@ public final class NetworkParticipants {
 
     static final class CaptureSet {
         final ObjectArrayList<NetworkContribution> contributions = new ObjectArrayList<>();
-        private final Reference2ObjectLinkedOpenHashMap<Registration, Observed> observed = new Reference2ObjectLinkedOpenHashMap<>();
-        private final Object2ObjectOpenHashMap<UUID, OwnerTeamResolution> owners = new Object2ObjectOpenHashMap<>();
+        private final Reference2ObjectLinkedOpenHashMap<Registration, Observed> observed;
+        private final Object2ObjectOpenHashMap<UUID, OwnerTeamResolution> owners = new Object2ObjectOpenHashMap<>(1);
+
+        private CaptureSet(int count) {
+            observed = new Reference2ObjectLinkedOpenHashMap<>(count);
+        }
 
         void bindOwners(NetworkPlanner.Inputs inputs) {
-            for (var registration : observed.keySet()) {
-                if (observed.get(registration).capture != null)
-                    owners.put(registration.owner, inputs.owner(registration.owner));
+            for (int i = 0; i < contributions.size(); i++) {
+                var owner = contributions.get(i).ownerId();
+                owners.put(owner, inputs.owner(owner));
             }
         }
     }

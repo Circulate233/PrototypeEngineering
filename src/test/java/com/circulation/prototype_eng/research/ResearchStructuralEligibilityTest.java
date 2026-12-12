@@ -81,6 +81,35 @@ class ResearchStructuralEligibilityTest {
     }
 
     @Test
+    void reverseRegisteredDeepChainFollowsTheCapturedSourceAndPropagatesABlockedRoot() {
+        int depth = 4096;
+        var registry = new ResearchRegistry();
+        var completed = levels();
+        for (int i = depth - 1; i >= 0; i--) {
+            String path = "chain_" + i;
+            var requirement = stage(1, 1);
+            if (i > 0) requirement.prerequisite(id("chain_" + (i - 1)), 1);
+            registry.register(definition(path, 1, ResearchDownloadDeliveryPolicy.ITEM_ONLY).stage(requirement.build()).build());
+            completed.put(id(path), 1);
+        }
+        registry.freeze();
+        var root = id("chain_0");
+        var leaf = id("chain_" + (depth - 1));
+        completed.removeInt(root);
+        var member = new PlayerResearchState(FIRST);
+        var before = member.snapshot();
+        member.completeAtLeast(root, 1);
+        var eligibility = new ResearchEligibility(registry);
+        var members = Set.of(FIRST);
+        assertEquals(0, eligibility.calculateFromSnapshots("team", members, List.of(before), completed, Set.of()).completedLevel(leaf));
+        var after = member.snapshot();
+        assertEquals(1, eligibility.calculateFromSnapshots("team", members, List.of(after), completed, Set.of()).completedLevel(leaf));
+        assertFalse(completed.containsKey(root));
+        assertEquals(0, eligibility.calculateFromSnapshots("team", members, List.of(before), completed, Set.of()).completedLevel(leaf));
+        assertTrue(eligibility.calculateStructural("team", members, Map.of(FIRST, member), completed, Set.of(root)).sharedLevels().isEmpty());
+    }
+
+    @Test
     void structuralProjectionSkipsConditionsAndStillAuthorizesTheActualRequesterThroughCanStart() {
         var calls = new AtomicInteger();
         var seen = new AtomicReference<ResearchStartContext>();

@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.math.BlockPos;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -40,13 +41,19 @@ public record StructureMatch(MachineStructure structure, BlockPos origin, int re
     /**
      * Actual accepted occurrence DFS and deduplication, including repeated definition IDs.
      */
-    @SuppressWarnings("ReturnOfInnerClass") // The cursor retains this immutable accepted occurrence tree.
     public StructureOperation<List<BlockPos>> beginAllBlocks() {
+        return beginAllBlocks(null);
+    }
+
+    /** The caller owns the resulting list and can sort it without changing the occurrence tree. */
+    @SuppressWarnings("ReturnOfInnerClass") // The cursor retains this immutable accepted occurrence tree.
+    public StructureOperation<List<BlockPos>> beginAllBlocks(@Nullable BlockPos excluded) {
+        var omitted = excluded == null ? null : excluded.toImmutable();
         return new StructureOperation<>() {
-            private final ObjectArrayList<List<StructureMatch>> pending = new ObjectArrayList<>();
-            private final IntArrayList childIndices = new IntArrayList();
-            private final ObjectOpenHashSet<BlockPos> unique = new ObjectOpenHashSet<>();
-            private final ObjectArrayList<BlockPos> collected = new ObjectArrayList<>();
+            private final ObjectArrayList<List<StructureMatch>> pending = new ObjectArrayList<>(1);
+            private final IntArrayList childIndices = new IntArrayList(1);
+            private final ObjectOpenHashSet<BlockPos> unique = new ObjectOpenHashSet<>(StructureMatch.this.blocks.size());
+            private final ObjectArrayList<BlockPos> collected = new ObjectArrayList<>(StructureMatch.this.blocks.size());
             private StructureMatch node = StructureMatch.this;
             private List<BlockPos> blocks;
             private int blockIndex;
@@ -67,7 +74,7 @@ public record StructureMatch(MachineStructure structure, BlockPos origin, int re
                     while (blockIndex < blocks.size()) {
                         if (!work.take()) return false;
                         var position = blocks.get(blockIndex++);
-                        if (unique.add(position)) collected.add(position);
+                        if (!position.equals(omitted) && unique.add(position)) collected.add(position);
                     }
                     while (!pending.isEmpty() && childIndices.topInt() == pending.top().size()) {
                         if (!work.take()) return false;

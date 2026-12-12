@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
- * Concrete PM BLOCK_MODEL path. Every Minecraft model callback and GL operation stays on the client owner.
+ * Minecraft model callbacks and GL operations stay on the client thread.
  */
 public final class PreviewBlockModels implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
@@ -86,7 +86,7 @@ public final class PreviewBlockModels implements AutoCloseable {
     }
 
     /**
-     * Static VBOs only when no C sample filter is active; filtered/no-VBO/pending paths consume C samples exactly.
+     * Static VBOs require unfiltered geometry. Other modes consume only the selected samples.
      */
     public List<StructureProjectionState.Sample> render(StructurePreviewModel model, List<StructureProjectionState.Sample> samples,
                                                         StructurePreviews.Projection intent, double x, double y, double z) {
@@ -107,12 +107,14 @@ public final class PreviewBlockModels implements AutoCloseable {
         // A pending static cache never causes a second synchronous bake through the fallback path.
         if (staticVbo && ready == null) return samples;
         var boxes = new ObjectArrayList<StructureProjectionState.Sample>();
-        var represented = new ObjectArrayList<StructureProjectionState.Sample>();
-        for (int index4 = 0; index4 < samples.size(); index4++) {
-            var sample = samples.get(index4);
-            if (PreviewBlockStates.represented(sample.cell())) represented.add(sample);
-            else boxes.add(sample);
+        var visible = ready == null ? new ObjectArrayList<StructureProjectionState.Sample>() : null;
+        double maxDistanceSquared = options.maxDistance() * options.maxDistance();
+        for (int index = 0; index < samples.size(); index++) {
+            var sample = samples.get(index);
+            if (!PreviewBlockStates.represented(sample.cell())) boxes.add(sample);
+            else if (visible != null && distance(sample.position(), x, y, z) <= maxDistanceSquared) visible.add(sample);
         }
+        if (visible != null && visible.isEmpty()) return boxes;
         var token = cache.epochToken();
         var before = State.capture(colors);
         Throwable failure = null;
@@ -135,7 +137,7 @@ public final class PreviewBlockModels implements AutoCloseable {
                 Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
                 GlStateManager.color(1, 1, 1, 1);
                 if (ready != null) drawChunks(ready, intent, x, y, z);
-                else boxes.addAll(drawSamples(model, represented, intent, token, x, y, z));
+                else boxes.addAll(drawSamples(model, visible, intent, token, x, y, z, () -> previews.projection() == intent));
             } finally {
                 GlStateManager.popMatrix();
             }
@@ -211,9 +213,8 @@ public final class PreviewBlockModels implements AutoCloseable {
                 Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
                 if (ready != null) drawChunks(ready, intent, cameraX, cameraY, cameraZ, valid);
                 else {
-                    var samples = new ObjectArrayList<StructureProjectionState.Sample>();
-
                     var elements = view.sceneSamples(options.renderVisitsPerFrame());
+                    var samples = new ObjectArrayList<StructureProjectionState.Sample>(elements.size());
                     for (int index = 0; index < elements.size(); index++) {
                         var cell = elements.get(index);
                         samples.add(new StructureProjectionState.Sample(cell, cell.position(), StructureProjectionState.Status.UNKNOWN));
@@ -270,9 +271,10 @@ public final class PreviewBlockModels implements AutoCloseable {
             for (int layer = 0; layer < 3; layer++) {
                 for (int index3 = 0; index3 < selected.size(); index3++) {
                     var mesh = selected.get(index3);
-                    if (!cache.valid(ready) || !guard.getAsBoolean()) return;
                     var drawable = mesh.layers[layer];
-                    if (drawable != null) drawable.draw();
+                    if (drawable == null) continue;
+                    if (!cache.valid(ready) || !guard.getAsBoolean()) return;
+                    drawable.draw();
                 }
             }
             if (sceneAccess != null) {
@@ -293,24 +295,11 @@ public final class PreviewBlockModels implements AutoCloseable {
         }
     }
 
-    /**
-     * Samples already paid C's visited-cell budget and layer/status filters. No new whole-model scan occurs.
-     */
-    private List<StructureProjectionState.Sample> drawSamples(StructurePreviewModel model, List<StructureProjectionState.Sample> samples,
-                                                              StructurePreviews.Projection intent, Object token, double x, double y, double z) {
-        return drawSamples(model, samples, intent, token, x, y, z, () -> previews.projection() == intent);
-    }
-
-    private List<StructureProjectionState.Sample> drawSamples(StructurePreviewModel model, List<StructureProjectionState.Sample> samples,
+    private List<StructureProjectionState.Sample> drawSamples(StructurePreviewModel model, ObjectArrayList<StructureProjectionState.Sample> visible,
                                                               StructurePreviews.Projection intent, Object token, double x, double y, double z, BooleanSupplier guard) {
         BooleanSupplier valid = () -> cache.currentEpoch(token) && current(model) && guard.getAsBoolean();
-        var visible = new ObjectArrayList<StructureProjectionState.Sample>();
-        double maximumDistance = intent.options().maxDistance() * intent.options().maxDistance();
-        for (int index1 = 0; index1 < samples.size(); index1++) {
-            var sample = samples.get(index1);
-            if (distance(sample.position(), x, y, z) <= maximumDistance) visible.add(sample);
-        }
-        visible.sort((left, right) -> Double.compare(distance(right.position(), x, y, z), distance(left.position(), x, y, z)));
+        if (visible.size() > 1)
+            visible.sort((left, right) -> Double.compare(distance(right.position(), x, y, z), distance(left.position(), x, y, z)));
         var buffer = buffers.borrow();
         boolean building = false;
         Throwable failure = null;
@@ -320,7 +309,6 @@ public final class PreviewBlockModels implements AutoCloseable {
                 GlStateManager.translate(intent.anchor().getX() - x, intent.anchor().getY() - y, intent.anchor().getZ() - z);
             buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
             building = true;
-            // C selected/paid cell visits already. Preparation and emission pay a separate, bounded quad work budget.
             pending = sampleModels.present(model, visible, intent.options().blockModelBuildVisitsPerFrame(), valid,
                 (data, offset, length) -> PreviewBlockVertices.append(buffer, data, offset, length));
             buffer.finishDrawing();

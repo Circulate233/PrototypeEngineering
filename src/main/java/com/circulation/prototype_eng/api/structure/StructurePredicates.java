@@ -31,11 +31,21 @@ public final class StructurePredicates {
     private StructurePredicates() {
     }
 
+    /** Native one-read predicates need no child cursor between selecting a cell and testing it. */
+    interface SingleRead extends StructurePredicate {
+        boolean matchesLoaded(StructureSnapshot snapshot, BlockPos position);
+
+        @Override
+        default boolean matches(StructureSnapshot snapshot, BlockPos position) {
+            return snapshot.isPointLoaded(position) && matchesLoaded(snapshot, position);
+        }
+    }
+
     /**
      * Query descriptors must be reused by identity when the same fact is referenced repeatedly.
      */
     public static <T> StructurePredicate test(StructureQuery<T> query, Predicate<? super T> condition) {
-        return new StructurePredicate() {
+        return new SingleRead() {
             @Override
             public boolean planReusable() {
                 return true;
@@ -47,8 +57,8 @@ public final class StructurePredicates {
             }
 
             @Override
-            public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-                return snapshot.isPointLoaded(position) && condition.test(snapshot.read(query, position));
+            public boolean matchesLoaded(StructureSnapshot snapshot, BlockPos position) {
+                return condition.test(snapshot.read(query, position));
             }
         };
     }
@@ -281,7 +291,7 @@ public final class StructurePredicates {
     }
 
     private record Blocks(ReferenceSet<Block> accepted,
-                          StructurePredicateDisplays.Cache presentation) implements StructurePredicate {
+                          StructurePredicateDisplays.Cache presentation) implements SingleRead {
         private Blocks(ReferenceSet<Block> accepted) {
             this(accepted, new StructurePredicateDisplays.Cache());
         }
@@ -297,8 +307,7 @@ public final class StructurePredicates {
         }
 
         @Override
-        public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-            if (!snapshot.isPointLoaded(position)) return false;
+        public boolean matchesLoaded(StructureSnapshot snapshot, BlockPos position) {
             var state = snapshot.read(StructureQueries.BLOCK_STATE, position);
             return state != null && accepted.contains(state.getBlock());
         }
@@ -586,7 +595,7 @@ public final class StructurePredicates {
     }
 
     private record State(IBlockState expected,
-                         StructurePredicateDisplays.Cache presentation) implements StructurePredicate {
+                         StructurePredicateDisplays.Cache presentation) implements SingleRead {
         private State(IBlockState expected) {
             this(expected, new StructurePredicateDisplays.Cache());
         }
@@ -627,8 +636,8 @@ public final class StructurePredicates {
         }
 
         @Override
-        public boolean matches(StructureSnapshot snapshot, BlockPos position) {
-            return snapshot.isPointLoaded(position) && snapshot.read(StructureQueries.BLOCK_STATE, position) == expected;
+        public boolean matchesLoaded(StructureSnapshot snapshot, BlockPos position) {
+            return snapshot.read(StructureQueries.BLOCK_STATE, position) == expected;
         }
 
         @Override

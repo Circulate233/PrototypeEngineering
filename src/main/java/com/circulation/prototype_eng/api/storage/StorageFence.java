@@ -8,6 +8,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -30,8 +31,8 @@ public final class StorageFence {
     }
 
     private final Thread owner = Thread.currentThread();
-    private final ReferenceOpenHashSet<StorageContext> membership = new ReferenceOpenHashSet<>();
-    private ObjectArrayList<StorageContext> contexts = new ObjectArrayList<>();
+    private final ReferenceOpenHashSet<StorageContext> membership;
+    private ObjectArrayList<StorageContext> contexts;
     @SuppressWarnings({"unused", "FieldMayBeFinal"})
     // PHASE release/acquire writes publish each exact claim and release.
     private int phase = PREPARING;
@@ -40,7 +41,9 @@ public final class StorageFence {
     private int sourceAccesses, sequentialReservations, claimed;
     private @Nullable Release release;
 
-    private StorageFence() {
+    private StorageFence(int expected) {
+        membership = new ReferenceOpenHashSet<>(expected);
+        contexts = new ObjectArrayList<>(expected);
     }
 
     /**
@@ -50,7 +53,7 @@ public final class StorageFence {
         requireOutsideAccess();
         requireOutsideSourceWork();
         StorageContext.requireNoLocks();
-        return new Acquire(contexts.iterator());
+        return new Acquire(contexts);
     }
 
     /**
@@ -115,6 +118,7 @@ public final class StorageFence {
     static void acquiredExplicitLock(StorageContext context) {
         var access = CURRENT_ACCESS.get();
         if (access != null && access.budgetOwner) {
+            if (access.explicitLocks == null) access.explicitLocks = new ReferenceOpenHashSet<>(1);
             access.explicitLocks.add(context);
         }
     }
@@ -297,7 +301,7 @@ public final class StorageFence {
             boolean leaked = false;
             if (access.budgetOwner) {
                 // Fault containment only: broken callbacks cannot strand real locks across ticks.
-                if (!access.explicitLocks.isEmpty()) {
+                if (access.explicitLocks != null && !access.explicitLocks.isEmpty()) {
                     for (var context : access.explicitLocks) {
                         context.finishExplicitAccess();
                         leaked = true;
@@ -427,14 +431,16 @@ public final class StorageFence {
     }
 
     public static final class Acquire {
-        private final StorageFence fence = new StorageFence();
+        private final StorageFence fence;
         private final Iterator<StorageContext> input;
-        private ObjectArrayList<StorageContext> scratch = new ObjectArrayList<>();
+        private ObjectArrayList<StorageContext> scratch;
+        private boolean ordered = true;
         private int width = 1, start, left, right, middle, end;
         private boolean merging, captured, sorted, cancelled, done;
 
-        private Acquire(Iterator<StorageContext> input) {
-            this.input = input;
+        private Acquire(Collection<StorageContext> contexts) {
+            fence = new StorageFence(contexts instanceof List<?> ? contexts.size() : 2);
+            input = contexts.iterator();
         }
 
         /**
@@ -462,20 +468,25 @@ public final class StorageFence {
                 }
                 var context = input.next();
                 if (fence.membership.add(context)) {
+                    if (ordered && !fence.contexts.isEmpty() && fence.contexts.getLast().order() > context.order())
+                        ordered = false;
                     fence.contexts.add(context);
                 }
             }
             // Each merge compare/output is charged; no bulk sorting or copying at publication.
             while (!sorted) {
                 int size = fence.contexts.size();
-                if (width >= size) {
+                if (ordered || width >= size) {
+                    scratch = null;
                     sorted = true;
                     PHASE.setRelease(fence, CLAIMING);
                     break;
                 }
+                if (scratch == null) scratch = new ObjectArrayList<>(size);
                 if (start >= size) {
+                    var previous = fence.contexts;
                     fence.contexts = scratch;
-                    scratch = new ObjectArrayList<>();
+                    scratch = previous;
                     start = 0;
                     width = width > size / 2 ? size : width * 2;
                     continue;
@@ -490,11 +501,11 @@ public final class StorageFence {
                 if (!takeBudget.getAsBoolean()) {
                     return false;
                 }
-                if (left < middle && (right == end || fence.contexts.get(left).order() < fence.contexts.get(right).order())) {
-                    scratch.add(fence.contexts.get(left++));
-                } else {
-                    scratch.add(fence.contexts.get(right++));
-                }
+                int target = left + (right - middle);
+                var next = left < middle && (right == end || fence.contexts.get(left).order() < fence.contexts.get(right).order())
+                    ? fence.contexts.get(left++) : fence.contexts.get(right++);
+                if (target == scratch.size()) scratch.add(next);
+                else scratch.set(target, next);
                 if (left == middle && right == end) {
                     start = end;
                     merging = false;
@@ -550,7 +561,7 @@ public final class StorageFence {
         private final StorageFence fence;
         private final @Nullable StorageContext context;
         private final boolean budgetOwner;
-        private final ReferenceOpenHashSet<StorageContext> explicitLocks = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<StorageContext> explicitLocks;
 
         private Access(StorageFence fence, @Nullable StorageContext context, boolean budgetOwner) {
             this.fence = fence;

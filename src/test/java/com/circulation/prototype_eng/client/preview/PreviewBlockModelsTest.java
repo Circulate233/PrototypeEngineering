@@ -23,6 +23,8 @@ import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.Set;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -348,6 +350,52 @@ class PreviewBlockModelsTest {
         cpu.present(input, List.of(sample), 1, () -> true, (data, offset, _) -> emitted.add(data[offset]));
         assertEquals(List.of(1, 2, 3), emitted);
         assertEquals(3, prepared[0]);
+    }
+
+    @Test
+    void circularQuadRangesWrapWithoutDrawingHiddenOrPreviouslySelectedCells() {
+        var input = model(BlockPos.ORIGIN, new BlockPos(16, 0, 0));
+        var first = new StructureProjectionState.Sample(input.cells().getFirst(), BlockPos.ORIGIN, StructureProjectionState.Status.UNKNOWN);
+        var second = new StructureProjectionState.Sample(input.cells().getLast(), new BlockPos(16, 0, 0), StructureProjectionState.Status.UNKNOWN);
+        var cpu = new PreviewSampleBlockModels((_, cell) -> sink -> {
+            for (int i = 0; i < 3; i++) sink.put(0, sampleQuad(cell.position().getX() + i), 0, -1, null);
+            return true;
+        });
+        var emitted = new IntArrayList();
+        PreviewSampleBlockModels.VertexSink collect = (data, start, length) -> {
+            for (int i = start; i < start + length; i += 28) emitted.add(data[i]);
+        };
+        cpu.present(input, List.of(first, second), 10, () -> true, collect);
+        assertEquals(List.of(0, 1, 2, 16, 17, 18), emitted);
+        emitted.clear();
+        cpu.present(input, List.of(second), 2, () -> true, collect);
+        assertEquals(List.of(16, 17), emitted);
+        emitted.clear();
+        cpu.present(input, List.of(second, first), 3, () -> true, collect);
+        assertEquals(List.of(18, 16, 17), emitted);
+    }
+
+    @Test
+    void batchedWireBoxesHaveIndependentEdgesAndColors() {
+        var buffer = new BufferBuilder(512);
+        buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+        PreviewBlockVertices.outline(buffer, -4, 3, 5, 0, 1, 0, 0, 1);
+        PreviewBlockVertices.outline(buffer, 11, 3, 5, 0, 0, 1, 0, 1);
+        buffer.finishDrawing();
+        var vertices = buffer.getByteBuffer();
+        int stride = DefaultVertexFormats.POSITION_COLOR.getSize();
+        var edges = new ObjectOpenHashSet<Set<BlockPos>>();
+        for (int vertex = 0; vertex < buffer.getVertexCount(); vertex += 2) {
+            int offset = stride * vertex;
+            var start = new BlockPos(vertices.getFloat(offset), vertices.getFloat(offset + 4), vertices.getFloat(offset + 8));
+            int end = offset + stride;
+            var finish = new BlockPos(vertices.getFloat(end), vertices.getFloat(end + 4), vertices.getFloat(end + 8));
+            assertEquals(1.0, start.distanceSq(finish));
+            assertEquals(vertices.getInt(offset + 12), vertices.getInt(end + 12));
+            assertEquals(255, Byte.toUnsignedInt(vertices.get(offset + (start.getX() < 0 ? 12 : 13))));
+            assertTrue(edges.add(Set.of(start, finish)));
+        }
+        assertEquals(24, edges.size());
     }
 
     @Test

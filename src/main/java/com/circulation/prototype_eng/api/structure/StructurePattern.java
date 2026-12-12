@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 
 /**
  * Immutable sparse PM pattern. Loaded-area checks include gaps between its min/max positions.
@@ -154,6 +155,8 @@ public final class StructurePattern {
         var iterator = blocks.fastIterator();
         return new StructureOperation<>() {
             private boolean area;
+            private StructurePredicates.SingleRead single;
+            private BlockPos position;
             @Nullable
             private StructureOperation<@Nullable Void> predicate;
 
@@ -165,16 +168,23 @@ public final class StructurePattern {
                     plan.area(at(origin));
                     area = true;
                 }
-                while (predicate != null || iterator.hasNext()) {
-                    if (predicate == null) {
+                while (single != null || predicate != null || iterator.hasNext()) {
+                    if (single == null && predicate == null) {
                         if (!work.take()) return false;
                         var entry = iterator.next();
-                        var position = add(origin, entry.getLongKey());
+                        position = add(origin, entry.getLongKey());
                         if (position.equals(controller)) continue;
-                        predicate = entry.getValue().beginCollectReads(plan, position, controller);
+                        if (entry.getValue() instanceof StructurePredicates.SingleRead cell) single = cell;
+                        else predicate = entry.getValue().beginCollectReads(plan, position, controller);
                     }
-                    if (!predicate.advance(work)) return false;
-                    predicate = null;
+                    if (single != null) {
+                        if (!work.take()) return false;
+                        single.collectReads(plan, position);
+                        single = null;
+                    } else {
+                        if (!predicate.advance(work)) return false;
+                        predicate = null;
+                    }
                 }
                 finish(null);
                 return true;
@@ -201,10 +211,21 @@ public final class StructurePattern {
     }
 
     public StructureOperation<CheckResult> beginDetailedMatch(StructureSnapshot snapshot, BlockPos origin, BlockPos controller) {
+        return beginDetailedMatch(snapshot, origin, controller, null);
+    }
+
+    /**
+     * Appends accepted positions in pattern order, excluding the controller. The caller owns this
+     * scratch list and may publish it only after the whole pattern matches.
+     */
+    @SuppressWarnings("ReturnOfInnerClass") // Each attempt owns its iterator and any suspended predicate.
+    public StructureOperation<CheckResult> beginDetailedMatch(StructureSnapshot snapshot, BlockPos origin, BlockPos controller,
+                                                               @Nullable List<BlockPos> accepted) {
         var iterator = blocks.fastIterator();
         return new StructureOperation<>() {
             private boolean area;
             private BlockPos position;
+            private StructurePredicates.SingleRead single;
             @Nullable
             private StructureOperation<StructurePredicateResult> predicate;
 
@@ -214,28 +235,41 @@ public final class StructurePattern {
                 if (!area) {
                     if (!work.take()) return false;
                     if (!snapshot.isAreaLoaded(at(origin))) {
-                        finish(new CheckResult(StructurePredicateResult.UNAVAILABLE, null));
+                        finish(CheckResult.UNAVAILABLE);
                         return true;
                     }
                     area = true;
                 }
-                while (predicate != null || iterator.hasNext()) {
-                    if (predicate == null) {
+                while (single != null || predicate != null || iterator.hasNext()) {
+                    if (single == null && predicate == null) {
                         if (!work.take()) return false;
                         var entry = iterator.next();
                         position = add(origin, entry.getLongKey());
                         if (position.equals(controller)) continue;
-                        predicate = entry.getValue().beginMatch(snapshot, position, controller);
+                        if (entry.getValue() instanceof StructurePredicates.SingleRead cell) single = cell;
+                        else predicate = entry.getValue().beginMatch(snapshot, position, controller);
                     }
-                    if (!predicate.advance(work)) return false;
-                    var outcome = predicate.result();
+                    StructurePredicateResult outcome;
+                    if (single != null) {
+                        if (!work.take()) return false;
+                        if (!snapshot.isPointLoaded(position)) {
+                            finish(CheckResult.UNAVAILABLE);
+                            return true;
+                        }
+                        outcome = single.matchesLoaded(snapshot, position) ? StructurePredicateResult.MATCHED : StructurePredicateResult.MISMATCH;
+                        single = null;
+                    } else {
+                        if (!predicate.advance(work)) return false;
+                        outcome = predicate.result();
+                        predicate = null;
+                    }
                     if (outcome != StructurePredicateResult.MATCHED) {
-                        finish(new CheckResult(outcome, outcome == StructurePredicateResult.MISMATCH ? position : null));
+                        finish(outcome == StructurePredicateResult.UNAVAILABLE ? CheckResult.UNAVAILABLE : new CheckResult(outcome, position));
                         return true;
                     }
-                    predicate = null;
+                    if (accepted != null) accepted.add(position);
                 }
-                finish(new CheckResult(StructurePredicateResult.MATCHED, null));
+                finish(CheckResult.MATCHED);
                 return true;
             }
         };
@@ -246,6 +280,9 @@ public final class StructurePattern {
     }
 
     public record CheckResult(StructurePredicateResult status, @Nullable BlockPos mismatchPosition) {
+        private static final CheckResult MATCHED = new CheckResult(StructurePredicateResult.MATCHED, null);
+        private static final CheckResult UNAVAILABLE = new CheckResult(StructurePredicateResult.UNAVAILABLE, null);
+
         public CheckResult {
             if (mismatchPosition != null) mismatchPosition = mismatchPosition.toImmutable();
         }

@@ -32,12 +32,15 @@ final class PreviewBlockModelCache implements AutoCloseable {
     }
 
     static List<ChunkMesh> translucentOrder(List<ChunkMesh> selected, BlockPos anchor, double x, double y, double z) {
-        var result = new ObjectArrayList<ChunkMesh>();
+        ObjectArrayList<ChunkMesh> result = null;
         for (int index1 = 0; index1 < selected.size(); index1++) {
             var mesh = selected.get(index1);
-            if (mesh.layers[3] != null) result.add(mesh);
+            if (mesh.layers[3] == null) continue;
+            if (result == null) result = new ObjectArrayList<>();
+            result.add(mesh);
         }
-        result.sort((left, right) -> Double.compare(right.distanceSquared(anchor, x, y, z), left.distanceSquared(anchor, x, y, z)));
+        if (result == null) return List.of();
+        if (result.size() > 1) result.sort((left, right) -> Double.compare(right.distanceSquared(anchor, x, y, z), left.distanceSquared(anchor, x, y, z)));
         return result;
     }
 
@@ -92,6 +95,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
         if (visits < 0) throw new IllegalArgumentException("Negative block-model build budget");
         if (closed || invalidating || !current.test(model)) return null;
         var build = entries.getAndMoveToLast(model);
+        if (build != null && build.complete) return build.ready;
         if (build == null) {
             build = new Build(model, epoch);
             entries.putAndMoveToLast(model, build);

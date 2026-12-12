@@ -15,6 +15,7 @@ public final class ResourceTransactions {
     private static final Runnable NO_OP = () -> {
     };
     private static final BooleanSupplier ACCEPT = () -> true;
+    private static final Comparator<StorageContext> LOCK_ORDER = Comparator.comparingLong(StorageContext::order);
 
     private ResourceTransactions() {
     }
@@ -64,19 +65,14 @@ public final class ResourceTransactions {
     private static boolean settle(List<? extends ResourceReservation> reservations, boolean commit,
                                   BooleanSupplier prepareCommit, BooleanSupplier validateCommit,
                                   Runnable apply, Runnable complete, Runnable rollback) {
-        // External participants may call back into the owner of the supplied list.
-        var participants = new ObjectArrayList<ResourceReservation>(reservations);
-        var tokens = new ReferenceOpenHashSet<ResourceReservation>(participants.size());
-        var domains = new ReferenceOpenHashSet<StorageContext>(participants.size());
-        for (int index3 = 0; index3 < participants.size(); index3++) {
-            var reservation = participants.get(index3);
-            if (!tokens.add(reservation)) {
-                throw new IllegalArgumentException("Repeated reservation token");
-            }
-            domains.add(reservation.context());
-        }
-        var ordered = new ObjectArrayList<>(domains);
-        ordered.sort(Comparator.comparingLong(StorageContext::order));
+        // Take ownership before calling context(): a participant may mutate the caller's list.
+        List<? extends ResourceReservation> participants = switch (reservations.size()) {
+            case 0 -> List.of();
+            case 1 -> List.of(reservations.getFirst());
+            case 2 -> List.of(reservations.getFirst(), reservations.getLast());
+            default -> new ObjectArrayList<>(reservations);
+        };
+        var ordered = domains(participants);
         StorageContext.lockAll(ordered);
         Throwable primary = null;
         try {
@@ -124,6 +120,31 @@ public final class ResourceTransactions {
             }
             publishAll(ordered, primary);
         }
+    }
+
+    private static List<StorageContext> domains(List<? extends ResourceReservation> participants) {
+        int count = participants.size();
+        if (count == 0) return List.of();
+        if (count == 1) return List.of(participants.getFirst().context());
+        if (count == 2) {
+            var first = participants.getFirst();
+            var second = participants.getLast();
+            if (first == second) throw new IllegalArgumentException("Repeated reservation token");
+            var a = first.context();
+            var b = second.context();
+            if (a == b) return List.of(a);
+            return a.order() < b.order() ? List.of(a, b) : List.of(b, a);
+        }
+        var tokens = new ReferenceOpenHashSet<ResourceReservation>(count);
+        var domains = new ReferenceOpenHashSet<StorageContext>(count);
+        for (int index = 0; index < count; index++) {
+            var reservation = participants.get(index);
+            if (!tokens.add(reservation)) throw new IllegalArgumentException("Repeated reservation token");
+            domains.add(reservation.context());
+        }
+        var ordered = new ObjectArrayList<>(domains);
+        ordered.sort(LOCK_ORDER);
+        return ordered;
     }
 
     private static void completeAll(List<? extends ResourceReservation> reservations, Runnable complete) {

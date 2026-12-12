@@ -44,6 +44,10 @@ public final class HatchConfigurationRequest {
         return target;
     }
 
+    public boolean needsQueue() {
+        return target != null && !queued && (last.status() != HatchReconfigurationStatus.BLOCKED_CAPACITY || !last.unchanged());
+    }
+
     public void accept(HatchConfiguration requested, HatchConfiguration effective) {
         if (Objects.equals(target, requested) && targetRevision == HatchConfig.targetRevision()) return;
         generation = Math.incrementExact(generation);
@@ -62,8 +66,7 @@ public final class HatchConfigurationRequest {
     public void queue(@Nullable Boundary boundary, Supplier<HatchReplacement> apply, Runnable notifyApplied) {
         if (boundary == null) return;
         boundary.requireOwner();
-        if (target == null || queued || last.status() == HatchReconfigurationStatus.BLOCKED_CAPACITY && last.unchanged())
-            return;
+        if (!needsQueue()) return;
         long expected = generation;
         var scheduler = boundary.scheduler();
         queued = true;
@@ -74,7 +77,8 @@ public final class HatchConfigurationRequest {
                 last = HatchReplacement.of(HatchReconfigurationStatus.STALE_TARGET);
                 return;
             }
-            if (scheduler.status().closing() || scheduler.status().closed() || !boundary.current().getAsBoolean()) {
+            var status = scheduler.status();
+            if (status.closing() || status.closed() || !boundary.current().getAsBoolean()) {
                 last = HatchReplacement.of(HatchReconfigurationStatus.CLOSED);
                 return;
             }

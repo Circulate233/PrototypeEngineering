@@ -69,6 +69,44 @@ class MEResourceHatchTest {
     }
 
     @Test
+    void idleTransfersResumeOnMarkerConsumptionNetworkRefillAndOutputRollback() {
+        var hatch = hatch(HatchMode.MIXED);
+        var input = Objects.requireNonNull(hatch.input());
+        var output = Objects.requireNonNull(hatch.output());
+        var network = new Network();
+        hatch.transfer(network);
+        assertFalse(hatch.needsTransfer());
+
+        assertTrue(hatch.compareInputMark(1, hatch.inputView().revision(), new GenericStack(FIRST, 20)));
+        assertTrue(hatch.needsTransfer());
+        network.amounts.addTo(FIRST, 5);
+        hatch.transfer(network);
+        assertTrue(hatch.needsTransfer());
+        network.amounts.addTo(FIRST, 25);
+        hatch.transfer(network);
+        assertEquals(20, input.getAmount(1));
+        hatch.transfer(network);
+        assertFalse(hatch.needsTransfer());
+
+        var consumed = accepted(input.reserveExtract(input.snapshot(), FIRST, 7));
+        assertTrue(ResourceTransactions.commit(List.of(consumed)));
+        assertTrue(hatch.needsTransfer());
+        hatch.transfer(network);
+        assertEquals(20, input.getAmount(1));
+        hatch.transfer(network);
+        assertFalse(hatch.needsTransfer());
+
+        output.insert(SECOND, 8, Actionable.MODULATE);
+        var held = accepted(output.reserveExtract(output.snapshot(), SECOND, 8));
+        hatch.transfer(network);
+        assertFalse(hatch.needsTransfer());
+        ResourceTransactions.rollback(List.of(held));
+        assertTrue(hatch.needsTransfer());
+        hatch.transfer(network);
+        assertEquals(8, network.amounts.getLong(SECOND));
+    }
+
+    @Test
     void editingMarkerReturnsOldMaterialBeforeRefillAndDoesNotDiscardItWhenNetworkIsFull() {
         var hatch = hatch(HatchMode.INPUT);
         var network = new Network();

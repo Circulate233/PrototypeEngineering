@@ -6,8 +6,7 @@ import com.circulation.prototype_eng.api.transaction.ReservedTransaction;
 import com.circulation.prototype_eng.api.transaction.ReversibleTransaction;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
-import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
@@ -28,11 +27,11 @@ public final class ResourceBatch {
     private final Thread owner = Thread.currentThread();
     private final Object lock = new Object();
     private final boolean sequential;
-    private final ReferenceOpenHashSet<StorageContext> contexts = new ReferenceOpenHashSet<>();
     private final ObjectArrayList<StorageContext> contextList = new ObjectArrayList<>();
-    private final ReferenceOpenHashSet<ResourceReservation> tokenIdentities = new ReferenceOpenHashSet<>();
-    private final ReferenceOpenHashSet<ReversibleTransaction> businessIdentities = new ReferenceOpenHashSet<>();
-    private final Reference2ObjectLinkedOpenHashMap<StorageContext, Source> sourceDomains = new Reference2ObjectLinkedOpenHashMap<>();
+    private final ReferenceOpenHashSet<ResourceReservation> tokenIdentities = new ReferenceOpenHashSet<>(2);
+    private final ReferenceOpenHashSet<ReversibleTransaction> businessIdentities = new ReferenceOpenHashSet<>(2);
+    // A declared domain has no source until its first reservation arrives.
+    private final Reference2ObjectOpenHashMap<StorageContext, Source> sourceDomains = new Reference2ObjectOpenHashMap<>(2);
     private final ObjectArrayList<Source> sources = new ObjectArrayList<>();
     private final ObjectArrayList<Participant> transactions = new ObjectArrayList<>();
     private StorageFence fence;
@@ -117,7 +116,8 @@ public final class ResourceBatch {
     }
 
     private void addContext(StorageContext context) {
-        if (contexts.add(context)) {
+        if (!sourceDomains.containsKey(context)) {
+            sourceDomains.put(context, null);
             contextList.add(context);
         }
     }
@@ -149,7 +149,7 @@ public final class ResourceBatch {
      */
     public boolean ownsContext(StorageContext context) {
         requireOwnerBoundary();
-        return contexts.contains(context);
+        return sourceDomains.containsKey(context);
     }
 
     public Decision decision() {
@@ -368,7 +368,7 @@ public final class ResourceBatch {
                     return false;
                 }
                 var source = sources.get(rejected.sourceIndex++);
-                rejected.mark.tokenPrefixes.put(source, source.tokens.size());
+                rejected.mark.tokenPrefixes[source.ordinal] = source.tokens.size();
             }
             if (!rejected.preparation.advance(budget)) {
                 workYielded = true;
@@ -468,7 +468,7 @@ public final class ResourceBatch {
                     return null;
                 }
                 var source = sources.get(captureSource++);
-                captureMark.tokenPrefixes.put(source, source.tokens.size());
+                captureMark.tokenPrefixes[source.ordinal] = source.tokens.size();
             }
             var mark = captureMark;
             savepoints.add(mark);
@@ -1020,14 +1020,20 @@ public final class ResourceBatch {
         private final ResourceBatch batch;
         private final int businessPrefix, index;
         private final Object generation;
-        private final Reference2IntOpenHashMap<Source> tokenPrefixes = new Reference2IntOpenHashMap<>();
+        private final int[] tokenPrefixes;
         private boolean active = true;
 
         private Savepoint(ResourceBatch batch, int prefix, int index, Object generation) {
             this.batch = batch;
+            tokenPrefixes = new int[batch.sources.size()];
             businessPrefix = prefix;
             this.index = index;
             this.generation = generation;
+        }
+
+        // Source ordinals survive rewind. Newer sources have no tokens preceding this mark.
+        private int prefix(Source source) {
+            return source.ordinal < tokenPrefixes.length ? tokenPrefixes[source.ordinal] : 0;
         }
     }
 
@@ -1073,8 +1079,8 @@ public final class ResourceBatch {
         private final ObjectArrayList<ResourceReservation> tokens = new ObjectArrayList<>();
         private final ObjectArrayList<StorageContext> domains = new ObjectArrayList<>();
         private final ObjectArrayList<ReversibleTransaction> business = new ObjectArrayList<>();
-        private final ReferenceOpenHashSet<ResourceReservation> tokenSet = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<ReversibleTransaction> businessSet = new ReferenceOpenHashSet<>();
+        private final ReferenceOpenHashSet<ResourceReservation> tokenSet = new ReferenceOpenHashSet<>(2);
+        private final ReferenceOpenHashSet<ReversibleTransaction> businessSet = new ReferenceOpenHashSet<>(2);
         private int phase, index;
         private boolean rollbackOnly;
         private @Nullable Iterator<? extends ResourceReservation> participantTokens;
@@ -1133,7 +1139,7 @@ public final class ResourceBatch {
             if (!rollbackOnly && !token.supportsSequentialUse())
                 throw new IllegalArgumentException("Reservation does not support sequential use");
             var context = token.context();
-            if (!contexts.contains(context)) throw new IllegalArgumentException("Reservation domain was not declared");
+            if (!sourceDomains.containsKey(context)) throw new IllegalArgumentException("Reservation domain was not declared");
             tokens.add(token);
             domains.add(context);
         }
@@ -1165,7 +1171,7 @@ public final class ResourceBatch {
                     return false;
                 }
                 var source = sources.get(sourceIndex);
-                if (!source.suffixConfirmed(mark.tokenPrefixes.getInt(source))) {
+                if (!source.suffixConfirmed(mark.prefix(source))) {
                     return false;
                 }
                 sourceIndex++;
@@ -1187,7 +1193,7 @@ public final class ResourceBatch {
             }
             while (sourceIndex < sources.size()) {
                 var source = sources.get(sourceIndex);
-                int first = mark.tokenPrefixes.getInt(source);
+                int first = mark.prefix(source);
                 while (source.tokens.size() > first) {
                     if (!budget.take()) {
                         workYielded = true;
@@ -1335,8 +1341,9 @@ public final class ResourceBatch {
      * One original physical source/affinity; append and rewind retain its exact identity.
      */
     public final class Source {
+        private final int ordinal = sources.size();
         private final StorageContext context;
-        private final ObjectArrayList<Token> tokens = new ObjectArrayList<>();
+        private final ObjectArrayList<Token> tokens = new ObjectArrayList<>(1);
         private final String affinity;
         private int appliedTokens, checkedTokens, confirmedTokens, resolveCursor = -1;
         private int resolvingFirst;
@@ -1576,7 +1583,7 @@ public final class ResourceBatch {
                     return false;
                 }
                 settling = rewind == null ? decision : Decision.ROLLBACK;
-                first = rewind == null ? 0 : rewind.tokenPrefixes.getInt(this);
+                first = rewind == null ? 0 : rewind.prefix(this);
                 if (suffixConfirmed(first)) {
                     if (rewind == null) {
                         setState(settling == Decision.COMPLETE ? SourceState.COMPLETED : SourceState.ROLLED_BACK);

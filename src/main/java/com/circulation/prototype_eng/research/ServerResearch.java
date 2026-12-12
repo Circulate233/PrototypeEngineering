@@ -1449,36 +1449,24 @@ public final class ServerResearch {
             }
             boolean visible = playerView.team().viewPermission() == ResearchPermissionPolicy.Decision.ALLOWED;
             boolean editing = editor && editorAuthorized(actor);
-            var catalogVisible = current.catalog.visible(visibilityLevels(current, membership, playerView.team().sharedLevels(), visible));
-            var shown = editing ? current.catalog.registeredIds() : catalogVisible;
-            var databases = new ObjectArrayList<ResearchOverviewPacket.Database>();
-            var storage = new Object2ObjectOpenHashMap<UUID, Object2IntMap<ResourceLocation>>();
+            var shown = editing ? current.catalog.registeredIds()
+                : current.catalog.visible(visibilityLevels(current, membership, playerView.team().sharedLevels(), visible));
+            var databases = new OverviewDatabases();
             var admission = current.stations.admission(playerView.team().id()).environment();
             int highestStation = admission.highestResearchStationLevel();
-            var identities = ServerMachineIdentities.forServer(current.server).uniqueRegistrations();
-            for (int index = 0; index < identities.size(); index++) {
-                var identity = identities.get(index);
-                if (!membership.accepted() || !membership.members().contains(identity.identity().ownerId())
-                    || !(identity.runtimeIdentity() instanceof MachineInstance machine) || !machine.lifecycle().formed())
-                    continue;
-                if (visible && machine instanceof DataCenter database) {
-                    var snapshot = database.dataCenterStorage().snapshot();
-                    storage.put(snapshot.dataCenterId(), snapshot.storedResearch());
-                    var stored = new ObjectArrayList<ResearchOverviewPacket.Stored>();
-                    for (var entry : snapshot.storedResearch().object2IntEntrySet()) {
-                        if (shown.contains(entry.getKey()))
-                            stored.add(new ResearchOverviewPacket.Stored(entry.getKey(), entry.getIntValue()));
-                    }
-                    databases.add(new ResearchOverviewPacket.Database(snapshot.dataCenterId(), machine.type().displayName().text().getUnformattedText(),
-                        snapshot.level(), snapshot.capacity(), snapshot.storedResearch().size(), stored));
+            if (visible && membership.accepted()) {
+                var identities = ServerMachineIdentities.forServer(current.server).uniqueRegistrations();
+                for (int index = 0; index < identities.size(); index++) {
+                    var identity = identities.get(index);
+                    if (!(identity.runtimeIdentity() instanceof MachineInstance machine) || !(machine instanceof DataCenter database)
+                        || !membership.members().contains(identity.identity().ownerId()) || !machine.lifecycle().formed()) continue;
+                    databases.add(database.dataCenterStorage().snapshot(), machine.type().displayName().text().getUnformattedText(), shown);
                 }
             }
             var plan = ServerNetworkRuntime.forServer(current.server).plan();
             var team = plan == null ? null : plan.teams().get(playerView.team().id());
             UUID activeId = team == null ? null : team.dataCenterId();
-            ResearchOverviewPacket.Database active = null;
-            for (int index = 0; index < databases.size(); index++)
-                if (databases.get(index).id().equals(activeId)) active = databases.get(index);
+            var active = activeId == null ? null : databases.byId.get(activeId);
             DataCenterView pickerView = picker == null ? null : dataCenterView(actor, picker);
             int pickerLevel = pickerView == null ? 0 : pickerView.contents().level();
             var queue = new ObjectArrayList<ResearchOverviewPacket.Queue>();
@@ -1489,10 +1477,14 @@ public final class ServerResearch {
                     queue.add(new ResearchOverviewPacket.Queue(row.entryId(), row.researchId(), row.targetLevel(), index));
             }
             var retained = current.world.retainedProgress(playerView.team().id());
-            var progressByResearch = new Object2ObjectOpenHashMap<ResourceLocation, ResearchProgress.Snapshot>();
+            var progressByResearch = new Object2ObjectOpenHashMap<ResourceLocation, ResearchProgress.Snapshot>(retained.size());
             for (int index = 0; index < retained.size(); index++)
                 progressByResearch.put(retained.get(index).target().researchId(), retained.get(index));
-            var states = new ObjectArrayList<ResearchOverviewPacket.State>();
+            var states = new ObjectArrayList<ResearchOverviewPacket.State>(shown.size());
+            var otherLevels = current.world.otherMemberLevels(membership, playerView);
+            var availability = new ResearchOverviewPacket.Availability(playerView.team().startPermission(),
+                current.permissions.can(ResearchPermissionPolicy.Action.DOWNLOAD_RESEARCH_TO_DATA_CENTER, permission),
+                playerView.forgetPermission(), current.permissions.can(ResearchPermissionPolicy.Action.MANAGE_RESEARCH_QUEUE, permission));
             var definitions = ResearchRegistry.INSTANCE.sortedById();
             for (int index = 0; index < definitions.size(); index++) {
                 var definition = definitions.get(index);
@@ -1501,16 +1493,9 @@ public final class ServerResearch {
                 int completed = playerView.team().sharedLevels().getInt(id), personal = playerView.personalLevels().getInt(id);
                 int target = completed == definition.maxLevel() ? completed : completed + 1;
                 var stage = definition.stageForLevel(target);
-                int downloaded = 0;
-                String downloadedTo = "";
-                for (int databaseIndex = 0; databaseIndex < databases.size(); databaseIndex++) {
-                    var database = databases.get(databaseIndex);
-                    int level = database.level(id);
-                    if (level > downloaded) {
-                        downloaded = level;
-                        downloadedTo = database.name();
-                    }
-                }
+                var source = databases.highest.get(id);
+                int downloaded = source == null ? 0 : source.levels().getInt(id);
+                String downloadedTo = source == null ? "" : source.display().name();
                 int processable = 0;
                 if (!definition.specialOnly() && completed > 0) {
                     for (int stageIndex = 0; stageIndex < definition.stages().size(); stageIndex++) {
@@ -1525,19 +1510,20 @@ public final class ServerResearch {
                     && playerView.team().structuralTargets().containsKey(id) && playerView.team().queueRows().size() < 5 && devices;
                 boolean canDownload = visible && !playerView.savePending() && active != null && completed > downloaded
                     && definition.deliveryPolicy() == ResearchDownloadDeliveryPolicy.DATABASE_AND_ITEM && !definition.specialOnly()
-                    && definition.researchTierForLevel(completed) <= active.tier()
-                    && (active.level(id) > 0 || active.remaining() > 0)
-                    && current.permissions.can(ResearchPermissionPolicy.Action.DOWNLOAD_RESEARCH_TO_DATA_CENTER, permission) == ResearchPermissionPolicy.Decision.ALLOWED;
+                    && definition.researchTierForLevel(completed) <= active.display().tier()
+                    && (active.levels().getInt(id) > 0 || active.display().remaining() > 0)
+                    && availability.download() == ResearchPermissionPolicy.Decision.ALLOWED;
                 if (canDownload)
                     for (int ruleIndex = 0; ruleIndex < definition.mutexRulesForLevel(completed).size(); ruleIndex++) {
                         var rule = definition.mutexRulesForLevel(completed).get(ruleIndex);
-                        if (Math.max(storage.get(active.id()).getInt(rule.researchId()), playerView.team().sharedLevels().getInt(rule.researchId())) >= rule.minLevel()) {
+                        if (Math.max(active.levels().getInt(rule.researchId()), playerView.team().sharedLevels().getInt(rule.researchId())) >= rule.minLevel()) {
                             canDownload = false;
                             break;
                         }
                     }
-                var claims = new ObjectArrayList<ResearchOverviewPacket.Claim>();
+                List<ResearchOverviewPacket.Claim> claims = List.of();
                 if (id.equals(requestedDetail)) {
+                    claims = new ObjectArrayList<>();
                     for (int claimIndex = 0; claimIndex < playerView.claims().size(); claimIndex++) {
                         var claim = playerView.claims().get(claimIndex);
                         if (claim.researchId().equals(id))
@@ -1552,10 +1538,7 @@ public final class ServerResearch {
                     downloaded, downloadedTo, canStart, canDownload,
                     !playerView.savePending() && personal > 0 && !definition.specialOnly() && playerView.forgetPermission() == ResearchPermissionPolicy.Decision.ALLOWED && current.world.canForget(actor.getUniqueID(), id),
                     pickerView != null && pickerView.visible() && !definition.specialOnly() && processable > 0, processable,
-                    progress, claims, membership.accepted() ? current.world.otherMemberLevel(membership.members(), actor.getUniqueID(), id) : 0,
-                    new ResearchOverviewPacket.Availability(playerView.team().startPermission(),
-                        current.permissions.can(ResearchPermissionPolicy.Action.DOWNLOAD_RESEARCH_TO_DATA_CENTER, permission),
-                        playerView.forgetPermission(), current.permissions.can(ResearchPermissionPolicy.Action.MANAGE_RESEARCH_QUEUE, permission))));
+                    progress, claims, otherLevels.getInt(id), availability));
             }
             ResearchOverviewPacket.Current activeResearch = null;
             if (!queue.isEmpty() && queue.getFirst().position() == 0 && station.progress() != null) {
@@ -1587,7 +1570,7 @@ public final class ServerResearch {
                 result.accept(unavailableOverview(current, actor, previousTeam, ownerCurrent));
                 return;
             }
-            result.accept(new Overview(states, queue, databases, activeResearch, environment, current.catalog.revision(), shown));
+            result.accept(new Overview(states, queue, databases.displays, activeResearch, environment, current.catalog.revision(), shown));
         }, ExecutionMode.MAIN_THREAD);
     }
 
@@ -2222,6 +2205,33 @@ public final class ServerResearch {
     @FunctionalInterface
     private interface LevelOperation {
         ResearchLevelResult apply(@Nullable OwnerTeamResolution membership, ResearchPermissionContext permission, BooleanSupplier current);
+    }
+
+    static final class OverviewDatabases {
+        final ObjectArrayList<ResearchOverviewPacket.Database> displays = new ObjectArrayList<>();
+        final Object2ObjectOpenHashMap<UUID, Database> byId = new Object2ObjectOpenHashMap<>(1);
+        final Object2ObjectOpenHashMap<ResourceLocation, Database> highest = new Object2ObjectOpenHashMap<>();
+
+        void add(DataCenterResearchSnapshot snapshot, String name, Set<ResourceLocation> shown) {
+            var levels = snapshot.storedResearch();
+            var stored = new ObjectArrayList<ResearchOverviewPacket.Stored>(Math.min(levels.size(), shown.size()));
+            var display = new ResearchOverviewPacket.Database(snapshot.dataCenterId(), name, snapshot.level(),
+                snapshot.capacity(), levels.size(), stored);
+            var database = new Database(display, levels);
+            displays.add(display);
+            byId.put(display.id(), database);
+            for (var entry : levels.object2IntEntrySet()) {
+                var id = entry.getKey();
+                if (!shown.contains(id)) continue;
+                int level = entry.getIntValue();
+                stored.add(new ResearchOverviewPacket.Stored(id, level));
+                var previous = highest.get(id);
+                if (level > (previous == null ? 0 : previous.levels().getInt(id))) highest.put(id, database);
+            }
+        }
+
+        record Database(ResearchOverviewPacket.Database display, Object2IntMap<ResourceLocation> levels) {
+        }
     }
 
     public record Overview(List<ResearchOverviewPacket.State> states, List<ResearchOverviewPacket.Queue> queue,

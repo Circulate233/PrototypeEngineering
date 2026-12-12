@@ -3,28 +3,20 @@ package com.circulation.prototype_eng.machine.data;
 import com.circulation.prototype_eng.api.data.ComponentData;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
-import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
  * Called only by the joined machine owner; process identity survives a slot transfer, never replacement.
  */
 public final class MachineDataSnapshots {
-    private final Reference2LongOpenHashMap<MachineWorkSlots> hosts = new Reference2LongOpenHashMap<>();
-    private final Reference2LongOpenHashMap<RecipeProcess> processes = new Reference2LongOpenHashMap<>();
-    private final Reference2ObjectOpenHashMap<ComponentData, ComponentData.Snapshot> dataFacts = new Reference2ObjectOpenHashMap<>();
-    private final Reference2ObjectOpenHashMap<RecipeProcess, ComponentData> processData = new Reference2ObjectOpenHashMap<>();
-    private final ReferenceOpenHashSet<MachineWorkSlots> liveHosts = new ReferenceOpenHashSet<>();
-    private final ReferenceOpenHashSet<RecipeProcess> liveProcesses = new ReferenceOpenHashSet<>();
-    private final ReferenceOpenHashSet<ComponentData> liveData = new ReferenceOpenHashSet<>();
-    private ComponentData machineData;
+    private final Reference2LongOpenHashMap<RecipeProcess> transferred = new Reference2LongOpenHashMap<>(1);
+    private final ObjectArrayList<Occupied> occupied = new ObjectArrayList<>(1);
     private long rosterRevision;
     private long nextIdentity;
     private long revision;
@@ -35,108 +27,95 @@ public final class MachineDataSnapshots {
 
     public MachineDataSnapshot observe(@Nullable MachineInstance machine, long generation) {
         if (machine != null) machine.requirePersistenceBoundary();
-        var component = machine == null ? null : machine.components().get(DataComponents.MACHINE);
+        var data = machine == null ? null : snapshot(machine.components().get(DataComponents.MACHINE));
         long roster = machine == null ? 0 : machine.recipeRosterRevision();
-        if (machine == owner && previous != null && previous.generation() == generation && rosterRevision == roster
-            && component == machineData && unchanged(component)) {
-            boolean current = true;
-            for (var process : processes.keySet()) {
-                var data = process.components().get(DataComponents.PROCESS);
-                if (data != processData.get(process) || !unchanged(data)) {
-                    current = false;
-                    break;
-                }
-            }
-            if (current) return previous;
-        }
         if (machine != owner) {
+            clear();
             owner = machine;
-            hosts.clear();
-            processes.clear();
-            dataFacts.clear();
-            processData.clear();
         }
-        liveHosts.clear();
-        liveProcesses.clear();
-        liveData.clear();
-        var captured = new ObjectArrayList<MachineDataSnapshot.Host>();
-        if (machine != null) {
-            var elements1 = machine.recipeHosts();
-            for (int index1 = 0; index1 < elements1.size(); index1++) {
-                var host = elements1.get(index1);
-                liveHosts.add(host);
-                long hostId = hosts.getLong(host);
-                if (hostId == 0) {
-                    hostId = nextIdentity = Math.incrementExact(nextIdentity);
-                    hosts.put(host, hostId);
-                }
-                var slots = new ObjectArrayList<MachineDataSnapshot.Slot>(host.slots().size());
-
-                var elements = host.slots();
-                for (int index = 0; index < elements.size(); index++) {
-                    var slot = elements.get(index);
-                    var process = slot.process();
-                    MachineDataSnapshot.Process fact = null;
-                    if (process != null) {
-                        liveProcesses.add(process);
-                        long processId = processes.getLong(process);
-                        if (processId == 0) {
-                            processId = nextIdentity = Math.incrementExact(nextIdentity);
-                            processes.put(process, processId);
-                        }
-                        var data = process.components().get(DataComponents.PROCESS);
-                        processData.put(process, data);
-                        fact = new MachineDataSnapshot.Process(processId, process.recipe().id(), observeData(data, liveData));
-                    }
-                    slots.add(new MachineDataSnapshot.Slot(slot.name(), fact));
-                }
-
-                captured.add(new MachineDataSnapshot.Host(hostId, slots));
-            }
-        }
-        hosts.keySet().retainAll(liveHosts);
-        processes.keySet().retainAll(liveProcesses);
-        processData.keySet().retainAll(liveProcesses);
-        var data = observeData(component, liveData);
-        dataFacts.keySet().retainAll(liveData);
-        machineData = component;
+        boolean sameRoster = previous != null && rosterRevision == roster;
+        var captured = sameRoster ? refreshData(previous.hosts()) : captureRoster(machine);
         rosterRevision = roster;
-        if (previous != null && previous.generation() == generation && Objects.equals(previous.machine(), data) && previous.hosts().equals(captured))
-            return previous;
+        if (previous != null && previous.generation() == generation && Objects.equals(previous.machine(), data)
+            && (previous.hosts() == captured || !sameRoster && previous.hosts().equals(captured))) return previous;
         revision = Math.incrementExact(revision);
         previous = new MachineDataSnapshot(generation, revision, data, captured);
         return previous;
     }
 
-    private boolean unchanged(@Nullable ComponentData data) {
-        if (data == null) return true;
-        var fact = dataFacts.get(data);
-        return fact != null && fact.revision() == data.revision();
+    private List<MachineDataSnapshot.Host> captureRoster(@Nullable MachineInstance machine) {
+        if (machine == null) return List.of();
+        for (int i = 0; i < occupied.size(); i++) {
+            var entry = occupied.get(i);
+            transferred.put(entry.process, entry.identity);
+        }
+        occupied.clear();
+        var registered = machine.recipeHosts();
+        // Registration only appends hosts. Slot layouts may change in place within any host.
+        List<MachineDataSnapshot.Host> prior = previous == null ? List.of() : previous.hosts();
+        var captured = new ObjectArrayList<MachineDataSnapshot.Host>(registered.size());
+        for (int i = 0; i < registered.size(); i++) {
+            var current = registered.get(i).slots();
+            var before = i < prior.size() ? prior.get(i) : null;
+            long hostId = before == null ? nextId() : before.identity();
+            var slots = new ObjectArrayList<MachineDataSnapshot.Slot>(current.size());
+            for (int j = 0; j < current.size(); j++) {
+                var slot = current.get(j);
+                var old = before != null && j < before.slots().size() ? before.slots().get(j) : null;
+                var process = slot.process();
+                MachineDataSnapshot.Process fact = null;
+                if (process != null) {
+                    long id = transferred.getLong(process);
+                    if (id == 0) id = nextId();
+                    occupied.add(new Occupied(process, id, i, j));
+                    var data = snapshot(process.components().get(DataComponents.PROCESS));
+                    var priorProcess = old == null ? null : old.process();
+                    fact = priorProcess != null && priorProcess.identity() == id && Objects.equals(priorProcess.data(), data)
+                        ? priorProcess : new MachineDataSnapshot.Process(id, process.recipe().id(), data);
+                }
+                slots.add(old != null && old.process() == fact && old.name().equals(slot.name())
+                    ? old : new MachineDataSnapshot.Slot(slot.name(), fact));
+            }
+            captured.add(new MachineDataSnapshot.Host(hostId, slots));
+        }
+        transferred.clear();
+        return captured;
     }
 
-    /**
-     * A reused fact already owns a consistent revision/NBT pair; only a changed component is copied.
-     */
-    private @Nullable ComponentData.Snapshot observeData(@Nullable ComponentData component, ReferenceOpenHashSet<ComponentData> live) {
-        if (component == null) return null;
-        live.add(component);
-        var fact = dataFacts.get(component);
-        if (fact != null && fact.revision() == component.revision()) return fact;
-        fact = component.snapshot();
-        dataFacts.put(component, fact);
-        return fact;
+    private long nextId() {
+        nextIdentity = Math.incrementExact(nextIdentity);
+        return nextIdentity;
+    }
+
+    // The roster revision pins the indices. Older snapshots may still be used for chunk replay.
+    private List<MachineDataSnapshot.Host> refreshData(List<MachineDataSnapshot.Host> original) {
+        ObjectArrayList<MachineDataSnapshot.Host> updated = null;
+        for (int i = 0; i < occupied.size(); i++) {
+            var entry = occupied.get(i);
+            var host = original.get(entry.host);
+            var slot = host.slots().get(entry.slot);
+            var data = snapshot(entry.process.components().get(DataComponents.PROCESS));
+            if (Objects.equals(Objects.requireNonNull(slot.process()).data(), data)) continue;
+            if (updated == null) updated = new ObjectArrayList<>(original);
+            if (updated.get(entry.host) == host)
+                updated.set(entry.host, new MachineDataSnapshot.Host(host.identity(), new ObjectArrayList<>(host.slots())));
+            var fact = new MachineDataSnapshot.Process(entry.identity, entry.process.recipe().id(), data);
+            updated.get(entry.host).slots().set(entry.slot, new MachineDataSnapshot.Slot(slot.name(), fact));
+        }
+        return updated == null ? original : updated;
+    }
+
+    private static ComponentData.@Nullable Snapshot snapshot(@Nullable ComponentData data) {
+        return data == null ? null : data.snapshot();
     }
 
     public void clear() {
-        hosts.clear();
-        processes.clear();
-        dataFacts.clear();
-        processData.clear();
-        liveHosts.clear();
-        liveProcesses.clear();
-        liveData.clear();
-        machineData = null;
+        transferred.clear();
+        occupied.clear();
         owner = null;
         previous = null;
+    }
+
+    private record Occupied(RecipeProcess process, long identity, int host, int slot) {
     }
 }

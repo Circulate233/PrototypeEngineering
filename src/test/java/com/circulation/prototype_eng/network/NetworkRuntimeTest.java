@@ -7,10 +7,12 @@ import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.identity.MachineIdentityRegistry;
 import com.circulation.prototype_eng.api.machine.identity.PersistentMachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
+import com.circulation.prototype_eng.api.network.NetworkContribution;
 import com.circulation.prototype_eng.api.network.NetworkDeviceRole;
 import com.circulation.prototype_eng.api.network.NetworkDeviceSnapshot;
 import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.network.NetworkWorkState;
+import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
@@ -133,6 +135,40 @@ class NetworkRuntimeTest {
             valid[0] = true;
             assertTrue(runtime.refresh());
             assertEquals(9, highPower.storedEnergy());
+        }
+    }
+
+    @Test
+    void externalThreadAdmitsComputerAndRecapturePreservesItsLeaseAndDebitsUntilTickEnd() {
+        try (var identities = new MachineIdentityRegistry(() -> {
+        });
+             var runtime = runtime(identities, NetworkRuntimeTest::team, () -> {
+             })) {
+            var world = new Object();
+            var center = identity(identities, world, 1, 1);
+            runtime.register(center, () -> capture(center));
+            var resource = ComputingResourceFixtures.COMPUTE;
+            var computer = runtime.register(identity(identities, world, 2, 2), registration ->
+                new NetworkRuntime.Capture(new NetworkDeviceSnapshot(registration.identity(), NetworkDeviceRole.COMPUTER,
+                    0, true, registration.loadOrder(), 1, Reference2DoubleMaps.singleton(resource, 8.0),
+                    NetworkResourceModifier.EMPTY, 0, 0), () -> true));
+            assertTrue(runtime.refresh());
+            assertEquals(NetworkWorkState.INSUFFICIENT_THREADS, computer.state());
+            assertTrue(runtime.refresh(epoch -> List.of(new NetworkContribution(new UUID(0, 3), OWNER, epoch, 0, 1,
+                Reference2DoubleMaps.emptyMap()))));
+            var permit = Objects.requireNonNull(computer.workPermit());
+            var payment = Objects.requireNonNull(permit.reserve(TYPE, Reference2DoubleMaps.singleton(resource, 3.0)));
+            assertTrue(payment.commit());
+            assertTrue(runtime.refresh());
+            assertFalse(permit.current());
+            var retained = Objects.requireNonNull(computer.workPermit());
+            assertEquals(5, retained.availableResources().getDouble(resource));
+            assertEquals(NetworkTeamBudget.LeaseStatus.ALREADY_GRANTED, retained.requestLease());
+            runtime.endTick();
+            runtime.beginTick(1);
+            assertTrue(runtime.refresh());
+            assertEquals(NetworkWorkState.INSUFFICIENT_THREADS, computer.state());
+            assertNull(computer.workPermit());
         }
     }
 

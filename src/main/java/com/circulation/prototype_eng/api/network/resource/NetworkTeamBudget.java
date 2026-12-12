@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.api.network.resource;
 
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -17,11 +18,11 @@ import java.util.function.Predicate;
 public final class NetworkTeamBudget implements AutoCloseable {
     private final long tick;
     private final Runnable ownerCheck;
-    private final Reference2DoubleOpenHashMap<NetworkResourceType> allocated = new Reference2DoubleOpenHashMap<>();
+    private final Reference2DoubleOpenHashMap<NetworkResourceType> allocated;
     private final Reference2DoubleOpenHashMap<NetworkResourceType> available;
     private final ObjectOpenHashSet<UUID> leasedMachines = new ObjectOpenHashSet<>();
-    private final ObjectOpenHashSet<UUID> networkLeases = new ObjectOpenHashSet<>();
-    private final ObjectOpenHashSet<Operation> operations = new ObjectOpenHashSet<>();
+    private final ObjectOpenHashSet<UUID> networkLeases = new ObjectOpenHashSet<>(1);
+    private final ObjectOpenHashSet<Operation> operations = new ObjectOpenHashSet<>(1);
     private Reference2DoubleMap<NetworkResourceType> numericResources;
     private long concurrencyCapacity;
     private volatile boolean active = true;
@@ -36,6 +37,7 @@ public final class NetworkTeamBudget implements AutoCloseable {
         this.concurrencyCapacity = concurrencyCapacity;
         numericResources = capacity;
         available = new Reference2DoubleOpenHashMap<>(capacity);
+        allocated = new Reference2DoubleOpenHashMap<>(capacity.size());
     }
 
     public long tick() {
@@ -152,8 +154,10 @@ public final class NetworkTeamBudget implements AutoCloseable {
         ownerCheck.run();
         concurrencyCapacity = concurrency;
         for (var type : supply.keySet()) available.putIfAbsent(type, 0);
-        for (var entry : available.reference2DoubleEntrySet())
+        for (var it = available.reference2DoubleEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
             entry.setValue(Math.max(0, supply.getDouble(entry.getKey()) - allocated.getDouble(entry.getKey())));
+        }
         numericResources = supply;
     }
 
@@ -164,7 +168,8 @@ public final class NetworkTeamBudget implements AutoCloseable {
 
     private boolean canReserveCurrent(Reference2DoubleMap<NetworkResourceType> required) {
         if (!active) return false;
-        for (var entry : required.reference2DoubleEntrySet()) {
+        for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
+            var entry = it.next();
             if (!(available.getDouble(entry.getKey()) >= entry.getDoubleValue())) return false;
         }
         return true;
@@ -181,7 +186,8 @@ public final class NetworkTeamBudget implements AutoCloseable {
         if (!canReserveCurrent(required) || !authorized.getAsBoolean()) return null;
         var receipt = new Reservation(this, operation, required, authorized);
         operations.add(operation);
-        for (var entry : required.reference2DoubleEntrySet()) {
+        for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
+            var entry = it.next();
             allocated.addTo(entry.getKey(), entry.getDoubleValue());
             available.addTo(entry.getKey(), -entry.getDoubleValue());
         }
@@ -241,7 +247,8 @@ public final class NetworkTeamBudget implements AutoCloseable {
         public void rollback() {
             issuingBook.ownerCheck.run();
             if (state == State.ROLLED_BACK) return;
-            for (var entry : resources.reference2DoubleEntrySet()) {
+            for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
+                var entry = it.next();
                 var type = entry.getKey();
                 issuingBook.allocated.addTo(type, -entry.getDoubleValue());
                 issuingBook.available.put(type, Math.max(0, issuingBook.numericResources.getDouble(type) - issuingBook.allocated.getDouble(type)));

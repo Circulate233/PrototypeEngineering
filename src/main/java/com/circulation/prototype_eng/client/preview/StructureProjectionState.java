@@ -21,7 +21,8 @@ public final class StructureProjectionState {
     private StructurePreviews.Request request;
     @Nullable
     private StructurePreviewModel model;
-    private Status[] statuses = new Status[0];
+    private static final Status[] NO_OBSERVATIONS = new Status[0];
+    private Status[] statuses = NO_OBSERVATIONS;
     private int scanCursor;
     private boolean sweepMatched = true;
     private int renderCursor;
@@ -135,6 +136,10 @@ public final class StructureProjectionState {
         return samples;
     }
 
+    @Nullable StructurePreviewModel frameModel() {
+        return model;
+    }
+
     public void clear() {
         world = null;
         intent = null;
@@ -148,7 +153,7 @@ public final class StructureProjectionState {
     }
 
     private void clearObservations() {
-        statuses = new Status[0];
+        statuses = NO_OBSERVATIONS;
         scanCursor = 0;
         sweepMatched = true;
         renderCursor = 0;

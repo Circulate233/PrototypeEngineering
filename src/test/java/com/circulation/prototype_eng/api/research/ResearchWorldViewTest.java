@@ -150,6 +150,25 @@ class ResearchWorldViewTest {
     }
 
     @Test
+    void forgetPreviewExcludesOwnLevelsAndHonorsTeamVisibilityIndependentlyOfQueueAccess() {
+        var capture = membership(ALICE, "old", ALICE, BOB, NEWCOMER);
+        var world = world(ResearchPermissionPolicy.DEFAULT, _ -> fail("Preview wrote the world"));
+        var visible = world.project(ALICE, capture, permission("old"), () -> true);
+        assertNotNull(visible);
+        assertEquals(2, world.otherMemberLevels(capture, visible).getInt(BASE));
+        var solo = membership(ALICE, "old", ALICE, NEWCOMER);
+        var soloView = world.project(ALICE, solo, permission("old"), () -> true);
+        assertNotNull(soloView);
+        assertTrue(world.otherMemberLevels(solo, soloView).isEmpty());
+        var restricted = world((action, context) -> action == ResearchPermissionPolicy.Action.VIEW_TEAM_RESEARCH
+            ? NOT_TEAM_MEMBER : ResearchPermissionPolicy.DEFAULT.can(action, context), _ -> fail("Preview wrote the world"));
+        var denied = restricted.project(ALICE, capture, permission("old"), () -> true);
+        assertNotNull(denied);
+        assertFalse(denied.team().queueRows().isEmpty());
+        assertTrue(restricted.otherMemberLevels(capture, denied).isEmpty());
+    }
+
+    @Test
     void currentTeamSelectsItsOwnQueueAndPreservesOnlyTheActorsPermanentRewardChoices() {
         var world = world(ResearchPermissionPolicy.DEFAULT, _ -> fail("View wrote the world"));
         var before = world.snapshot();

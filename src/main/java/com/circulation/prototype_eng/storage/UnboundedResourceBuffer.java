@@ -32,7 +32,7 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
     private int externalReservations;
     private boolean destroyed;
     private @Nullable Consumer<List<GenericStack>> destructionDrops;
-    private @Nullable StorageSnapshot cachedSnapshot;
+    private volatile @Nullable StorageSnapshot cachedSnapshot;
 
     public UnboundedResourceBuffer(Runnable onChanged) {
         this(null, onChanged);
@@ -70,11 +70,17 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
         return context;
     }
 
+    boolean needsExport() {
+        var previous = cachedSnapshot;
+        return previous == null || !previous.available().isEmpty() || !context.current(previous.revision());
+    }
+
     @Override
     public StorageSnapshot snapshot() {
         context.lock();
         try {
-            if (cachedSnapshot != null && context.current(cachedSnapshot.revision())) return cachedSnapshot;
+            var previous = cachedSnapshot;
+            if (previous != null && context.current(previous.revision())) return previous;
             var available = ImmutableResourceAmounts.builder();
             if (context.isValid()) {
                 totals.forEachEntry((key, total) -> {
@@ -83,8 +89,9 @@ public final class UnboundedResourceBuffer implements ResourceStorage {
                     if (amount > 0) available.addTo(key, amount);
                 });
             }
-            cachedSnapshot = new StorageSnapshot(context, context.revision(), available.build());
-            return cachedSnapshot;
+            var snapshot = new StorageSnapshot(context, context.revision(), available.build());
+            cachedSnapshot = snapshot;
+            return snapshot;
         } finally {
             context.unlock();
         }

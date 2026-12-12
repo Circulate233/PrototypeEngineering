@@ -37,6 +37,7 @@ import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
 import com.circulation.prototype_eng.api.transaction.ReversibleTransaction;
 import com.circulation.prototype_eng.research.ResearchEligibility;
 import it.unimi.dsi.fastutil.ints.IntSets;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
@@ -265,6 +266,32 @@ public final class ResearchWorld {
             if (source != null) level = Math.max(level, source.completedLevel(id));
         }
         return level;
+    }
+
+    /** Borrowed read-only personal maxima for the overview's forget preview, excluding the actor. */
+    public Object2IntMap<ResourceLocation> otherMemberLevels(OwnerTeamResolution membership, ResearchPlayerView view) {
+        requireOwner();
+        if (view.team().viewPermission() != ResearchPermissionPolicy.Decision.ALLOWED || !membership.accepted())
+            return Object2IntMaps.emptyMap();
+        Object2IntMap<ResourceLocation> first = Object2IntMaps.emptyMap();
+        Object2IntOpenHashMap<ResourceLocation> merged = null;
+        for (var member : membership.members()) {
+            if (member.equals(view.playerUuid())) continue;
+            var source = players.get(member);
+            if (source == null) continue;
+            var levels = source.completedLevelsSnapshot();
+            if (levels.isEmpty()) continue;
+            if (first.isEmpty()) {
+                first = levels;
+                continue;
+            }
+            if (merged == null) merged = new Object2IntOpenHashMap<>(first);
+            for (var entries = Object2IntMaps.fastIterator(levels); entries.hasNext(); ) {
+                var entry = entries.next();
+                if (entry.getIntValue() > merged.getInt(entry.getKey())) merged.put(entry.getKey(), entry.getIntValue());
+            }
+        }
+        return merged == null ? first : merged;
     }
 
     public boolean canForget(UUID actor, ResourceLocation id) {
@@ -561,33 +588,26 @@ public final class ResearchWorld {
         executing = true; // Permission/provider callbacks cannot reenter world mutations during a read.
         try {
             if (!current.getAsBoolean()) return null;
-            var sourceSnapshots = new ObjectArrayList<PlayerResearchState.Snapshot>();
+            var sourceSnapshots = new ObjectArrayList<PlayerResearchState.Snapshot>(membership.accepted() ? membership.members().size() : 1);
             var own = players.get(actor);
-            if (own != null) {
-                if (own.busy()) return null;
-                sourceSnapshots.add(own.snapshot());
-            }
+            if (own != null && own.busy()) return null;
+            var ownSnapshot = own == null ? null : own.snapshot();
+            if (ownSnapshot != null) sourceSnapshots.add(ownSnapshot);
             var team = teamId == null ? null : teams.get(teamId);
             if (team != null && (team.queue.busy() || team.research.busy() || team.manual.checkpointPending()))
                 return null;
-            var memberSources = new Object2ObjectOpenHashMap<UUID, PlayerResearchState>((membership.accepted() ? membership.members().size() : 0));
             if (membership.accepted()) {
                 for (var member : membership.members()) {
+                    if (member.equals(actor)) continue;
                     var source = players.get(member);
-                    var detached = new PlayerResearchState(member);
-                    if (source != null) {
-                        if (source.busy()) return null;
-                        var snapshot = source.snapshot();
-                        if (!member.equals(actor)) sourceSnapshots.add(snapshot);
-                        detached.restore(new PlayerResearchState.Snapshot(member, snapshot.completedLevels(), ObjectList.of()));
-                    }
-                    memberSources.put(member, detached);
+                    if (source == null) continue;
+                    if (source.busy()) return null;
+                    sourceSnapshots.add(source.snapshot());
                 }
             }
             var teamSnapshot = team == null ? null : team.research.snapshot();
             var queueSnapshot = team == null ? null : team.queue.snapshot();
             var manualSnapshots = team == null ? ObjectList.<ManualResearchSession>of() : team.manual.sessions();
-            var ownSnapshot = own == null ? null : own.snapshot();
             var personalDecision = permissions.can(ResearchPermissionPolicy.Action.VIEW_OWN_RESEARCH, permission);
             var viewDecision = ResearchPermissionPolicy.Decision.MISSING_ACTOR_TEAM;
             var queueDecision = viewDecision;
@@ -621,7 +641,7 @@ public final class ResearchWorld {
             var blacklist = ObjectSets.<ResourceLocation>emptySet();
             if (viewDecision == ResearchPermissionPolicy.Decision.ALLOWED) {
                 blacklist = team == null ? ObjectSets.emptySet() : team.blacklistSnapshot();
-                var structural = eligibility.calculateStructural(teamId, membership.members(), memberSources,
+                var structural = eligibility.calculateFromSnapshots(teamId, membership.members(), sourceSnapshots,
                     teamSnapshot == null ? Object2IntMaps.emptyMap() : teamSnapshot.levels(), blacklist);
                 sharedLevels = structural.sharedLevels();
                 var elements23 = registry.all();

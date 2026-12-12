@@ -16,9 +16,9 @@ import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
@@ -199,22 +199,15 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
         if (budgeted) return beginMatch(snapshot, anchor, controller).run().match();
         BlockPos origin = StructurePattern.add(anchor, offset);
         var blocks = new ObjectLinkedOpenHashSet<BlockPos>();
+        var slice = new ObjectArrayList<BlockPos>();
         int count = 0;
         while (count < maxCount) {
             BlockPos current = sliceOrigin(origin, count);
-            // Unloaded is a fatal attempted branch, never the greedy pattern-mismatch stop condition.
-            if (!snapshot.isAreaLoaded(pattern.at(current))) {
-                return null;
-            }
-            if (!pattern.matches(snapshot, current, controller)) {
-                break;
-            }
-            for (var iterator = pattern.blocks().longKeySet().iterator(); iterator.hasNext(); ) {
-                BlockPos position = StructurePattern.add(current, iterator.nextLong());
-                if (!position.equals(controller)) {
-                    blocks.add(position);
-                }
-            }
+            var status = pattern.beginDetailedMatch(snapshot, current, controller, slice).run().status();
+            if (status == StructurePredicateResult.UNAVAILABLE) return null;
+            if (status == StructurePredicateResult.MISMATCH) break;
+            blocks.addAll(slice);
+            slice.clear();
             count++;
         }
         if (count < minCount) {
@@ -367,9 +360,9 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
             return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
-            private final ObjectLinkedOpenHashSet<BlockPos> seenBlocks = new ObjectLinkedOpenHashSet<>();
+            private final ObjectOpenHashSet<BlockPos> seenBlocks = new ObjectOpenHashSet<>();
             private final ObjectArrayList<BlockPos> matchedBlocks = new ObjectArrayList<>();
-            private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>();
+            private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>(children.size());
             @Nullable
             private StructureOperation<StructurePattern.CheckResult> patternWork;
             @Nullable
@@ -378,15 +371,11 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
             private StructureOperation<StructureMatchResult> child;
             @Nullable
             private StructureOperation<StructureMatch> freeze;
-            @Nullable
-            private LongIterator positions;
-            @Nullable
-            private BlockPos currentOrigin;
+            private int committed, positionIndex;
             private int count, validatorIndex, childIndex;
             private boolean patternsComplete;
 
             @Override
-            @SuppressWarnings("DataFlowIssue") // The active pattern cursor is created with the current slice origin.
             public boolean advance(RecipeWorkBudget work) {
                 if (complete()) return true;
                 while (!patternsComplete) {
@@ -396,12 +385,7 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
                     }
                     if (patternWork == null) {
                         if (!work.take()) return false;
-                        currentOrigin = sliceOrigin(origin, count);
-                        if (!snapshot.isAreaLoaded(pattern.at(currentOrigin))) {
-                            finish(StructureMatchResult.unavailable());
-                            return true;
-                        }
-                        patternWork = pattern.beginDetailedMatch(snapshot, currentOrigin, controller);
+                        patternWork = pattern.beginDetailedMatch(snapshot, sliceOrigin(origin, count), controller, matchedBlocks);
                     }
                     if (!patternWork.advance(work)) return false;
                     var status = patternWork.result().status();
@@ -409,23 +393,31 @@ public class SliceStructure implements MachineStructure, StructurePreviewProvide
                         finish(StructureMatchResult.unavailable());
                         return true;
                     }
+                    if (status == StructurePredicateResult.MATCHED) {
+                        // Compact overlaps before the next slice. The uncommitted suffix belongs to this attempt.
+                        while (positionIndex < matchedBlocks.size()) {
+                            if (!work.take()) return false;
+                            var position = matchedBlocks.get(positionIndex++);
+                            if (seenBlocks.add(position)) {
+                                if (committed != positionIndex - 1) matchedBlocks.set(committed, position);
+                                committed++;
+                            }
+                        }
+                    } else if (count < minCount) {
+                        finish(StructureMatchResult.mismatch(patternWork.result().mismatchPosition()));
+                        return true;
+                    }
+                    while (matchedBlocks.size() > committed) {
+                        if (!work.take()) return false;
+                        matchedBlocks.removeLast();
+                    }
                     if (status == StructurePredicateResult.MISMATCH) {
                         patternsComplete = true;
                         break;
                     }
-                    if (positions == null) positions = pattern.blocks().longKeySet().iterator();
-                    while (positions.hasNext()) {
-                        if (!work.take()) return false;
-                        var position = StructurePattern.add(currentOrigin, positions.nextLong());
-                        if (!position.equals(controller) && seenBlocks.add(position)) matchedBlocks.add(position);
-                    }
+                    positionIndex = committed;
                     patternWork = null;
-                    positions = null;
                     count++;
-                }
-                if (count < minCount) {
-                    finish(StructureMatchResult.mismatch(patternWork.result().mismatchPosition()));
-                    return true;
                 }
                 while (validatorIndex < validators.size()) {
                     if (validator == null) {

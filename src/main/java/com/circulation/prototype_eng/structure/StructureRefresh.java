@@ -79,10 +79,10 @@ public final class StructureRefresh {
      * Merge comparisons and output visits resume independently, including one-unit slices.
      * Takes ownership of the mutable list; two buffers are reused until the final list is published.
      */
-    private static StructureOperation<List<BlockPos>> sortPositions(ObjectArrayList<BlockPos> positions) {
+    private static StructureOperation<List<BlockPos>> sortPositions(List<BlockPos> positions) {
         return new StructureOperation<>() {
-            private ObjectArrayList<BlockPos> source = positions;
-            private ObjectArrayList<BlockPos> output = positions.size() < 2 ? positions : ObjectArrayList.wrap(new BlockPos[positions.size()]);
+            private List<BlockPos> source = positions;
+            private List<BlockPos> output = positions.size() < 2 ? positions : ObjectArrayList.wrap(new BlockPos[positions.size()]);
             private int written;
             private int width = 1;
             private int left;
@@ -386,7 +386,7 @@ public final class StructureRefresh {
     // The discovery cursor retains exact request authority without granting publication.
     public StructureOperation<@Nullable StructureAssembly> beginDiscovery(Result result) {
         host.requireServerThread();
-        var operation = new AssemblyOperation(result.evaluation);
+        var operation = beginAssembly(result.evaluation);
         result.discovery = operation;
         return new StructureOperation<>() {
             @Override
@@ -408,9 +408,26 @@ public final class StructureRefresh {
         };
     }
 
+    private StructureOperation<@Nullable StructureAssembly> beginAssembly(StructureEvaluation evaluation) {
+        var match = evaluation.match();
+        if (match != null) return new AssemblyOperation(match);
+        return new StructureOperation<>() {
+            @Override
+            public boolean advance(RecipeWorkBudget work) {
+                if (complete()) return true;
+                if (evaluation.status() == StructurePredicateResult.UNAVAILABLE) finish(null);
+                else {
+                    if (!work.take()) return false;
+                    finish(StructureAssembly.unformed(evaluation.mismatchPosition()));
+                }
+                return true;
+            }
+        };
+    }
+
     @Nullable
     private StructureAssembly assemble(StructureEvaluation evaluation, RecipeWorkBudget work, @Nullable StructureSnapshot.JoinedWorker worker) {
-        var operation = new AssemblyOperation(evaluation);
+        var operation = beginAssembly(evaluation);
         if (!operation.advance(work)) return null;
         var assembly = operation.result();
         if (assembly == null) return null;
@@ -424,9 +441,9 @@ public final class StructureRefresh {
         return validateBindings(operation, work);
     }
 
-    private @Nullable StructureAssembly validateBindings(AssemblyOperation operation, RecipeWorkBudget work) {
-        var assembly = operation.result();
-        if (assembly == null || assembly.match() == null) return assembly;
+    private @Nullable StructureAssembly validateBindings(StructureOperation<@Nullable StructureAssembly> discovery, RecipeWorkBudget work) {
+        var assembly = discovery.result();
+        if (assembly == null || !(discovery instanceof AssemblyOperation operation)) return assembly;
         for (int index = 0; index < operation.orderedPositions.size(); index++) {
             var position = operation.orderedPositions.get(index);
             if (!work.take()) return null;
@@ -500,7 +517,7 @@ public final class StructureRefresh {
     public static final class Result {
         private final Request request;
         private final StructureEvaluation evaluation;
-        private @Nullable AssemblyOperation discovery;
+        private @Nullable StructureOperation<@Nullable StructureAssembly> discovery;
 
         private Result(Request request, StructureEvaluation evaluation) {
             this.request = request;
@@ -614,24 +631,19 @@ public final class StructureRefresh {
     }
 
     private final class AssemblyOperation extends StructureOperation<@Nullable StructureAssembly> {
-        private final StructureEvaluation evaluation;
-        @Nullable
         private final StructureMatch match;
-        @Nullable
-        private final StructureOperation<List<BlockPos>> collect;
-        private final ObjectArrayList<BlockPos> positions = new ObjectArrayList<>();
+        private @Nullable StructureOperation<List<BlockPos>> collect;
         private final ObjectArrayList<StructureHatchBinding> bindings = new ObjectArrayList<>();
         private final ObjectArrayList<StructureComponentProvider> providers = new ObjectArrayList<>();
         private final ObjectArrayList<StructureComponents.Binding<?>> ports = new ObjectArrayList<>();
         private final ObjectArrayList<ResourceHatch> resources = new ObjectArrayList<>();
         private final ObjectArrayList<EnergyInput> inputs = new ObjectArrayList<>();
         private final ObjectArrayList<EnergyOutput> outputs = new ObjectArrayList<>();
-        private final ReferenceOpenHashSet<ResourceHatch> seenResources = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<EnergyInput> seenInputs = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<EnergyOutput> seenOutputs = new ReferenceOpenHashSet<>();
+        private final ReferenceOpenHashSet<ResourceHatch> seenResources = new ReferenceOpenHashSet<>(1);
+        private final ReferenceOpenHashSet<EnergyInput> seenInputs = new ReferenceOpenHashSet<>(1);
+        private final ReferenceOpenHashSet<EnergyOutput> seenOutputs = new ReferenceOpenHashSet<>(1);
         private final long generation;
         private List<BlockPos> orderedPositions = List.of();
-        private int copyIndex;
         private int index;
         private int phase;
         @Nullable
@@ -643,39 +655,29 @@ public final class StructureRefresh {
         @Nullable
         private StructureOperation<StructureComponents> freezePorts;
 
-        private AssemblyOperation(StructureEvaluation evaluation) {
-            this.evaluation = evaluation;
-            match = evaluation.match();
-            collect = match == null ? null : match.beginAllBlocks();
+        private AssemblyOperation(StructureMatch match) {
+            this.match = match;
+            collect = match.beginAllBlocks(host.identity().controllerPos());
             generation = lifecycle.formed() ? lifecycle.formationGeneration() : Math.incrementExact(lifecycle.formationGeneration());
         }
 
         @Override
-        @SuppressWarnings("DataFlowIssue") // A non-null match creates its block collection cursor in the constructor.
         public boolean advance(RecipeWorkBudget work) {
             if (complete()) return true;
-            if (evaluation.status() == StructurePredicateResult.UNAVAILABLE) {
-                finish(null);
-                return true;
+            if (collect != null) {
+                if (!collect.advance(work)) return false;
+                sort = sortPositions(collect.result());
+                collect = null;
             }
-            if (match == null) {
-                if (!work.take()) return false;
-                finish(StructureAssembly.unformed(evaluation.mismatchPosition()));
-                return true;
+            if (sort != null) {
+                if (!sort.advance(work)) return false;
+                orderedPositions = sort.result();
+                sort = null;
+                bindings.ensureCapacity(orderedPositions.size());
+                providers.ensureCapacity(orderedPositions.size());
             }
-            if (!collect.advance(work)) return false;
-            var covered = collect.result();
-            while (copyIndex < covered.size()) {
-                if (!work.take()) return false;
-                var position = covered.get(copyIndex++);
-                if (!position.equals(host.identity().controllerPos())) positions.add(position);
-            }
-            if (sort == null) sort = sortPositions(positions);
-            if (!sort.advance(work)) return false;
-            var ordered = sort.result();
-            orderedPositions = ordered;
-            while (index < ordered.size()) {
-                var position = ordered.get(index);
+            while (index < orderedPositions.size()) {
+                var position = orderedPositions.get(index);
                 if (phase == 0) {
                     if (!work.take()) return false;
                     if (!host.isAreaLoaded(StructureBounds.at(position))) {

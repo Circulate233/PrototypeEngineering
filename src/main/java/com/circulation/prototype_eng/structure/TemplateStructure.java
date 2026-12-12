@@ -16,7 +16,6 @@ import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -166,7 +165,8 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
     public StructureMatch match(StructureSnapshot snapshot, BlockPos anchor, BlockPos controller) {
         if (budgeted) return beginMatch(snapshot, anchor, controller).run().match();
         BlockPos origin = StructurePattern.add(anchor, offset);
-        if (!pattern.matches(snapshot, origin, controller)) {
+        var blocks = new ObjectArrayList<BlockPos>();
+        if (pattern.beginDetailedMatch(snapshot, origin, controller, blocks).run().status() != StructurePredicateResult.MATCHED) {
             return null;
         }
         for (int index6 = 0; index6 < validators.size(); index6++) {
@@ -183,13 +183,6 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
                 return null;
             }
             matchedChildren.add(result);
-        }
-        var blocks = new ObjectArrayList<BlockPos>(pattern.blocks().size());
-        for (var iterator = pattern.blocks().longKeySet().iterator(); iterator.hasNext(); ) {
-            BlockPos position = StructurePattern.add(origin, iterator.nextLong());
-            if (!position.equals(controller)) {
-                blocks.add(position);
-            }
         }
         return new StructureMatch(this, origin, 1, blocks, matchedChildren);
     }
@@ -254,9 +247,7 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
         return new StructureOperation<>() {
             @Nullable
             private StructureOperation<@Nullable Void> pending;
-            private long patternIndex;
             private int validatorIndex, childIndex;
-            private long childCount = 1;
             private boolean patternsComplete, begun;
 
             @Override
@@ -266,18 +257,14 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
                     if (!work.take()) return false;
                     begun = true;
                 }
-                while (!patternsComplete) {
-                    if (patternIndex == 1) {
-                        patternsComplete = true;
-                        break;
-                    }
+                if (!patternsComplete) {
                     if (pending == null) {
                         if (!work.take()) return false;
                         pending = pattern.beginCollectReads(plan, origin, controller);
                     }
                     if (!pending.advance(work)) return false;
                     pending = null;
-                    patternIndex++;
+                    patternsComplete = true;
                 }
                 while (validatorIndex < validators.size()) {
                     if (pending == null) {
@@ -288,18 +275,14 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
                     pending = null;
                     validatorIndex++;
                 }
-                while (!children.isEmpty() && childCount <= 1) {
-                    while (childIndex < children.size()) {
-                        if (pending == null) {
-                            if (!work.take()) return false;
-                            pending = children.get(childIndex).beginCollectReads(plan, origin, controller);
-                        }
-                        if (!pending.advance(work)) return false;
-                        pending = null;
-                        childIndex++;
+                while (childIndex < children.size()) {
+                    if (pending == null) {
+                        if (!work.take()) return false;
+                        pending = children.get(childIndex).beginCollectReads(plan, origin, controller);
                     }
-                    childIndex = 0;
-                    childCount++;
+                    if (!pending.advance(work)) return false;
+                    pending = null;
+                    childIndex++;
                 }
                 finish(null);
                 return true;
@@ -314,10 +297,9 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
             return MachineStructure.super.beginMatch(snapshot, anchor, controller);
         var origin = StructurePattern.add(anchor, offset);
         return new StructureOperation<>() {
-            private final StructureOperation<StructurePattern.CheckResult> patternWork = pattern.beginDetailedMatch(snapshot, origin, controller);
-            private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>();
             private final ObjectArrayList<BlockPos> matchedBlocks = new ObjectArrayList<>();
-            private final LongIterator positions = pattern.blocks().longKeySet().iterator();
+            private final StructureOperation<StructurePattern.CheckResult> patternWork = pattern.beginDetailedMatch(snapshot, origin, controller, matchedBlocks);
+            private final ObjectArrayList<StructureMatch> matchedChildren = new ObjectArrayList<>(children.size());
             @Nullable
             private StructureOperation<StructurePredicateResult> validator;
             @Nullable
@@ -363,11 +345,6 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
                     matchedChildren.add(outcome.match());
                     child = null;
                     childIndex++;
-                }
-                while (positions.hasNext()) {
-                    if (!work.take()) return false;
-                    var position = StructurePattern.add(origin, positions.nextLong());
-                    if (!position.equals(controller)) matchedBlocks.add(position);
                 }
                 if (freeze == null) {
                     if (!work.take()) return false;

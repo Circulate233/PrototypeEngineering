@@ -21,7 +21,7 @@ import java.nio.FloatBuffer;
 import java.util.List;
 
 /**
- * PM outline/ghost-box and native textured block-model projection; display-only, client-owner presentation.
+ * Client-side outline, ghost box and textured block model projection.
  */
 public final class WorldProjectionManager implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
@@ -128,11 +128,10 @@ public final class WorldProjectionManager implements AutoCloseable {
     }
 
     private void clearProjectionResources() {
+        if (!projectionActive) return;
         state.clear();
-        if (projectionActive) {
-            projectionActive = false;
-            blockModels.invalidate();
-        }
+        projectionActive = false;
+        blockModels.invalidate();
     }
 
     @SubscribeEvent
@@ -156,21 +155,16 @@ public final class WorldProjectionManager implements AutoCloseable {
             double x = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * event.getPartialTicks();
             double y = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * event.getPartialTicks();
             double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.getPartialTicks();
-            if (intent.options().style() == StructureProjectionOptions.Style.BLOCK_MODEL) {
-                var request = previews.request(intent.id(), intent.settings());
-                var model = request == null ? null : request.model();
-                if (model != null && previews.current(model)) {
-                    var unknown = blockModels.render(model, samples, intent, x, y, z);
-                    if (!unknown.isEmpty() && !previews.closed() && previews.current(model) && previews.projection() == intent) {
-                        var options = intent.options();
-                        draw(unknown, new StructureProjectionOptions(StructureProjectionOptions.Style.BOX_OUTLINE,
-                            options.hideDisplayedMatches(), options.layer(), options.expansionStepsPerTick(), options.scanChecksPerTick(),
-                            options.renderVisitsPerFrame(), options.maxDistance()), x, y, z);
-                    }
-                }
+            var options = intent.options();
+            if (options.style() == StructureProjectionOptions.Style.BLOCK_MODEL) {
+                var model = state.frameModel();
+                if (model == null) return;
+                var unknown = blockModels.render(model, samples, intent, x, y, z);
+                if (!unknown.isEmpty() && !previews.closed() && previews.current(model) && previews.projection() == intent)
+                    draw(unknown, StructureProjectionOptions.Style.BOX_OUTLINE, options.maxDistance(), x, y, z);
                 return;
             }
-            draw(samples, intent.options(), x, y, z);
+            draw(samples, options.style(), options.maxDistance(), x, y, z);
         } catch (RuntimeException failure) {
             state.cancelFailedProjection(intent);
             reportFailure(failure);
@@ -181,7 +175,7 @@ public final class WorldProjectionManager implements AutoCloseable {
         PrototypeEngineering.LOGGER.error("Cannot present structure projection", failure);
     }
 
-    private void draw(List<StructureProjectionState.Sample> samples, StructureProjectionOptions options,
+    private void draw(List<StructureProjectionState.Sample> samples, StructureProjectionOptions.Style style, double maxDistance,
                       double cameraX, double cameraY, double cameraZ) {
         var before = RenderState.capture(colorBuffer);
         try {
@@ -192,16 +186,16 @@ public final class WorldProjectionManager implements AutoCloseable {
             GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
             GlStateManager.glLineWidth(2.0f);
             GlStateManager.depthMask(false);
-            if (options.style() != StructureProjectionOptions.Style.BOX_OUTLINE)
-                batch(samples, options, cameraX, cameraY, cameraZ, false);
-            if (options.style() != StructureProjectionOptions.Style.TRANSLUCENT_BOX)
-                batch(samples, options, cameraX, cameraY, cameraZ, true);
+            if (style != StructureProjectionOptions.Style.BOX_OUTLINE)
+                batch(samples, style, maxDistance * maxDistance, cameraX, cameraY, cameraZ, false);
+            if (style != StructureProjectionOptions.Style.TRANSLUCENT_BOX)
+                batch(samples, style, maxDistance * maxDistance, cameraX, cameraY, cameraZ, true);
         } finally {
             before.restore();
         }
     }
 
-    private void batch(List<StructureProjectionState.Sample> samples, StructureProjectionOptions options,
+    private void batch(List<StructureProjectionState.Sample> samples, StructureProjectionOptions.Style style, double maxDistanceSquared,
                        double cameraX, double cameraY, double cameraZ, boolean outline) {
         boolean building = false;
         try {
@@ -212,9 +206,9 @@ public final class WorldProjectionManager implements AutoCloseable {
                 var position = sample.position();
                 double x = position.getX() - cameraX, y = position.getY() - cameraY, z = position.getZ() - cameraZ;
                 double dx = x + 0.5, dy = y + 0.5, dz = z + 0.5;
-                if (dx * dx + dy * dy + dz * dz > options.maxDistance() * options.maxDistance()) continue;
-                var color = color(sample, outline, options.style());
-                if (outline) outline(x, y, z, color);
+                if (dx * dx + dy * dy + dz * dz > maxDistanceSquared) continue;
+                var color = color(sample, outline, style);
+                if (outline) PreviewBlockVertices.outline(buffer, x, y, z, .002, color.r, color.g, color.b, color.a);
                 else ghost(x, y, z, color);
             }
             buffer.finishDrawing();
@@ -226,7 +220,7 @@ public final class WorldProjectionManager implements AutoCloseable {
         }
     }
 
-    // PM putGhostAabb: six faces, slightly shrunk to avoid fighting with real blocks.
+    // Inset the faces to avoid fighting with real blocks.
     private void ghost(double x, double y, double z, Color c) {
         double a = x + 0.002, b = y + 0.002, d = z + 0.002;
         double e = x + 0.998, f = y + 0.998, g = z + 0.998;
@@ -238,35 +232,12 @@ public final class WorldProjectionManager implements AutoCloseable {
         quad(e, b, d, e, f, d, e, f, g, e, b, g, c);
     }
 
-    // PM putOutlinedAabb: twelve edges in one GL_LINES batch.
-    private void outline(double x, double y, double z, Color c) {
-        double a = x - 0.002, b = y - 0.002, d = z - 0.002;
-        double e = x + 1.002, f = y + 1.002, g = z + 1.002;
-        line(a, b, d, e, b, d, c);
-        line(e, b, d, e, b, g, c);
-        line(e, b, g, a, b, g, c);
-        line(a, b, g, a, b, d, c);
-        line(a, f, d, e, f, d, c);
-        line(e, f, d, e, f, g, c);
-        line(e, f, g, a, f, g, c);
-        line(a, f, g, a, f, d, c);
-        line(a, b, d, a, f, d, c);
-        line(e, b, d, e, f, d, c);
-        line(e, b, g, e, f, g, c);
-        line(a, b, g, a, f, g, c);
-    }
-
     private void quad(double x1, double y1, double z1, double x2, double y2, double z2,
                       double x3, double y3, double z3, double x4, double y4, double z4, Color color) {
         vertex(x1, y1, z1, color);
         vertex(x2, y2, z2, color);
         vertex(x3, y3, z3, color);
         vertex(x4, y4, z4, color);
-    }
-
-    private void line(double x1, double y1, double z1, double x2, double y2, double z2, Color color) {
-        vertex(x1, y1, z1, color);
-        vertex(x2, y2, z2, color);
     }
 
     private void vertex(double x, double y, double z, Color color) {

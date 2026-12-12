@@ -208,7 +208,7 @@ public class EnergyHatchBlockEntity extends AEBaseTile implements EnergyHatchGui
     }
 
     private void queueConfiguration() {
-        if (isInvalid() || world != null && world.isRemote) return;
+        if (!configurationRequest.needsQueue() || isInvalid() || world != null && world.isRemote) return;
         queueConfiguration(configurationBoundary());
     }
 

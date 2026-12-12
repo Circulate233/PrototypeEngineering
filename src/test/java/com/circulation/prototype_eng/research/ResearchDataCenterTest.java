@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.research;
 
+import com.circulation.prototype_eng.api.research.DataCenterResearchSnapshot;
 import com.circulation.prototype_eng.api.research.DataCenterStorage;
 import com.circulation.prototype_eng.api.research.PlayerResearchState;
 import com.circulation.prototype_eng.api.research.ResearchDefinition;
@@ -66,6 +67,25 @@ class ResearchDataCenterTest {
 
     private static ResourceLocation id(String name) {
         return new ResourceLocation("data_center_test", name);
+    }
+
+    @Test
+    void overviewKeepsFirstHighestDatabaseAndCountsHiddenSlotsWithoutDisclosingThem() {
+        var shown = Set.of(id("upgrade"), id("tie"));
+        var first = new DataCenterResearchSnapshot(new UUID(0, 1), 2, 2, 0, levels("upgrade", "tie"));
+        var otherLevels = levels("hidden", "tie");
+        otherLevels.put(id("upgrade"), 2);
+        var second = new DataCenterResearchSnapshot(new UUID(0, 2), 2, 3, 0, otherLevels);
+        var overview = new ServerResearch.OverviewDatabases();
+        overview.add(first, "First", shown);
+        overview.add(second, "Second", shown);
+        assertEquals(first.dataCenterId(), overview.highest.get(id("tie")).display().id());
+        assertEquals(second.dataCenterId(), overview.highest.get(id("upgrade")).display().id());
+        assertFalse(overview.highest.containsKey(id("hidden")));
+        var active = overview.byId.get(second.dataCenterId());
+        assertEquals(1, active.levels().getInt(id("hidden")), "Mutex checks still need unfiltered server-side contents");
+        assertEquals(0, active.display().level(id("hidden")));
+        assertEquals(0, active.display().remaining());
     }
 
     @Test

@@ -27,6 +27,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -82,7 +83,7 @@ public final class StructurePreviewScene implements AutoCloseable {
     private final IntBuffer nativeViewport = BufferUtils.createIntBuffer(4);
     private final IntBuffer oldScissor = BufferUtils.createIntBuffer(4);
     private final int[] screenScissor = new int[4];
-    private final WorldVertexBufferUploader controllerUploader = new WorldVertexBufferUploader();
+    private final WorldVertexBufferUploader uploader = new WorldVertexBufferUploader();
     private final Map<ItemChoice, ItemStack> itemChoices = new Object2ObjectOpenHashMap<>();
     private final Map<StructureDisplay, BlockPos> representativePositions = new Object2ObjectOpenHashMap<>();
     private PreviewBlockAccess access;
@@ -131,9 +132,21 @@ public final class StructurePreviewScene implements AutoCloseable {
         return 0xaa000000 | (120 + (hash & 63)) << 16 | (120 + ((hash >> 6) & 63)) << 8 | 120 + ((hash >> 12) & 63);
     }
 
-    private static void drawWireBox(BlockPos pos, int color) {
-        RenderGlobal.drawSelectionBoundingBox(new AxisAlignedBB(pos), (color >> 16 & 255) / 255f,
-            (color >> 8 & 255) / 255f, (color & 255) / 255f, (color >>> 24) / 255f);
+    private void drawWireBox(BufferBuilder buffer, BlockPos pos, int color) {
+        appendWireBox(buffer, pos, 0, (color >> 16 & 255) / 255f, (color >> 8 & 255) / 255f, (color & 255) / 255f, (color >>> 24) / 255f);
+    }
+
+    private void appendWireBox(BufferBuilder buffer, BlockPos pos, double margin, float red, float green, float blue, float alpha) {
+        // Flush before another complete box would grow the shared native buffer.
+        if (buffer.getVertexCount() + PreviewBlockVertices.outlineVertices() >= buffer.getByteBuffer().capacity() / DefaultVertexFormats.POSITION_COLOR.getSize()) {
+            buffer.finishDrawing();
+            try {
+                uploader.draw(buffer);
+            } finally {
+                buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+            }
+        }
+        PreviewBlockVertices.outline(buffer, pos.getX(), pos.getY(), pos.getZ(), margin, red, green, blue, alpha);
     }
 
     public StructurePreviewView view() {
@@ -277,13 +290,7 @@ public final class StructurePreviewScene implements AutoCloseable {
                     if (view.threeDimensional) frame.draw(ray.origin());
                     GlStateManager.disableTexture2D();
                     GlStateManager.disableLighting();
-                    if (!highlighted.isEmpty()) {
-                        GlStateManager.disableDepth();
-                        for (var position : highlighted)
-                            if (view.at(position) != null && view.visible(view.at(position)))
-                                RenderGlobal.drawSelectionBoundingBox(new AxisAlignedBB(position).grow(.002), .18f, .42f, 1, 1);
-                        GlStateManager.enableDepth();
-                    }
+                    if (!highlighted.isEmpty()) drawHighlights();
                     if (view.wireframe) drawWireframe(model, bounds, mainState);
                     float lineWidth = GL11.glGetFloat(GL11.GL_LINE_WIDTH);
                     GlStateManager.disableDepth();
@@ -361,36 +368,58 @@ public final class StructurePreviewScene implements AutoCloseable {
         }
     }
 
+    private void drawHighlights() {
+        GlStateManager.disableDepth();
+        try {
+            var buffer = Tessellator.getInstance().getBuffer();
+            buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+            try {
+                for (var position : highlighted) {
+                    var cell = view.at(position);
+                    if (cell != null && view.visible(cell)) appendWireBox(buffer, position, .002, .18f, .42f, 1, 1);
+                }
+            } finally {
+                buffer.finishDrawing();
+            }
+            uploader.draw(buffer);
+        } finally {
+            GlStateManager.enableDepth();
+        }
+    }
+
     private void drawWireframe(StructurePreviewModel model, StructureBounds bounds, @Nullable IBlockState mainState) {
-        var tessellator = Tessellator.getInstance();
-        var buffer = tessellator.getBuffer();
+        var buffer = Tessellator.getInstance().getBuffer();
         var min = bounds.min();
         var max = bounds.max();
         buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
-        buffer.pos(min.getX(), min.getY(), min.getZ()).color(255, 80, 80, 120).endVertex();
-        buffer.pos(max.getX() + 1.0, min.getY(), min.getZ()).color(255, 80, 80, 120).endVertex();
-        buffer.pos(min.getX(), min.getY(), min.getZ()).color(80, 255, 80, 120).endVertex();
-        buffer.pos(min.getX(), max.getY() + 1.0, min.getZ()).color(80, 255, 80, 120).endVertex();
-        buffer.pos(min.getX(), min.getY(), min.getZ()).color(80, 80, 255, 120).endVertex();
-        buffer.pos(min.getX(), min.getY(), max.getZ() + 1.0).color(80, 80, 255, 120).endVertex();
-        tessellator.draw();
-        var picked = view.picked();
-        var indices = view.threeDimensional ? boundaryCells : layerCells.get(view.layer);
-        if (indices != null) for (int index1 = 0; index1 < indices.size(); index1++) {
-            int index = indices.getInt(index1);
-            var cell = model.cells().get(index);
-            if (!view.visible(cell) || mainState != null && cell.position().equals(BlockPos.ORIGIN)) continue;
-            boolean selected = picked != null && picked.position().equals(cell.position());
-            int color = selected ? 0xff2e6bff : wireColor(view.observation(index), cell.display() == null ? 0 : cell.display().key().hashCode());
-            if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
-            drawWireBox(cell.position(), color);
+        try {
+            buffer.pos(min.getX(), min.getY(), min.getZ()).color(255, 80, 80, 120).endVertex();
+            buffer.pos(max.getX() + 1.0, min.getY(), min.getZ()).color(255, 80, 80, 120).endVertex();
+            buffer.pos(min.getX(), min.getY(), min.getZ()).color(80, 255, 80, 120).endVertex();
+            buffer.pos(min.getX(), max.getY() + 1.0, min.getZ()).color(80, 255, 80, 120).endVertex();
+            buffer.pos(min.getX(), min.getY(), min.getZ()).color(80, 80, 255, 120).endVertex();
+            buffer.pos(min.getX(), min.getY(), max.getZ() + 1.0).color(80, 80, 255, 120).endVertex();
+            var picked = view.picked();
+            var indices = view.threeDimensional ? boundaryCells : layerCells.get(view.layer);
+            if (indices != null) for (int index1 = 0; index1 < indices.size(); index1++) {
+                int index = indices.getInt(index1);
+                var cell = model.cells().get(index);
+                if (!view.visible(cell) || mainState != null && cell.position().equals(BlockPos.ORIGIN)) continue;
+                boolean selected = picked != null && picked.position().equals(cell.position());
+                int color = selected ? 0xff2e6bff : wireColor(view.observation(index), cell.display() == null ? 0 : cell.display().key().hashCode());
+                if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
+                drawWireBox(buffer, cell.position(), color);
+            }
+            if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) {
+                boolean selected = picked == view.controllerCell();
+                int color = selected ? 0xff2e6bff : wireColor(null, Objects.requireNonNull(mainState.getBlock().getRegistryName()).hashCode());
+                if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
+                drawWireBox(buffer, BlockPos.ORIGIN, color);
+            }
+        } finally {
+            buffer.finishDrawing();
         }
-        if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) {
-            boolean selected = picked == view.controllerCell();
-            int color = selected ? 0xff2e6bff : wireColor(null, Objects.requireNonNull(mainState.getBlock().getRegistryName()).hashCode());
-            if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
-            drawWireBox(BlockPos.ORIGIN, color);
-        }
+        uploader.draw(buffer);
     }
 
     public void compass(int x, int y) {
@@ -679,7 +708,7 @@ public final class StructurePreviewScene implements AutoCloseable {
                     } finally {
                         buffer.finishDrawing();
                     }
-                    controllerUploader.draw(buffer);
+                    uploader.draw(buffer);
                 }
             } finally {
                 ForgeHooksClient.setRenderLayer(previousLayer);

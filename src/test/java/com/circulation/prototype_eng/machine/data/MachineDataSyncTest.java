@@ -54,19 +54,44 @@ class MachineDataSyncTest {
     }
 
     @Test
+    void dataOnlyUpdatesPreserveEarlierSnapshotsAndTrackComponentReplacement() {
+        var machine = new MachineInstance();
+        var first = host(machine, 2);
+        var second = host(machine, 1);
+        var left = process(machine);
+        var right = process(machine);
+        assertTrue(first.start(left));
+        assertTrue(second.start(right));
+        var observer = new MachineDataSnapshots();
+        var initial = observer.observe(machine, 1);
+        var replacement = new ComponentData();
+        replacement.set("value", new NBTTagString("replacement"));
+        left.components().put(DataComponents.PROCESS, replacement);
+        right.components().remove(DataComponents.PROCESS);
+        var updated = observer.observe(machine, 1);
+        assertNotEquals(initial.revision(), updated.revision());
+        var originalLeft = Objects.requireNonNull(initial.hosts().getFirst().slots().getFirst().process());
+        var newLeft = Objects.requireNonNull(updated.hosts().getFirst().slots().getFirst().process());
+        assertEquals(originalLeft.identity(), newLeft.identity());
+        assertNotEquals(originalLeft.data(), newLeft.data());
+        assertEquals(replacement.snapshot(), newLeft.data());
+        assertNotNull(Objects.requireNonNull(initial.hosts().getLast().slots().getFirst().process()).data());
+        assertNull(Objects.requireNonNull(updated.hosts().getLast().slots().getFirst().process()).data());
+        assertSame(updated, observer.observe(machine, 1));
+    }
+
+    @Test
     void fullRosterKeepsTransferredIdentityAndRevokesSameSlotReplacementAndTerminalData() {
         var machine = new MachineInstance();
         var machineData = new ComponentData();
         machineData.set("nested", new NBTTagCompound());
         machine.components().put(DataComponents.MACHINE, machineData);
         var first = host(machine, 300);
-        var second = host(machine, 1);
         var process = process(machine);
         assertTrue(first.start(process));
         var observer = new MachineDataSnapshots();
         var before = observer.observe(machine, 1);
         assertEquals(300, before.hosts().getFirst().slots().size());
-        assertEquals(2, before.hosts().size());
         long identity = Objects.requireNonNull(before.hosts().getFirst().slots().getFirst().process()).identity();
         assertSame(before, observer.observe(machine, 1));
         machineData.set("dirty", new NBTTagString("changed"));
@@ -74,9 +99,14 @@ class MachineDataSyncTest {
         assertTrue(dirty.revision() > before.revision());
         assertSame(Objects.requireNonNull(before.hosts().getFirst().slots().getFirst().process()).data(),
             Objects.requireNonNull(dirty.hosts().getFirst().slots().getFirst().process()).data());
+        var second = host(machine, 1);
         assertTrue(first.detach(process));
         assertTrue(second.start(process));
         var transferred = observer.observe(machine, 1);
+        assertEquals(1, before.hosts().size());
+        assertEquals(2, transferred.hosts().size());
+        assertEquals(before.hosts().getFirst().identity(), transferred.hosts().getFirst().identity());
+        assertNotEquals(transferred.hosts().getFirst().identity(), transferred.hosts().getLast().identity());
         assertNull(transferred.hosts().getFirst().slots().getFirst().process());
         assertEquals(identity, Objects.requireNonNull(transferred.hosts().getLast().slots().getFirst().process()).identity());
         assertTrue(second.detach(process));

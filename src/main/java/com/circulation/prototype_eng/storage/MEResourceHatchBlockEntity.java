@@ -182,7 +182,7 @@ public class MEResourceHatchBlockEntity extends AEBaseTile implements IInWorldGr
         super.update();
         if (world.isRemote) return;
         if (!remountStorage()) return;
-        if (mainNode != null && mainNode.isActive()) {
+        if (mainNode != null && mainNode.isActive() && storage().needsTransfer()) {
             var grid = mainNode.getGrid();
             if (grid != null) {
                 var inventory = grid.getStorageService().getInventory();

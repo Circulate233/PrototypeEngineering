@@ -35,6 +35,7 @@ public final class MEResourceHatch implements ResourceHatch {
     private final List<StorageContext> contexts;
     private final Supplier<AEColor> color;
     private long markRevision;
+    private long balancedInputRevision = -1;
 
     public MEResourceHatch(HatchMode mode, int inputSlots, Runnable onChanged, Supplier<AEColor> color) {
         this(mode, inputSlots, onChanged, color, AEKeyTypes.getAll());
@@ -189,32 +190,43 @@ public final class MEResourceHatch implements ResourceHatch {
         return new OutputView(snapshot.revision(), stacks);
     }
 
-    /**
-     * Runs on the real ME owner thread; native receipts cover every reentrant network transfer.
-     */
+    boolean needsTransfer() {
+        return input != null && !input.context().current(balancedInputRevision) || output != null && output.needsExport();
+    }
+
+    /** Owner thread only. Never cache a failed or partial network transfer as a balanced input. */
     public void transfer(METransfer transfer) {
         if (hasTransferReservation()) return;
-        if (input != null) {
+        if (input != null && !input.context().current(balancedInputRevision)) {
             var context = input.context();
+            long balanced = -1;
             for (int slot = 0; slot < inputMarks.length; slot++) {
-                if (!context.tryOrdinaryLock()) continue;
+                if (!context.tryOrdinaryLock()) {
+                    balanced = -1;
+                    continue;
+                }
                 try {
                     if (!input.isValid()) return;
+                    // Any mutation between slots invalidates this first observation.
+                    if (slot == 0) balanced = context.revision();
                     var mark = inputMarks[slot];
                     var actual = input.getStack(slot);
-                    // Changed or cleared markers return old/excess contents before requesting new material.
+                    if (Objects.equals(mark, actual)) continue;
+                    balanced = -1;
                     long excess = actual == null ? 0 : mark == null || !actual.what().equals(mark.what())
                         ? actual.amount() : Math.max(0, actual.amount() - mark.amount());
                     if (excess > 0) {
                         long offer = input.extract(slot, actual.what(), excess, Actionable.SIMULATE);
                         if (offer > 0) {
                             var receipt = input.reserveTransfer(slot, actual.what(), offer, false);
-                            if (receipt != null) receipt.complete(transfer.insert(actual.what(), offer));
+                            if (receipt != null) {
+                                receipt.complete(transfer.insert(actual.what(), offer));
+                                // A reentrant ME callback may edit the marker or the slot.
+                                actual = input.getStack(slot);
+                                mark = inputMarks[slot];
+                            }
                         }
                     }
-                    actual = input.getStack(slot);
-                    // A reentrant ME callback may edit the marker; only the current target may be filled.
-                    mark = inputMarks[slot];
                     if (mark == null || actual != null && !actual.what().equals(mark.what())) continue;
                     long missing = mark.amount() - (actual == null ? 0 : actual.amount());
                     long room = missing > 0 ? input.insert(slot, mark.what(), missing, Actionable.SIMULATE) : 0;
@@ -226,9 +238,11 @@ public final class MEResourceHatch implements ResourceHatch {
                     context.unlock();
                 }
             }
+            balancedInputRevision = balanced;
         }
         if (output != null) {
             var snapshot = output.snapshot();
+            if (snapshot.available().isEmpty()) return;
             for (var entry : snapshot.available().object2LongEntrySet()) {
                 var context = output.context();
                 if (!context.tryOrdinaryLock()) continue;

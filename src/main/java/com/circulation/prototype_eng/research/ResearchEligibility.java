@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.research;
 
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.research.PlayerResearchState;
+import com.circulation.prototype_eng.api.research.ResearchDefinition;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.ResearchStartContext;
 import com.circulation.prototype_eng.api.research.TeamResearchView;
@@ -13,13 +14,11 @@ import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import net.minecraft.util.ResourceLocation;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * PN's combined-source effective levels and contextual start checks against frozen definitions.
- */
 public final class ResearchEligibility {
     private final ResearchRegistry registry;
 
@@ -87,29 +86,53 @@ public final class ResearchEligibility {
                                                           Object2IntMap<ResourceLocation> teamOwnedResearch,
                                                           Set<ResourceLocation> blacklistedResearchIds) {
         var members = currentMembers instanceof Set<UUID> set ? set : new ObjectOpenHashSet<>(currentMembers);
-        var raw = new Object2IntOpenHashMap<ResourceLocation>(members.size());
-        for (var member : members) {
-            var state = playerStates.get(member);
-            for (var entry : state.completedLevelsSnapshot().object2IntEntrySet()) {
-                var id = entry.getKey();
-                if (entry.getIntValue() > raw.getInt(id)) {
-                    raw.put(id, entry.getIntValue());
-                }
-            }
+        var raw = teamOwnedResearch;
+        for (var member : members) raw = mergeLevels(teamOwnedResearch, raw, playerStates.get(member).completedLevelsSnapshot());
+        return effectiveLevels(teamId, members, raw, blacklistedResearchIds);
+    }
+
+    /** Reads only the immutable player snapshots already held by the current projection. */
+    public TeamResearchView calculateFromSnapshots(String teamId, Set<UUID> members,
+                                                   List<PlayerResearchState.Snapshot> snapshots,
+                                                   Object2IntMap<ResourceLocation> teamOwnedResearch,
+                                                   Set<ResourceLocation> blacklist) {
+        requireTeamId(teamId);
+        var raw = teamOwnedResearch;
+        for (int i = 0; i < snapshots.size(); i++) {
+            var snapshot = snapshots.get(i);
+            if (members.contains(snapshot.playerUuid())) raw = mergeLevels(teamOwnedResearch, raw, snapshot.completedLevels());
         }
-        for (var entry : teamOwnedResearch.object2IntEntrySet()) {
-            var id = entry.getKey();
-            if (entry.getIntValue() > raw.getInt(id)) {
-                raw.put(id, entry.getIntValue());
-            }
+        return effectiveLevels(teamId, members, raw, blacklist);
+    }
+
+    // Only copy the borrowed team snapshot when a member raises a level.
+    private static Object2IntMap<ResourceLocation> mergeLevels(Object2IntMap<ResourceLocation> team, Object2IntMap<ResourceLocation> raw,
+                                                               Object2IntMap<ResourceLocation> levels) {
+        if (levels.isEmpty()) return raw;
+        if (raw.isEmpty()) return new Object2IntOpenHashMap<>(levels);
+        for (var entries = Object2IntMaps.fastIterator(levels); entries.hasNext(); ) {
+            var entry = entries.next();
+            if (entry.getIntValue() <= raw.getOrDefault(entry.getKey(), 0)) continue;
+            if (raw == team) raw = new Object2IntOpenHashMap<>(team);
+            raw.put(entry.getKey(), entry.getIntValue());
         }
-        var effective = new Object2IntOpenHashMap<ResourceLocation>();
-        var elements = registry.all();
-        for (int index = 0; index < elements.size(); index++) {
-            var definition = elements.get(index);
-            resolveEffective(definition.id(), raw, blacklistedResearchIds, effective);
+        return raw;
+    }
+
+    private TeamResearchView effectiveLevels(String teamId, Set<UUID> members, Object2IntMap<ResourceLocation> raw,
+                                             Set<ResourceLocation> blacklistedResearchIds) {
+        if (raw.isEmpty())
+            return new TeamResearchView(registry, teamId, members, Object2IntMaps.emptyMap(), Object2IntMaps.emptyMap(), blacklistedResearchIds);
+        var effective = new Object2IntOpenHashMap<ResourceLocation>(raw.size());
+        var order = registry.prerequisiteOrder();
+        for (int index = 0; index < order.size(); index++) {
+            var definition = order.get(index);
+            var id = definition.id();
+            int candidate = raw.getOrDefault(id, 0);
+            if (candidate == 0 || definition.specialOnly() || blacklistedResearchIds.contains(id)) continue;
+            int level = resolveEffective(definition, candidate, effective);
+            if (level > 0) effective.put(id, level);
         }
-        effective.object2IntEntrySet().removeIf(entry -> entry.getIntValue() == 0);
         return new TeamResearchView(registry, teamId, members, effective, Object2IntMaps.emptyMap(), blacklistedResearchIds);
     }
 
@@ -161,30 +184,18 @@ public final class ResearchEligibility {
         return true;
     }
 
-    private int resolveEffective(ResourceLocation id, Object2IntMap<ResourceLocation> raw,
-                                 Set<ResourceLocation> blacklist, Object2IntOpenHashMap<ResourceLocation> cache) {
-        if (cache.containsKey(id)) {
-            return cache.getInt(id);
-        }
-        var definition = registry.require(id);
-        int candidate = definition.specialOnly() || blacklist.contains(id) ? 0 : raw.getInt(id);
+    private static int resolveEffective(ResearchDefinition definition, int candidate, Object2IntMap<ResourceLocation> effective) {
+        stages:
         while (candidate > 0) {
             var stage = definition.stageForLevel(candidate);
-            boolean satisfied = true;
             for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
-                if (resolveEffective(prerequisite.getKey(), raw, blacklist, cache) < prerequisite.getIntValue()) {
-                    satisfied = false;
-                    break;
+                if (effective.getInt(prerequisite.getKey()) < prerequisite.getIntValue()) {
+                    candidate = stage.firstLevel() - 1;
+                    continue stages;
                 }
             }
-            if (satisfied) {
-                cache.put(id, candidate);
-                return candidate;
-            }
-            // Prerequisites are constant throughout this stage; skip its entire failed range.
-            candidate = stage.firstLevel() - 1;
+            return candidate;
         }
-        cache.put(id, 0);
         return 0;
     }
 

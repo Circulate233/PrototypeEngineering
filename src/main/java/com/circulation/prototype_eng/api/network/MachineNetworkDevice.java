@@ -146,7 +146,7 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
     public NetworkRuntime.WorkPermit workPermit() {
         var lifecycle = owner.lifecycle();
         lifecycle.host().requireServerThread();
-        return allowsNetworkWork() ? registration.workPermit() : null;
+        return registration == null ? null : registration.workPermit();
     }
 
     @Override

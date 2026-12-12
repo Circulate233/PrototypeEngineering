@@ -49,6 +49,12 @@ public final class TaskScheduler implements AutoCloseable {
     private final Reference2ObjectLinkedOpenHashMap<ScheduledTask, Registration> registered = new Reference2ObjectLinkedOpenHashMap<>();
     private final Object submissionLock = new Object();
     private final ObjectArrayFIFOQueue<Runnable> boundaryActions = new ObjectArrayFIFOQueue<>();
+    private final ObjectArrayList<StructureBoundary> structureEntries = new ObjectArrayList<>();
+    private final ObjectArrayList<StructureWork> structurePrepared = new ObjectArrayList<>(1);
+    private final ObjectArrayList<StructureWork> structureNext = new ObjectArrayList<>(1);
+    private final ObjectArrayList<Supplier<StructureWork>> structureContinuations = new ObjectArrayList<>(1);
+    private final ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> structureJobs = new ObjectArrayList<>(1);
+    private final ObjectArrayList<PlannedTaskExecutor.Result<Boolean>> structureOutcomes = new ObjectArrayList<>(1);
     private final ObjectArrayList<PlannedRegistration> plannedCandidates = new ObjectArrayList<>();
     private int workerThreads;
     private int laneCount;
@@ -372,12 +378,17 @@ public final class TaskScheduler implements AutoCloseable {
     }
 
     private void runStructureBatch(List<StructureBoundary> entries) {
-        // Allocate all owner bookkeeping before any preparation may borrow native read ports.
-        var prepared = new ObjectArrayList<StructureWork>(entries.size());
-        var next = new ObjectArrayList<StructureWork>(entries.size());
-        var continuations = new ObjectArrayList<Supplier<StructureWork>>(entries.size());
-        var jobs = new ObjectArrayList<PlannedTaskExecutor.Job<Boolean>>(entries.size());
-        var outcomes = new ObjectArrayList<PlannedTaskExecutor.Result<Boolean>>(entries.size());
+        // Reserve space before preparation can borrow a native read port.
+        var prepared = structurePrepared;
+        var next = structureNext;
+        var continuations = structureContinuations;
+        var jobs = structureJobs;
+        var outcomes = structureOutcomes;
+        prepared.ensureCapacity(entries.size());
+        next.ensureCapacity(entries.size());
+        continuations.ensureCapacity(entries.size());
+        jobs.ensureCapacity(entries.size());
+        outcomes.ensureCapacity(entries.size());
         var failures = new Failures();
         for (int index16 = 0; index16 < entries.size(); index16++) {
             var entry = entries.get(index16);
@@ -1405,7 +1416,7 @@ public final class TaskScheduler implements AutoCloseable {
 
         @Override
         public void run() {
-            var entries = new ObjectArrayList<StructureBoundary>();
+            var entries = structureEntries;
             entries.add(this);
             synchronized (submissionLock) {
                 while (entries.size() < workerThreads && !boundaryActions.isEmpty() && boundaryActions.first() instanceof StructureBoundary next) {
@@ -1414,7 +1425,16 @@ public final class TaskScheduler implements AutoCloseable {
                     entries.add(next);
                 }
             }
-            runStructureBatch(entries);
+            try {
+                runStructureBatch(entries);
+            } finally {
+                entries.clear();
+                structurePrepared.clear();
+                structureNext.clear();
+                structureContinuations.clear();
+                structureJobs.clear();
+                structureOutcomes.clear();
+            }
         }
     }
 }

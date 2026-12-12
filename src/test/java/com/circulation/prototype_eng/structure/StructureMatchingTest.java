@@ -31,6 +31,7 @@ import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -83,7 +84,7 @@ class StructureMatchingTest {
         var next = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
         assertEquals(2, calls.get());
         assertNotNull(next.mismatchPosition());
-        assertFalse(position.equals(next.mismatchPosition()));
+        assertNotEquals(position, next.mismatchPosition());
         source.values.put(next.mismatchPosition(), "valid");
         var success = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
         assertNotNull(success.match());
@@ -120,6 +121,40 @@ class StructureMatchingTest {
         assertNull(success.mismatchPosition());
         source.unloaded.add(shape.pattern().at(required));
         assertNull(plan.evaluate(StructureSnapshot.capture(plan.reads(), source)).mismatchPosition());
+    }
+
+    @Test
+    void overlappingSlicesPublishOnlyWholeOccurrencesAcrossSingleCreditResumes() {
+        var predicate = marker("beam");
+        var pattern = new StructurePattern(new BlockPos2ObjectMap<>(Map.of(
+            BlockPos.ORIGIN, predicate, new BlockPos(1, 0, 0), predicate, new BlockPos(2, 0, 0), predicate)));
+        var shape = SliceStructure.create(id("overlap"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN, false,
+            pattern, 2, 3, new BlockPos(2, 0, 0), List.of(), List.of());
+        var planning = StructurePlan.beginCreate(shape, BlockPos.ORIGIN, BlockOrientation.NORTH_UP);
+        while (!planning.advance(new RecipeWorkBudget(1))) {
+            assertFalse(planning.complete());
+        }
+        var plan = planning.result();
+        var source = new Source();
+        for (int x = 1; x <= 6; x++) source.values.put(new BlockPos(x, 0, 0), "beam");
+        for (int missing : List.of(5, 6)) {
+            var gap = new BlockPos(missing, 0, 0);
+            source.values.remove(gap);
+            var operation = plan.beginEvaluate(StructureSnapshot.capture(plan.reads(), source));
+            while (!operation.advance(new RecipeWorkBudget(1))) {
+                assertFalse(operation.complete());
+            }
+            var match = Objects.requireNonNull(operation.result().match());
+            assertEquals(2, match.repetitions());
+            assertEquals(4, match.blocks().size());
+            assertEquals(Set.of(new BlockPos(1, 0, 0), new BlockPos(2, 0, 0), new BlockPos(3, 0, 0),
+                new BlockPos(4, 0, 0)), Set.copyOf(match.blocks()));
+            source.values.put(gap, "beam");
+            assertFalse(operation.result().isCurrent(source));
+        }
+        var full = Objects.requireNonNull(plan.evaluate(StructureSnapshot.capture(plan.reads(), source)).match());
+        assertEquals(3, full.repetitions());
+        assertEquals(6, full.blocks().size());
     }
 
     @Test

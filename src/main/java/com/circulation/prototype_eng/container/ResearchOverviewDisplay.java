@@ -5,7 +5,6 @@ import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import com.circulation.prototype_eng.api.research.reward.RewardGroup;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,7 +19,6 @@ public final class ResearchOverviewDisplay {
     private final ResearchRegistry registry;
     private final Object2ObjectOpenHashMap<ResourceLocation, ResearchOverviewPacket.State> states = new Object2ObjectOpenHashMap<>();
     private List<ResearchOverviewPacket.Definition> definitions = List.of();
-    private Set<ResourceLocation> visible = Set.of();
     private List<ResearchOverviewPacket.Queue> queue = List.of();
     private List<ResearchOverviewPacket.Database> databases = List.of();
     private @Nullable ResearchOverviewPacket.Current current;
@@ -32,14 +30,14 @@ public final class ResearchOverviewDisplay {
     }
 
     public static ResearchOverviewPacket.Definition definition(ResearchDefinition definition, Set<ResourceLocation> visible, boolean detail) {
-        var stages = new ObjectArrayList<ResearchOverviewPacket.Stage>();
+        var stages = new ObjectArrayList<ResearchOverviewPacket.Stage>(definition.stages().size());
         for (int stageIndex = 0; stageIndex < definition.stages().size(); stageIndex++) {
             var stage = definition.stages().get(stageIndex);
-            var prerequisites = new ObjectArrayList<ResearchOverviewPacket.Required>();
+            var prerequisites = new ObjectArrayList<ResearchOverviewPacket.Required>(stage.prerequisites().size());
             for (var entry : stage.prerequisites().object2IntEntrySet())
                 if (visible.contains(entry.getKey()))
                     prerequisites.add(new ResearchOverviewPacket.Required(entry.getKey(), entry.getIntValue()));
-            var mutex = new ObjectArrayList<ResearchOverviewPacket.Required>();
+            var mutex = new ObjectArrayList<ResearchOverviewPacket.Required>(stage.mutexRules().size());
             for (int mutexIndex = 0; mutexIndex < stage.mutexRules().size(); mutexIndex++) {
                 var rule = stage.mutexRules().get(mutexIndex);
                 if (visible.contains(rule.researchId()))
@@ -50,12 +48,12 @@ public final class ResearchOverviewDisplay {
                     prerequisites, mutex, List.of(), List.of(), List.of()));
                 continue;
             }
-            var materials = new ObjectArrayList<ResearchOverviewPacket.Material>();
+            var materials = new ObjectArrayList<ResearchOverviewPacket.Material>(stage.materialTotals().size());
             for (var entry : stage.materialTotals().object2LongEntrySet())
                 materials.add(new ResearchOverviewPacket.Material(entry.getKey(), entry.getLongValue()));
-            var resources = new ObjectArrayList<ResearchOverviewPacket.Resource>();
             var totals = stage.resourceDemandForLevel(stage.firstLevel());
-            var last = stage.resourceDemandForLevel(stage.lastLevel());
+            var resources = new ObjectArrayList<ResearchOverviewPacket.Resource>(totals.size());
+            var last = stage.firstLevel() == stage.lastLevel() ? totals : stage.resourceDemandForLevel(stage.lastLevel());
             for (var entry : totals.reference2DoubleEntrySet()) {
                 double slope = stage.firstLevel() == stage.lastLevel() ? 0
                     : (last.getDouble(entry.getKey()) - entry.getDoubleValue()) / ((long) stage.lastLevel() - stage.firstLevel());
@@ -71,7 +69,7 @@ public final class ResearchOverviewDisplay {
     }
 
     private static List<ResearchOverviewPacket.RewardGroup> rewardGroups(List<RewardGroup> source) {
-        var groups = new ObjectArrayList<ResearchOverviewPacket.RewardGroup>();
+        var groups = new ObjectArrayList<ResearchOverviewPacket.RewardGroup>(source.size());
         for (int groupIndex = 0; groupIndex < source.size(); groupIndex++) {
             var group = source.get(groupIndex);
             groups.add(new ResearchOverviewPacket.RewardGroup(group.id(), group.presentation()));
@@ -84,20 +82,16 @@ public final class ResearchOverviewDisplay {
                                                     List<ResearchOverviewPacket.Database> nextDatabases,
                                                     @Nullable ResearchOverviewPacket.Current nextCurrent,
                                                     ResearchOverviewPacket.Environment nextEnvironment) {
-        var nextVisible = new ObjectOpenHashSet<ResourceLocation>(nextStates.size());
-        for (int i = 0; i < nextStates.size(); i++) nextVisible.add(nextStates.get(i).id());
-        boolean definitionsChanged = !visible.equals(nextVisible);
+        boolean definitionsChanged = states.size() != nextStates.size();
+        for (int i = 0; !definitionsChanged && i < nextStates.size(); i++)
+            definitionsChanged = !states.containsKey(nextStates.get(i).id());
         boolean reset = !initialized || definitionsChanged || !environment.teamId().equals(nextEnvironment.teamId());
-        if (definitionsChanged) {
-            visible = nextVisible;
-            var summaries = new ObjectArrayList<ResearchOverviewPacket.Definition>(nextStates.size());
-            for (int i = 0; i < nextStates.size(); i++) {
-                summaries.add(definition(registry.require(nextStates.get(i).id()), visible, false));
-            }
-            definitions = summaries;
-        }
         var changed = new ObjectArrayList<ResearchOverviewPacket.State>();
-        if (reset) states.clear();
+        if (reset) {
+            states.clear();
+            states.ensureCapacity(nextStates.size());
+            changed.ensureCapacity(nextStates.size());
+        }
         for (int index = 0; index < nextStates.size(); index++) {
             var state = nextStates.get(index);
             if (nextCurrent != null && nextCurrent.id().equals(state.id()) && state.progress() != null)
@@ -109,6 +103,14 @@ public final class ResearchOverviewDisplay {
                 states.put(state.id(), state);
                 changed.add(state);
             }
+        }
+        if (definitionsChanged) {
+            var summaries = new ObjectArrayList<ResearchOverviewPacket.Definition>(nextStates.size());
+            var visible = states.keySet();
+            for (int i = 0; i < nextStates.size(); i++) {
+                summaries.add(definition(registry.require(nextStates.get(i).id()), visible, false));
+            }
+            definitions = summaries;
         }
         boolean queueChanged = reset || !queue.equals(nextQueue), databasesChanged = reset || !databases.equals(nextDatabases);
         boolean currentChanged = reset || !Objects.equals(current, nextCurrent), environmentChanged = reset || !environment.equals(nextEnvironment);

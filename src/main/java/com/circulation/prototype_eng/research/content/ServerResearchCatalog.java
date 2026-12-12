@@ -48,7 +48,7 @@ public final class ServerResearchCatalog {
         for (int i = 0; i < definitions.size(); i++) ids.add(definitions.get(i).id());
         registered = List.copyOf(ids);
         registeredIds = Set.copyOf(ids);
-        dependencyOrder = dependencyOrder(definitions);
+        dependencyOrder = visibilityRules(registry.prerequisiteOrder());
         reload(loader);
     }
 
@@ -59,35 +59,25 @@ public final class ServerResearchCatalog {
         return true;
     }
 
-    private static List<VisibilityRule> dependencyOrder(List<ResearchDefinition> definitions) {
-        var following = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<VisibilityRule>>();
-        var pending = new Object2IntOpenHashMap<ResourceLocation>();
-        var ordered = new ObjectArrayList<VisibilityRule>(definitions.size());
+    private static List<VisibilityRule> visibilityRules(List<ResearchDefinition> definitions) {
+        var rules = new ObjectArrayList<VisibilityRule>(definitions.size());
         for (int i = 0; i < definitions.size(); i++) {
             var definition = definitions.get(i);
-            var required = new Object2IntOpenHashMap<ResourceLocation>();
-            for (var stage : definition.stages()) {
-                for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
+            var stages = definition.stages();
+            if (stages.size() == 1) {
+                rules.add(new VisibilityRule(definition.id(), stages.getFirst().prerequisites()));
+                continue;
+            }
+            var required = new Object2IntOpenHashMap<>(stages.getFirst().prerequisites());
+            for (int j = 1; j < stages.size(); j++) {
+                for (var prerequisite : stages.get(j).prerequisites().object2IntEntrySet()) {
                     var id = prerequisite.getKey();
                     required.put(id, Math.max(required.getInt(id), prerequisite.getIntValue()));
                 }
             }
-            var rule = new VisibilityRule(definition.id(), required);
-            pending.put(rule.id(), required.size());
-            if (required.isEmpty()) ordered.add(rule);
-            for (var id : required.keySet()) following.computeIfAbsent(id, _ -> new ObjectArrayList<>()).add(rule);
+            rules.add(new VisibilityRule(definition.id(), required));
         }
-        for (int i = 0; i < ordered.size(); i++) {
-            var dependants = following.get(ordered.get(i).id());
-            if (dependants == null) continue;
-            for (int j = 0; j < dependants.size(); j++) {
-                var dependant = dependants.get(j);
-                if (pending.addTo(dependant.id(), -1) == 1) ordered.add(dependant);
-            }
-        }
-        if (ordered.size() != definitions.size())
-            throw new IllegalStateException("Research visibility prerequisite graph contains a cycle");
-        return List.copyOf(ordered);
+        return rules;
     }
 
     public long revision() {

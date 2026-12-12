@@ -6,9 +6,11 @@ import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolver;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 
 import java.util.List;
@@ -31,7 +33,9 @@ public final class NetworkPlanner {
      */
     public static Inputs capture(long epoch, List<NetworkDeviceSnapshot> devices,
                                  List<NetworkContribution> contributions, OwnerTeamResolver resolver) {
-        var resolved = new Object2ObjectOpenHashMap<UUID, OwnerTeamResolution>();
+        if (devices.isEmpty() && contributions.isEmpty())
+            return new Inputs(epoch, devices, contributions, Object2ObjectMaps.emptyMap());
+        var resolved = new Object2ObjectOpenHashMap<UUID, OwnerTeamResolution>(1);
         for (int index1 = 0; index1 < devices.size(); index1++) {
             var device = devices.get(index1);
             var ownerId = device.identity().ownerId();
@@ -50,9 +54,11 @@ public final class NetworkPlanner {
      */
     public static NetworkPlan plan(Inputs inputs) {
         var deviceCount = inputs.devices.size();
+        if (deviceCount == 0)
+            return new NetworkPlan(inputs.epoch, Object2ObjectMaps.emptyMap(), Object2ObjectMaps.emptyMap(), Object2ObjectMaps.emptyMap());
         var states = new Object2ObjectLinkedOpenHashMap<UUID, NetworkWorkState>(deviceCount);
         var teamIds = new Object2ObjectLinkedOpenHashMap<UUID, String>(deviceCount);
-        var groups = new Object2ObjectLinkedOpenHashMap<String, ObjectArrayList<NetworkDeviceSnapshot>>();
+        var groups = new Object2ObjectLinkedOpenHashMap<String, TeamInputs>(1);
         for (int index8 = 0; index8 < inputs.devices.size(); index8++) {
             var device = inputs.devices.get(index8);
             var owner = inputs.owners.get(device.identity().ownerId());
@@ -60,29 +66,22 @@ public final class NetworkPlanner {
                 states.put(device.identity().machineId(), NetworkWorkState.OWNER_TEAM_REJECTED);
             } else {
                 teamIds.put(device.identity().machineId(), owner.teamId());
-                groups.computeIfAbsent(owner.teamId(), _ -> new ObjectArrayList<>()).add(device);
+                groups.computeIfAbsent(owner.teamId(), _ -> new TeamInputs()).add(device);
             }
         }
-        var contributions = new Object2ObjectOpenHashMap<String, ObjectArrayList<NetworkContribution>>();
-        for (int index7 = 0; index7 < inputs.contributions.size(); index7++) {
-            var contribution = inputs.contributions.get(index7);
+        for (int index = 0; index < inputs.contributions.size(); index++) {
+            var contribution = inputs.contributions.get(index);
             var owner = inputs.owners.get(contribution.ownerId());
-            if (owner.accepted()) {
-                contributions.computeIfAbsent(owner.teamId(), _ -> new ObjectArrayList<>()).add(contribution);
-            }
+            if (!owner.accepted()) continue;
+            var group = groups.get(owner.teamId());
+            if (group != null && group.center != null) group.contributions.add(contribution);
         }
         var selections = new Object2ObjectLinkedOpenHashMap<String, NetworkPlan.Team>(groups.size());
-        for (var entry : groups.object2ObjectEntrySet()) {
-            var devices = entry.getValue();
-            NetworkDeviceSnapshot center = null;
-            for (int index4 = 0; index4 < devices.size(); index4++) {
-                var device = devices.get(index4);
-                if (device.formed() && device.role() == NetworkDeviceRole.NETWORK_CENTER && (center == null
-                    || device.level() > center.level() || device.level() == center.level()
-                    && device.identity().machineId().compareTo(center.identity().machineId()) < 0)) {
-                    center = device;
-                }
-            }
+        for (var it = groups.object2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
+            var group = entry.getValue();
+            var devices = group.devices;
+            var center = group.center;
             if (center == null) {
                 for (int index = 0; index < devices.size(); index++) {
                     var device = devices.get(index);
@@ -98,7 +97,7 @@ public final class NetworkPlanner {
                     dataCenter = device;
                 }
             }
-            var totals = new Reference2DoubleOpenHashMap<NetworkResourceType>();
+            var totals = new Reference2DoubleOpenHashMap<NetworkResourceType>(center.resourcesPerTick().size());
             accumulate(totals, center.resourcesPerTick());
             long concurrency = center.concurrencyPerTick();
             for (int index5 = 0; index5 < devices.size(); index5++) {
@@ -121,16 +120,15 @@ public final class NetworkPlanner {
                     concurrency = Math.addExact(concurrency, device.concurrencyPerTick());
                 }
             }
-            var participantResources = contributions.get(entry.getKey());
-            if (participantResources != null) {
-                for (int index2 = 0; index2 < participantResources.size(); index2++) {
-                    var contribution = participantResources.get(index2);
-                    accumulate(totals, contribution.resourcesPerTick());
-                    concurrency = Math.addExact(concurrency, contribution.concurrencyPerTick());
-                }
+            for (int index = 0; index < group.contributions.size(); index++) {
+                var contribution = group.contributions.get(index);
+                accumulate(totals, contribution.resourcesPerTick());
+                concurrency = Math.addExact(concurrency, contribution.concurrencyPerTick());
             }
+            var produced = center.resourceModifier().apply(totals);
+            if (produced != totals) produced.reference2DoubleEntrySet().removeIf(resource -> resource.getKey().internal());
             selections.put(entry.getKey(), new NetworkPlan.Team(center.identity().machineId(), center.level(),
-                dataCenter == null ? null : dataCenter.identity().machineId(), concurrency, external(center.resourceModifier().apply(totals)),
+                dataCenter == null ? null : dataCenter.identity().machineId(), concurrency, produced,
                 dataCenter == null ? null : dataCenter.dataCenterResearch()));
         }
         return new NetworkPlan(inputs.epoch, states, teamIds, selections);
@@ -146,13 +144,25 @@ public final class NetworkPlanner {
         return candidate.identity().machineId().compareTo(retained.identity().machineId()) < 0;
     }
 
-    private static Reference2DoubleMap<NetworkResourceType> external(Reference2DoubleMap<NetworkResourceType> produced) {
-        produced.reference2DoubleEntrySet().removeIf(entry -> entry.getKey().internal());
-        return produced;
+    private static final class TeamInputs {
+        private final ObjectArrayList<NetworkDeviceSnapshot> devices = new ObjectArrayList<>();
+        private final ObjectArrayList<NetworkContribution> contributions = new ObjectArrayList<>();
+        private NetworkDeviceSnapshot center;
+
+        private void add(NetworkDeviceSnapshot device) {
+            devices.add(device);
+            if (device.formed() && device.role() == NetworkDeviceRole.NETWORK_CENTER && (center == null
+                || device.level() > center.level() || device.level() == center.level()
+                && device.identity().machineId().compareTo(center.identity().machineId()) < 0)) {
+                center = device;
+            }
+        }
     }
 
     private static void accumulate(Reference2DoubleOpenHashMap<NetworkResourceType> totals, Reference2DoubleMap<NetworkResourceType> contribution) {
-        for (var entry : contribution.reference2DoubleEntrySet()) {
+        if (contribution.isEmpty()) return;
+        for (var it = Reference2DoubleMaps.fastIterator(contribution); it.hasNext(); ) {
+            var entry = it.next();
             if (entry.getKey().internal()) continue;
             double amount = entry.getDoubleValue();
             NetworkResourceModifier.sum(amount, totals.getDouble(entry.getKey()));

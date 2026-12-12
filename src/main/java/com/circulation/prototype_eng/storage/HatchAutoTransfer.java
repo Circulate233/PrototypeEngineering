@@ -48,8 +48,10 @@ public final class HatchAutoTransfer {
     private int firstFace;
     private boolean enumeratedThisTick;
 
-    public HatchAutoTransfer() {
-        for (int i = 0; i < cursors.length; i++) cursors[i] = new ResourceCursor();
+    private ResourceCursor cursor(int face) {
+        var current = cursors[face];
+        if (current == null) cursors[face] = current = new ResourceCursor();
+        return current;
     }
 
     private static boolean current(WorldServer world, BlockPos position, @Nullable TileEntity tile) {
@@ -61,17 +63,18 @@ public final class HatchAutoTransfer {
     // AE's registered type-specific external storage bridge is the intended extension point.
     private static ResourceEndpoint resourceEndpoint(WorldServer world, BlockPos position, EnumFacing face,
                                                      @Nullable TileEntity neighbor, @Nullable ResourceHatch resource) {
-        var contexts = peerContexts(neighbor, face, resource);
-        var output = resource != null && resource.output() instanceof SlottedResourceStorage slotted ? slotted : null;
         var direct = neighbor == null ? null : neighbor.getCapability(AECapabilities.ME_STORAGE, face);
-        if (direct != null) return new ResourceEndpoint(List.of(new ResourcePort(null, direct)), output, contexts);
+        if (direct != null) {
+            var output = resource != null && resource.output() instanceof SlottedResourceStorage slotted ? slotted : null;
+            return new ResourceEndpoint(List.of(new ResourcePort(null, direct)), output, peerContexts(neighbor, face, resource));
+        }
         var ports = new ObjectArrayList<ResourcePort>();
         for (var entry : StackWorldBehaviors.createExternalStorageStrategies(world, position, face).entrySet()) {
             var wrapper = entry.getValue().createWrapper(false, () -> {
             });
             if (wrapper != null) ports.add(new ResourcePort(entry.getKey(), wrapper));
         }
-        return new ResourceEndpoint(ports, null, contexts);
+        return ports.isEmpty() ? ResourceEndpoint.EMPTY : new ResourceEndpoint(ports, null, peerContexts(neighbor, face, resource));
     }
 
     private static List<StorageContext> peerContexts(@Nullable TileEntity neighbor, EnumFacing face,
@@ -234,7 +237,7 @@ public final class HatchAutoTransfer {
             var direction = EnumFacing.VALUES[faceIndex];
             var position = host.getPos().offset(direction);
             if (!world.isBlockLoaded(position, false)) {
-                cursors[faceIndex].clear();
+                if (cursors[faceIndex] != null) cursors[faceIndex].clear();
                 continue;
             }
             var neighbor = world.getTileEntity(position);
@@ -244,7 +247,7 @@ public final class HatchAutoTransfer {
             var resource = HatchCapabilities.findResource(neighbor, face);
             var peer = resourceEndpoint(world, position, face, neighbor, resource);
             if (peer.ports().isEmpty()) {
-                cursors[faceIndex].clear();
+                if (cursors[faceIndex] != null) cursors[faceIndex].clear();
                 continue;
             }
             boolean input = host.autoInput();
@@ -291,7 +294,8 @@ public final class HatchAutoTransfer {
     }
 
     void observeNeighbor(int face, @Nullable TileEntity neighbor) {
-        var cursor = cursors[face];
+        if (neighbor == null && cursors[face] == null) return;
+        var cursor = cursor(face);
         if (cursor.neighbor.get() != neighbor || neighbor != null && neighbor.isInvalid()) {
             cursor.clear();
             cursor.neighbor = new WeakReference<>(neighbor);
@@ -304,7 +308,7 @@ public final class HatchAutoTransfer {
         long nextInputOrder = hatch.input() == null ? -1 : hatch.input().context().order();
         long nextOutputOrder = hatch.output() == null ? -1 : hatch.output().context().order();
         if (nextInputOrder != inputOrder || nextOutputOrder != outputOrder) {
-            for (var cursor : cursors) cursor.clear();
+            for (var cursor : cursors) if (cursor != null) cursor.clear();
             inputOrder = nextInputOrder;
             outputOrder = nextOutputOrder;
         }
@@ -314,7 +318,7 @@ public final class HatchAutoTransfer {
         if (!includePeer(contexts, peer.contexts()) || !tryLocks(contexts)) return;
         try {
             if (!current.getAsBoolean() || !validContexts(contexts)) return;
-            var cursor = cursors[face];
+            var cursor = cursor(face);
             if (inputEnabled && hatch.input() instanceof SlottedResourceBuffer input)
                 importResources(input, peer, cursor, fluidInputRate, current);
             if (outputEnabled && hatch.output() instanceof SlottedResourceBuffer output)
@@ -419,10 +423,11 @@ public final class HatchAutoTransfer {
 
     record ResourceEndpoint(List<ResourcePort> ports, @Nullable SlottedResourceStorage slots,
                             List<StorageContext> contexts) {
+        private static final ResourceEndpoint EMPTY = new ResourceEndpoint(List.of(), null, List.of());
     }
 
     private static final class ResourceCursor {
-        private final Reference2ObjectOpenHashMap<AEKeyType, SourceCursor> sources = new Reference2ObjectOpenHashMap<>();
+        private final Reference2ObjectOpenHashMap<AEKeyType, SourceCursor> sources = new Reference2ObjectOpenHashMap<>(1);
         private WeakReference<TileEntity> neighbor = new WeakReference<>(null);
         private int nextPort, port, inputSlot, outputSlot, remainingTargets;
         private @Nullable GenericStack pending;

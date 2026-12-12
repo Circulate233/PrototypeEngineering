@@ -185,7 +185,7 @@ public final class NetworkRuntime implements AutoCloseable {
         captureRevoked = false;
         preparing = true;
         var upkeep = new ObjectArrayList<ControllerEnergy.Payment>();
-        var computerWork = new Reference2ObjectOpenHashMap<Registration, NetworkSupplyTransaction>();
+        var computerWork = new Reference2ObjectOpenHashMap<Registration, NetworkSupplyTransaction>(1);
         boolean powerSettled = false;
         Throwable failure = null;
         try {
@@ -204,20 +204,29 @@ public final class NetworkRuntime implements AutoCloseable {
                 devices.add(snapshot);
             }
             var external = this.participants.capture(tick, epoch);
-            var contributions = new ObjectArrayList<>(external.contributions);
-            contributions.addAll(participants.apply(epoch));
-            prepareDeviceEvents(epoch, captures, devices, contributions);
+            var additional = participants.apply(epoch);
+            List<NetworkContribution> contributions = external.contributions;
+            if (!additional.isEmpty()) {
+                contributions = new ObjectArrayList<>(external.contributions.size() + additional.size());
+                contributions.addAll(external.contributions);
+                contributions.addAll(additional);
+            }
+            if (!captures.isEmpty()) prepareDeviceEvents(epoch, captures, devices, contributions);
             var states = new Reference2ObjectOpenHashMap<Registration, NetworkWorkState>(captures.size());
+            NetworkPlanner.Inputs inputs;
             NetworkPlan plan;
+            boolean checkedPower = false;
             while (true) {
-                var inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
+                inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
                 external.bindOwners(inputs);
                 plan = NetworkPlanner.plan(inputs);
                 Registration unavailable = null;
-                for (var entry : captures.reference2ObjectEntrySet()) {
+                for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                    var entry = it.next();
                     var capture = entry.getValue();
                     if (capture.centerPower() == null || plan.workStates().get(capture.snapshot().identity().machineId()) != NetworkWorkState.ACTIVE_CENTER)
                         continue;
+                    checkedPower = true;
                     var payment = capture.centerPower().apply(tick);
                     if (payment == null) {
                         unavailable = entry.getKey();
@@ -232,11 +241,14 @@ public final class NetworkRuntime implements AutoCloseable {
                 devices.remove(absent.snapshot());
             }
             var supplyOrder = new ObjectArrayList<Registration>();
-            for (var entry : captures.reference2ObjectEntrySet())
+            for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                var entry = it.next();
                 if (entry.getValue().computerWork() != null
                     && plan.workStates().get(entry.getValue().snapshot().identity().machineId()) == NetworkWorkState.ACTIVE_DEVICE)
                     supplyOrder.add(entry.getKey());
-            supplyOrder.sort(Comparator.comparing(registration -> registration.identity.identity().machineId()));
+            }
+            if (supplyOrder.size() > 1)
+                supplyOrder.sort(Comparator.comparing(registration -> registration.identity.identity().machineId()));
             for (int index6 = 0; index6 < supplyOrder.size(); index6++) {
                 var registration = supplyOrder.get(index6);
                 var capture = captures.get(registration);
@@ -245,10 +257,16 @@ public final class NetworkRuntime implements AutoCloseable {
                 var snapshot = withResources(capture.snapshot(), work.concurrency(), work.resources());
                 captures.put(registration, new Capture(snapshot, capture.current(), capture.centerPower(), capture.computerWork()));
             }
-            updateDevices(devices, captures);
-            var admission = admitServices(epoch, devices, captures, contributions, computerWork);
+            // Power and supply callbacks can change the active membership or resource quantities.
+            if (checkedPower || !supplyOrder.isEmpty()) {
+                updateDevices(devices, captures);
+                inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
+                plan = NetworkPlanner.plan(inputs);
+            }
+            var admission = admitServices(inputs, plan, devices, captures, contributions, computerWork);
             plan = admission.plan();
-            for (var entry : captures.reference2ObjectEntrySet()) {
+            for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                var entry = it.next();
                 if (!entry.getKey().identity.unique() || !entry.getValue().current().getAsBoolean()) {
                     return false;
                 }
@@ -257,9 +275,10 @@ public final class NetworkRuntime implements AutoCloseable {
             if (captureRevoked || identities.revision() != revision) {
                 return false;
             }
-            var additions = new Object2ObjectOpenHashMap<String, NetworkTeamBudget>();
+            Object2ObjectOpenHashMap<String, NetworkTeamBudget> additions = null;
             for (var entry : plan.teams().entrySet()) {
                 if (!budgets.containsKey(entry.getKey())) {
+                    if (additions == null) additions = new Object2ObjectOpenHashMap<>(plan.teams().size());
                     additions.put(entry.getKey(), new NetworkTeamBudget(tick, entry.getValue().concurrencyPerTick(), entry.getValue().resourcesPerTick(), ownerCheck));
                 }
             }
@@ -309,9 +328,13 @@ public final class NetworkRuntime implements AutoCloseable {
             }
             if (captureRevoked || identities.revision() != revision || !this.participants.current(external))
                 return false;
-            budgets.putAll(additions);
-            for (var entry : plan.teams().entrySet())
-                budgets.get(entry.getKey()).refreshCapacity(entry.getValue().concurrencyPerTick(), entry.getValue().resourcesPerTick());
+            if (additions == null || additions.size() < plan.teams().size()) {
+                for (var entry : plan.teams().entrySet()) {
+                    var existing = budgets.get(entry.getKey());
+                    if (existing != null) existing.refreshCapacity(entry.getValue().concurrencyPerTick(), entry.getValue().resourcesPerTick());
+                }
+            }
+            if (additions != null) budgets.putAll(additions);
             var elements = admission.services();
             for (int index11 = 0; index11 < elements.size(); index11++) {
                 var registration = elements.get(index11);
@@ -342,9 +365,10 @@ public final class NetworkRuntime implements AutoCloseable {
     private void prepareDeviceEvents(long epoch, Reference2ObjectOpenHashMap<Registration, Capture> captures,
                                      ObjectArrayList<NetworkDeviceSnapshot> devices, List<NetworkContribution> contributions) {
         var inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
-        var grouped = new Object2ObjectOpenHashMap<String, ObjectArrayList<NetworkData.Device>>();
-        var external = new Object2ObjectOpenHashMap<String, List<NetworkContribution>>();
-        for (var entry : captures.reference2ObjectEntrySet()) {
+        var grouped = new Object2ObjectOpenHashMap<String, ObjectArrayList<NetworkData.Device>>(1);
+        var external = new Object2ObjectOpenHashMap<String, List<NetworkContribution>>(1);
+        for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
             var registration = entry.getKey();
             var owner = inputs.owner(registration.identity.identity().ownerId());
             if (owner.accepted()) grouped.computeIfAbsent(owner.teamId(), _ -> new ObjectArrayList<>())
@@ -356,10 +380,11 @@ public final class NetworkRuntime implements AutoCloseable {
             if (owner.accepted())
                 external.computeIfAbsent(owner.teamId(), _ -> new ObjectArrayList<>()).add(contribution);
         }
-        var networks = new Object2ObjectOpenHashMap<String, NetworkData>();
+        var networks = new Object2ObjectOpenHashMap<String, NetworkData>(grouped.size());
         for (var entry : grouped.object2ObjectEntrySet())
             networks.put(entry.getKey(), new NetworkData(entry.getKey(), tick, entry.getValue(), external.getOrDefault(entry.getKey(), List.of())));
-        for (var entry : captures.reference2ObjectEntrySet()) {
+        for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
             if (!(entry.getKey().identity.runtimeIdentity() instanceof MachineInstance machine)) continue;
             var device = machine.networkDevice();
             if (device == null) continue;
@@ -380,25 +405,23 @@ public final class NetworkRuntime implements AutoCloseable {
         updateDevices(devices, captures);
     }
 
-    private Admission admitServices(long epoch, ObjectArrayList<NetworkDeviceSnapshot> devices,
+    private Admission admitServices(NetworkPlanner.Inputs inputs, NetworkPlan initial, ObjectArrayList<NetworkDeviceSnapshot> devices,
                                     Reference2ObjectOpenHashMap<Registration, Capture> captures,
                                     List<NetworkContribution> contributions,
                                     Reference2ObjectOpenHashMap<Registration, NetworkSupplyTransaction> work) {
-        var inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
-        var initial = NetworkPlanner.plan(inputs);
         for (var entry : budgets.entrySet()) {
             entry.getValue().retainNetworkLeases(id -> entry.getKey().equals(initial.teamIds().get(id))
                 && (initial.workStates().get(id) == NetworkWorkState.ACTIVE_DEVICE
                 || initial.workStates().get(id) == NetworkWorkState.ACTIVE_DATA_CENTER));
         }
-        var capacities = new Object2ObjectOpenHashMap<String, ServiceCapacity>();
+        if (initial.teams().isEmpty()) return new Admission(initial, List.of());
+        var capacities = new Object2ObjectOpenHashMap<String, ServiceCapacity>(initial.teams().size());
         var computers = new ObjectArrayList<Registration>();
         var databases = new ObjectArrayList<Registration>();
-        var services = new ObjectArrayList<Registration>();
-        var rejected = new Object2ObjectOpenHashMap<UUID, String>();
-        var rejectedDatabases = new ObjectOpenHashSet<String>();
-        for (var registration : captures.keySet()) {
-            var snapshot = captures.get(registration).snapshot();
+        for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
+            var registration = entry.getKey();
+            var snapshot = entry.getValue().snapshot();
             var id = snapshot.identity().machineId();
             var state = initial.workStates().get(id);
             var team = initial.teamIds().get(id);
@@ -408,6 +431,10 @@ public final class NetworkRuntime implements AutoCloseable {
                 computers.add(registration);
             else if (state == NetworkWorkState.ACTIVE_DATA_CENTER) databases.add(registration);
         }
+        if (computers.isEmpty() && databases.isEmpty()) return new Admission(initial, List.of());
+        var services = new ObjectArrayList<Registration>(computers.size() + databases.size());
+        var rejected = new Object2ObjectOpenHashMap<UUID, String>(1);
+        var rejectedDatabases = new ObjectOpenHashSet<String>(1);
         for (int index13 = 0; index13 < contributions.size(); index13++) {
             var contribution = contributions.get(index13);
             var owner = inputs.owner(contribution.ownerId());
@@ -430,9 +457,10 @@ public final class NetworkRuntime implements AutoCloseable {
             services.add(registration);
             return true;
         });
-        computers.sort(Comparator.<Registration>comparingLong(registration ->
-                                     captures.get(registration).snapshot().concurrencyPerTick()).reversed()
-                                 .thenComparing(registration -> registration.identity.identity().machineId()));
+        if (computers.size() > 1)
+            computers.sort(Comparator.<Registration>comparingLong(registration ->
+                captures.get(registration).snapshot().concurrencyPerTick()).reversed()
+                .thenComparing(registration -> registration.identity.identity().machineId()));
         for (int index7 = 0; index7 < computers.size(); index7++) {
             var registration = computers.get(index7);
             var snapshot = captures.get(registration).snapshot();
@@ -466,6 +494,7 @@ public final class NetworkRuntime implements AutoCloseable {
                     rejected.put(snapshot.identity().machineId(), team);
             }
         }
+        if (rejected.isEmpty()) return new Admission(initial, services);
         devices.removeIf(snapshot -> rejected.containsKey(snapshot.identity().machineId()));
         for (var registration : captures.keySet()) {
             if (!rejected.containsKey(registration.identity.identity().machineId())) continue;
@@ -473,13 +502,11 @@ public final class NetworkRuntime implements AutoCloseable {
             if (preparation != null) rollbackSupply(List.of(preparation));
         }
         var plan = NetworkPlanner.plan(inputs.withDevices(devices));
-        if (!rejected.isEmpty()) {
-            var states = plan.workStates();
-            var owners = plan.teamIds();
-            for (var entry : rejected.entrySet()) {
-                states.put(entry.getKey(), NetworkWorkState.INSUFFICIENT_THREADS);
-                owners.put(entry.getKey(), entry.getValue());
-            }
+        var states = plan.workStates();
+        var owners = plan.teamIds();
+        for (var entry : rejected.entrySet()) {
+            states.put(entry.getKey(), NetworkWorkState.INSUFFICIENT_THREADS);
+            owners.put(entry.getKey(), entry.getValue());
         }
         return new Admission(plan, services);
     }
@@ -652,12 +679,14 @@ public final class NetworkRuntime implements AutoCloseable {
         public @Nullable TeamView view() {
             runtime.ownerCheck.run();
             var current = runtime.published;
-            if (!active || current == null || !current.states.containsKey(this)) return null;
+            if (!active || current == null) return null;
+            var state = current.states.get(this);
+            if (state == null) return null;
             var teamId = current.plan.teamIds().get(identity.identity().machineId());
             var team = current.plan.teams().get(teamId);
+            if (team == null) return new TeamView(state, null, 0, _ -> 0);
             var budget = runtime.budgets.get(teamId);
-            return team == null ? new TeamView(current.states.get(this), null, 0, _ -> 0)
-                : new TeamView(current.states.get(this), team, budget.usedConcurrency(), budget::occupiedResource);
+            return new TeamView(state, team, budget.usedConcurrency(), budget::occupiedResource);
         }
 
         /**

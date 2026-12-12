@@ -692,14 +692,7 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         renderCatalog = view;
         markDirty();
         if (serverRender != null && snapshot != null && ControllerRenderSnapshots.sameContents(serverRender, snapshot)) {
-            if (dataChanged) {
-                var ordinaryParts = ControllerRenderChunks.split(ordinary, metadata, dataSession);
-                displaySequence = nextSequence;
-                serverDataSnapshot = ordinary;
-                dataParts = ordinaryParts;
-                serverDataDisplay = metadata;
-                ControllerRenderSync.dataOnly(this, ordinaryParts);
-            }
+            if (dataChanged) publishData(ordinary, metadata);
             return;
         }
         var parts = snapshot == null ? List.<ControllerRenderChunks.Part>of() : ControllerRenderChunks.split(snapshot);
@@ -717,6 +710,15 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         if (dataChanged) ControllerRenderSync.remainingData(this, ordinaryParts);
     }
 
+    private void publishData(MachineDataSnapshot ordinary, ControllerDisplayData metadata) {
+        var parts = ControllerRenderChunks.split(ordinary, metadata, dataSession);
+        displaySequence = metadata.sequence();
+        serverDataSnapshot = ordinary;
+        dataParts = parts;
+        serverDataDisplay = metadata;
+        ControllerRenderSync.dataOnly(this, parts);
+    }
+
     @SuppressWarnings("DataFlowIssue")
     private void observeRenderState() {
         refreshControllerInventorySlots();
@@ -724,18 +726,26 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         if (current == null) return;
         var lifecycle = current.lifecycle();
         if (lifecycle.state() != MachineLifecycle.State.LOADED || lifecycle.retired()) return;
-        current.requirePersistenceBoundary();
+        if (displayGeneration == 0) displayGeneration = ControllerDisplayData.newGeneration();
+        var ordinary = dataSnapshots.observe(current, displayGeneration);
         var configuration = host == null ? null : host.structureConfiguration();
         var animation = current.components().get(MachineAnimationState.TYPE);
         var state = animation == null ? null : animation.snapshot();
         var bindings = current.components().assemblyBindings();
-        if (displayGeneration == 0) displayGeneration = ControllerDisplayData.newGeneration();
-        var ordinary = dataSnapshots.observe(current, displayGeneration);
         var catalog = configuration == null ? MachineTypeRegistry.INSTANCE.structureCatalog() : configuration.catalog();
         var view = catalog == null ? null : ServerStructureReloads.view(world.getMinecraftServer(), catalog);
-        if (ordinary != serverDataSnapshot || serverDisplay == null || current != renderMachine || configuration != renderConfiguration ||
-            lifecycle.structureMatch() != renderMatch || state != renderAnimation || bindings != renderBindings || view != renderCatalog)
+        if (serverDisplay == null || current != renderMachine || configuration != renderConfiguration ||
+            lifecycle.structureMatch() != renderMatch || state != renderAnimation || bindings != renderBindings || view != renderCatalog) {
             changed();
+        } else if (ordinary != serverDataSnapshot) {
+            if (serverRender == null) {
+                changed();
+                return;
+            }
+            markDirty();
+            publishData(ordinary, new ControllerDisplayData(serverDisplay.type(), serverDisplay.orientation(), serverDisplay.formed(),
+                displayGeneration, Math.incrementExact(displaySequence)));
+        }
     }
 
     /**

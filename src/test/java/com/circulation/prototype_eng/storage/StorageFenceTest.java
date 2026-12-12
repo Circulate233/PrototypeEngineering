@@ -2,12 +2,14 @@ package com.circulation.prototype_eng.storage;
 
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKeyType;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.api.storage.StorageContext;
 import com.circulation.prototype_eng.api.storage.StorageFence;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
 import org.junit.jupiter.api.Test;
 
@@ -331,6 +333,28 @@ class StorageFenceTest {
         }
         assertEquals(before + 1, notifications[0]);
         assertEquals(0, energy.extractEnergy(100, Actionable.MODULATE));
+    }
+
+    @Test
+    void slicedAcquisitionPublishesEachPhysicalBalanceOnceInLockOrder() {
+        var published = new ObjectArrayList<Integer>();
+        var a = new StorageContext(() -> published.add(1));
+        var b = new StorageContext(() -> published.add(2));
+        var c = new StorageContext(() -> published.add(3));
+        var d = new StorageContext(() -> published.add(4));
+        var e = new StorageContext(() -> published.add(5));
+        var shuffled = List.of(c, e, c, a, d, b, a);
+        var acquisition = StorageFence.beginAcquire(shuffled);
+        boolean complete;
+        do {
+            var slice = new RecipeWorkBudget(1);
+            complete = acquisition.advance(slice::take);
+        } while (!complete);
+        var fence = Objects.requireNonNull(acquisition.result());
+        fence.access(() -> shuffled.forEach(StorageContext::changed));
+        assertTrue(published.isEmpty());
+        fence.release();
+        assertEquals(List.of(1, 2, 3, 4, 5), published);
     }
 
     @Test

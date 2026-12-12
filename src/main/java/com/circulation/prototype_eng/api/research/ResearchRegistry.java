@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -55,18 +54,18 @@ public final class ResearchRegistry {
      * Kahn's traversal avoids recursive stack growth on long research dependency chains.
      */
     private static void validatePrerequisiteGraph(Object2IntOpenHashMap<ResourceLocation> remaining,
-                                                  Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResourceLocation>> dependants,
-                                                  ObjectArrayList<ResourceLocation> ready, int size) {
+                                                  Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResearchDefinition>> dependants,
+                                                  ObjectArrayList<ResearchDefinition> ready, int size) {
         int visited = 0;
         while (visited < ready.size()) {
-            var id = ready.get(visited++);
+            var id = ready.get(visited++).id();
             var following = dependants.get(id);
             if (following == null) {
                 continue;
             }
             for (int index = 0; index < following.size(); index++) {
                 var dependant = following.get(index);
-                if (remaining.addTo(dependant, -1) == 1) {
+                if (remaining.addTo(dependant.id(), -1) == 1) {
                     ready.add(dependant);
                 }
             }
@@ -95,18 +94,23 @@ public final class ResearchRegistry {
             throw new IllegalStateException("Research registry already frozen");
         }
         var ordered = new ObjectArrayList<ResearchDefinition>(registrations.size());
-        var remaining = new Object2IntOpenHashMap<ResourceLocation>();
-        var dependants = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResourceLocation>>();
-        var ready = new ObjectArrayList<ResourceLocation>();
+        var remaining = new Object2IntOpenHashMap<ResourceLocation>(registrations.size());
+        var dependants = new Object2ObjectOpenHashMap<ResourceLocation, ObjectArrayList<ResearchDefinition>>();
+        var ready = new ObjectArrayList<ResearchDefinition>(registrations.size());
         for (var definition : registrations.values()) {
             ordered.add(definition);
-            var prerequisites = new ObjectOpenHashSet<ResourceLocation>();
+            int prerequisiteCount = 0;
             var elements4 = definition.stages();
             for (int index4 = 0; index4 < elements4.size(); index4++) {
                 var stage = elements4.get(index4);
                 for (var prerequisite : stage.prerequisites().object2IntEntrySet()) {
                     validateReference(definition, prerequisite.getKey(), prerequisite.getIntValue(), "prerequisite");
-                    prerequisites.add(prerequisite.getKey());
+                    var following = dependants.computeIfAbsent(prerequisite.getKey(), _ -> new ObjectArrayList<>(1));
+                    // A prerequisite used by several stages contributes one edge.
+                    if (following.isEmpty() || following.getLast() != definition) {
+                        following.add(definition);
+                        prerequisiteCount++;
+                    }
                 }
                 var elements3 = stage.mutexRules();
                 for (int index3 = 0; index3 < elements3.size(); index3++) {
@@ -115,15 +119,13 @@ public final class ResearchRegistry {
                     validateSymmetricMutex(definition, stage, counterpart, mutex);
                 }
             }
-            remaining.put(definition.id(), prerequisites.size());
-            if (prerequisites.isEmpty()) ready.add(definition.id());
-            for (var prerequisite : prerequisites)
-                dependants.computeIfAbsent(prerequisite, _ -> new ObjectArrayList<>()).add(definition.id());
+            if (prerequisiteCount == 0) ready.add(definition);
+            else remaining.put(definition.id(), prerequisiteCount);
         }
         validatePrerequisiteGraph(remaining, dependants, ready, ordered.size());
         var orderedById = new ObjectArrayList<>(ordered);
         orderedById.sort(Comparator.comparing(ResearchDefinition::id));
-        frozen = new Frozen(registrations, ordered, orderedById);
+        frozen = new Frozen(registrations, ordered, orderedById, ready);
     }
 
     public ResearchDefinition require(ResourceLocation id) {
@@ -143,6 +145,11 @@ public final class ResearchRegistry {
      */
     public ObjectList<ResearchDefinition> sortedById() {
         return requireFrozen().orderedById;
+    }
+
+    /** Read-only order with all prerequisites of every stage preceding each dependent. */
+    public ObjectList<ResearchDefinition> prerequisiteOrder() {
+        return requireFrozen().prerequisiteOrder;
     }
 
     private ResearchDefinition validateReference(ResearchDefinition owner, ResourceLocation id, int level, String kind) {
@@ -166,6 +173,7 @@ public final class ResearchRegistry {
 
     private record Frozen(Object2ObjectLinkedOpenHashMap<ResourceLocation, ResearchDefinition> byId,
                           ObjectList<ResearchDefinition> ordered,
-                          ObjectList<ResearchDefinition> orderedById) {
+                          ObjectList<ResearchDefinition> orderedById,
+                          ObjectList<ResearchDefinition> prerequisiteOrder) {
     }
 }
