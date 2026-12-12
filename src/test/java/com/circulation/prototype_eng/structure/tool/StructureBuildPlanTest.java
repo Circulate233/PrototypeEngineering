@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
+import com.circulation.prototype_eng.api.structure.StructureTransform;
 import com.circulation.prototype_eng.client.preview.StructurePreviewExpansion;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -19,6 +20,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import net.minecraft.block.BlockFurnace;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -32,11 +34,33 @@ import java.util.Objects;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StructureBuildPlanTest {
     private static final ResourceLocation ROOT = new ResourceLocation("test", "root"), CHILD = new ResourceLocation("test", "child");
+
+    @Test
+    void paletteKeepsPositionAndOrientationOverridesSeparateFromSharedMaterials() {
+        Bootstrap.register();
+        var stone = StructureDisplay.BlockOption.of(Blocks.STONE.getDefaultState(), Map.of());
+        var glass = StructureDisplay.BlockOption.of(Blocks.GLASS.getDefaultState(), Map.of());
+        var display = new StructureDisplay("wall", List.of(stone, glass), null);
+        var settings = new NBTTagCompound();
+        var north = BlockOrientation.NORTH_UP;
+        var west = BlockOrientation.WEST_UP;
+        BuilderState.choose(settings, display.key(), BuilderState.optionKey(glass));
+        BuilderState.chooseCell(settings, BlockPos.ORIGIN, display.key(), BuilderState.optionKey(stone), north);
+        var palette = new StructureBuildPlan.Palette(settings, north, StructureTransform.between(north, north));
+        assertEquals(Blocks.GLASS.getDefaultState(), palette.resolve(display, BlockPos.ORIGIN.up()));
+        assertEquals(Blocks.STONE.getDefaultState(), palette.resolve(display, BlockPos.ORIGIN));
+        assertEquals(Blocks.GLASS.getDefaultState(), palette.resolve(display, BlockPos.ORIGIN.down()));
+        var rotated = new StructureBuildPlan.Palette(settings, west, StructureTransform.between(north, west));
+        assertEquals(Blocks.GLASS.getDefaultState(), rotated.resolve(display, BlockPos.ORIGIN));
+        var missing = new StructureDisplay.BlockOption(new ResourceLocation("test", "missing"), 0, Map.of());
+        assertNull(palette.resolve(new StructureDisplay("unknown", List.of(missing), null), BlockPos.ORIGIN));
+    }
 
     @Test
     void groupedWorkPreservesSupportsAndReversesHeightAndGroupsForDismantling() {

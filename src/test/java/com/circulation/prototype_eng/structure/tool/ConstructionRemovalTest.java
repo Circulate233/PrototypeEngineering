@@ -11,6 +11,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityFlowerPot;
@@ -24,6 +25,7 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.SaveHandlerMP;
 import net.minecraft.world.storage.WorldInfo;
+import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
@@ -65,6 +67,53 @@ class ConstructionRemovalTest {
         assertEquals(1, blocks.getCount());
         retry.refund(player);
         assertEquals(2, player.inventory.getStackInSlot(1).getCount());
+    }
+
+    @Test
+    void paymentAcceptsEmptyTagsAndRefundsRenamedSubstitutes() {
+        var player = new TestWorld().player;
+        var sources = new ConstructionPayment.Sources(player);
+        var stack = new ItemStack(Blocks.STONE, 3);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(stack)), 1);
+        stack.setTagCompound(new NBTTagCompound());
+        player.inventory.setInventorySlotContents(0, stack);
+        var first = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(first.commit());
+        first.finish();
+        assertEquals(2, stack.getCount());
+
+        stack.setStackDisplayName("original");
+        var named = new GenericStack(Objects.requireNonNull(AEItemKey.of(stack)), 1);
+        var pending = Objects.requireNonNull(sources.prepare(named, null).payment());
+        stack.setStackDisplayName("changed");
+        assertFalse(pending.commit());
+        pending.refund(player);
+        var returned = player.inventory.getStackInSlot(0);
+        assertEquals("changed", returned.getDisplayName());
+        assertEquals(2, returned.getCount());
+    }
+
+    @Test
+    void preflightRespectsSimulatedExtractionAndKeepsNamedItemsSeparate() {
+        var handler = new ItemStackHandler(3) {
+            @Override
+            public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+                assertTrue(simulate);
+                return super.extractItem(slot, Math.min(1, amount), true);
+            }
+        };
+        var stack = new ItemStack(Blocks.STONE, 8).setStackDisplayName("chosen");
+        handler.setStackInSlot(0, stack);
+        handler.setStackInSlot(1, stack.copy().setStackDisplayName("other"));
+        handler.setStackInSlot(2, stack.copy());
+        var key = Objects.requireNonNull(AEItemKey.of(stack));
+        var stock = new ConstructionPreflight.Stock();
+        stock.require(new GenericStack(key, 3));
+        for (int slot = 0; slot < handler.getSlots(); slot++) stock.countItems(handler, slot, false);
+        assertEquals(1, stock.reserve(stock.requirement(key), stock.localItems(key)));
+        assertTrue(stock.admit(new GenericStack(key, 2)));
+        assertFalse(stock.admit(new GenericStack(key, 1)));
+        assertEquals(8, stack.getCount());
     }
 
     @Test

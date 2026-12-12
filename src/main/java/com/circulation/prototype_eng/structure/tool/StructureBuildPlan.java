@@ -8,7 +8,11 @@ import com.circulation.prototype_eng.api.structure.StructureTransform;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
@@ -46,6 +50,43 @@ public final class StructureBuildPlan {
     }
 
     public record Result(List<Cell> cells, List<Node> nodes) {
+    }
+
+    /** One construction orientation and one immutable snapshot of the builder selections per preparation. */
+    static final class Palette {
+        private final NBTTagCompound settings;
+        private final BlockOrientation orientation;
+        private final StructureTransform rotation;
+        private final Object2ObjectOpenHashMap<StructureDisplay.BlockOption, IBlockState> states = new Object2ObjectOpenHashMap<>();
+        private final boolean perCell;
+        private StructureDisplay previous;
+        private IBlockState previousState;
+
+        Palette(NBTTagCompound settings, BlockOrientation orientation, StructureTransform rotation) {
+            this.settings = settings;
+            this.orientation = orientation;
+            this.rotation = rotation;
+            perCell = settings.getTag("CellMaterialSelections") instanceof NBTTagCompound cells && !cells.isEmpty();
+        }
+
+        @SuppressWarnings("deprecation")
+        @Nullable IBlockState resolve(StructureDisplay display, BlockPos position) {
+            if (!perCell && display == previous) return previousState;
+            var option = perCell ? BuilderState.choice(settings, display, position, orientation) : BuilderState.choice(settings, display);
+            var state = states.get(option);
+            if (state == null) {
+                if (!Block.REGISTRY.containsKey(option.blockId())) return null;
+                var block = Block.REGISTRY.getObject(option.blockId());
+                if (block == null) return null;
+                var resolved = option.resolveProperties(block.getStateFromMeta(option.meta()));
+                if (resolved == null) return null;
+                state = StructureToolExport.rotateState(resolved, rotation);
+                states.put(option, state);
+            }
+            previous = display;
+            previousState = state;
+            return state;
+        }
     }
 
     /** Inspection already visits positions from bottom to top. Only static columns need another sort. */

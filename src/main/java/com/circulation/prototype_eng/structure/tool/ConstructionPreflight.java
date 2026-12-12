@@ -1,11 +1,16 @@
 package com.circulation.prototype_eng.structure.tool;
 
+import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.items.IItemHandler;
 
 import java.util.Iterator;
 import java.util.List;
@@ -38,16 +43,48 @@ public final class ConstructionPreflight {
         private final AEKeyLinkedOpenHashMap totals = new AEKeyLinkedOpenHashMap(4);
         private final AEKey2LongMap budget = new AEKey2LongMap.OpenHashMap();
 
+        private final ReferenceOpenHashSet<Item> itemTypes = new ReferenceOpenHashSet<>(4);
+        private boolean itemsOnly = true;
+
         void require(GenericStack resource) {
             long amount = resource.amount();
             var key = resource.what();
-            if (amount <= 0 || totals.getLong(key) > Long.MAX_VALUE - amount)
+            long previous = totals.getLong(key);
+            if (amount <= 0 || previous > Long.MAX_VALUE - amount)
                 throw new IllegalArgumentException("Construction material amount overflow");
             totals.addTo(key, amount);
+            if (previous == 0 && itemsOnly) {
+                if (key instanceof AEItemKey item) itemTypes.add(item.getItem());
+                else itemsOnly = false;
+            }
         }
 
         boolean isEmpty() {
             return totals.isEmpty();
+        }
+
+        boolean itemsOnly() {
+            return itemsOnly;
+        }
+
+        // Safe only for item-only plans. Draining a container can change which items are available later.
+        void countItems(IItemHandler handler, int slot, boolean playerInventory) {
+            var stack = handler.getStackInSlot(slot);
+            if (stack.isEmpty() || !itemTypes.contains(stack.getItem())) return;
+            var key = AEItemKey.of(stack);
+            long needed = totals.getLong(key) - budget.getLong(key);
+            if (needed <= 0) return;
+            int available = stack.getCount();
+            if (!playerInventory) {
+                var take = handler.extractItem(slot, available, true);
+                if (!ItemStack.areItemsEqual(stack, take) || !ItemStack.areItemStackTagsEqual(stack, take)) return;
+                available = Math.min(available, take.getCount());
+            }
+            budget.addTo(key, Math.min(needed, available));
+        }
+
+        long localItems(AEKey key) {
+            return budget.getLong(key);
         }
 
         Iterator<AEKey> requirements() {

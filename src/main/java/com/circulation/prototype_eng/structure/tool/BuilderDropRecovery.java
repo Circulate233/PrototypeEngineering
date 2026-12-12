@@ -23,13 +23,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/**
- * Captures drops from the current mining call and delivers them to AE and player inventory.
- */
 @Mod.EventBusSubscriber(modid = Tags.MOD_ID)
 public final class BuilderDropRecovery implements AutoCloseable {
-    private static final ThreadLocal<BuilderDropRecovery> ACTIVE = new ThreadLocal<>();
-    private final @Nullable BuilderDropRecovery previous;
+    private static final class Active {
+        @Nullable BuilderDropRecovery current;
+    }
+
+    private static final ThreadLocal<Active> ACTIVE = ThreadLocal.withInitial(Active::new);
+    private @Nullable BuilderDropRecovery previous;
     private final EntityPlayerMP player;
     private final World world;
     private final @Nullable BlockPos feet;
@@ -38,25 +39,25 @@ public final class BuilderDropRecovery implements AutoCloseable {
     private @Nullable EntityItem firstDrop;
     private @Nullable ObjectArrayList<EntityItem> additionalDrops;
 
-    private BuilderDropRecovery(EntityPlayerMP player, @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
+    BuilderDropRecovery(EntityPlayerMP player, @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
         this.player = player;
         world = player.world;
         feet = overflow == null ? player.getPosition() : null;
         this.ae = ae;
         this.overflow = overflow;
-        previous = ACTIVE.get();
-        ACTIVE.set(this);
     }
 
-    static BuilderDropRecovery capture(EntityPlayerMP player, @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
-        return new BuilderDropRecovery(player, ae, overflow);
+    void capture() {
+        var active = ACTIVE.get();
+        previous = active.current;
+        active.current = this;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDrop(EntityJoinWorldEvent event) {
-        var capture = ACTIVE.get();
-        if (capture == null || event.getWorld() != capture.world || !(event.getEntity() instanceof EntityItem item))
-            return;
+        if (!(event.getEntity() instanceof EntityItem item)) return;
+        var capture = ACTIVE.get().current;
+        if (capture == null || event.getWorld() != capture.world) return;
         if (capture.firstDrop == null) capture.firstDrop = item;
         else {
             if (capture.additionalDrops == null) capture.additionalDrops = new ObjectArrayList<>();
@@ -69,16 +70,17 @@ public final class BuilderDropRecovery implements AutoCloseable {
      * Captures the recipient when hatch removal begins so delayed inventory returns reach the mining player.
      */
     public static Consumer<List<ItemStack>> destination(World world, BlockPos position) {
-        var capture = ACTIVE.get();
+        var capture = ACTIVE.get().current;
         var recipient = capture != null && capture.world == world ? capture : null;
         return stacks -> {
-            var current = ACTIVE.get();
-            ACTIVE.remove();
+            var active = ACTIVE.get();
+            var current = active.current;
+            active.current = null;
             try {
                 if (recipient == null) Platform.spawnDrops(world, position, stacks);
                 else recipient.deliver(stacks);
             } finally {
-                if (current != null) ACTIVE.set(current);
+                active.current = current;
             }
         };
     }
@@ -173,7 +175,8 @@ public final class BuilderDropRecovery implements AutoCloseable {
 
     @Override
     public void close() {
-        ACTIVE.remove();
+        var active = ACTIVE.get();
+        active.current = null;
         try {
             if (firstDrop == null) return;
             boolean available = playerAvailable();
@@ -183,8 +186,9 @@ public final class BuilderDropRecovery implements AutoCloseable {
             }
         } finally {
             firstDrop = null;
-            additionalDrops = null;
-            if (previous != null) ACTIVE.set(previous);
+            if (additionalDrops != null) additionalDrops.clear();
+            active.current = previous;
+            previous = null;
         }
     }
 }

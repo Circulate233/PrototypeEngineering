@@ -15,11 +15,9 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Map;
 import java.util.UUID;
 
-/**
- * Original builder binding, task states and per-material choice persistence.
- */
 public final class BuilderState {
     private BuilderState() {
     }
@@ -123,20 +121,36 @@ public final class BuilderState {
     }
 
     public static String optionKey(StructureDisplay.BlockOption option) {
-        var key = new StringBuilder(option.blockId() + "@" + option.meta());
-        new Object2ObjectRBTreeMap<>(option.properties()).forEach((name, value) -> key.append('/').append('p').append(name.length()).append(':').append(name).append(value.length()).append(':').append(value));
-        new Object2ObjectRBTreeMap<>(option.nbt()).forEach((name, value) -> key.append('/').append('n').append(name.length()).append(':').append(name).append(value.length()).append(':').append(value));
+        var key = new StringBuilder().append(option.blockId()).append('@').append(option.meta());
+        appendFields(key, 'p', option.properties());
+        appendFields(key, 'n', option.nbt());
         return key.toString();
     }
 
+    private static void appendFields(StringBuilder key, char kind, Map<String, String> fields) {
+        if (fields.isEmpty()) return;
+        var sorted = fields.size() == 1 ? fields : new Object2ObjectRBTreeMap<>(fields);
+        sorted.forEach((name, value) -> key.append('/').append(kind).append(name.length()).append(':').append(name)
+            .append(value.length()).append(':').append(value));
+    }
+
     public static StructureDisplay.BlockOption choice(NBTTagCompound tag, StructureDisplay display) {
-        var key = tag.getCompoundTag("MaterialSelections").getString(display.key());
-        var elements = display.options();
-        for (int index1 = 0; index1 < elements.size(); index1++) {
-            var option = elements.get(index1);
-            if (optionKey(option).equals(key)) return option;
-        }
-        return display.options().getFirst();
+        var options = display.options();
+        if (options.size() == 1) return options.getFirst();
+        return options.get(Math.max(0, selectedOption(tag, display)));
+    }
+
+    public static int selectedOption(NBTTagCompound tag, StructureDisplay display) {
+        return tag.getTag("MaterialSelections") instanceof NBTTagCompound selections
+            ? optionIndex(display, selections.getString(display.key())) : -1;
+    }
+
+    private static int optionIndex(StructureDisplay display, String key) {
+        if (key.isEmpty()) return -1;
+        var options = display.options();
+        for (int index = 0; index < options.size(); index++)
+            if (optionKey(options.get(index)).equals(key)) return index;
+        return -1;
     }
 
     public static void choose(NBTTagCompound tag, String material, String option) {
@@ -178,16 +192,15 @@ public final class BuilderState {
     }
 
     private static int cellOption(NBTTagCompound tag, StructureDisplay display, BlockPos position, BlockOrientation orientation) {
-        var saved = tag.getCompoundTag("CellMaterialSelections").getCompoundTag(cellKey(position));
+        if (!(tag.getTag("CellMaterialSelections") instanceof NBTTagCompound cells) || cells.isEmpty()
+            || !(cells.getTag(cellKey(position)) instanceof NBTTagCompound saved)) return -1;
         if (!saved.getString("Material").equals(display.key()) || !saved.getString("Orientation").equals(orientation.name()))
             return -1;
-        var option = saved.getString("Option");
-        for (int index = 0; index < display.options().size(); index++)
-            if (optionKey(display.options().get(index)).equals(option)) return index;
-        return -1;
+        return optionIndex(display, saved.getString("Option"));
     }
 
     public static StructureDisplay.BlockOption choice(NBTTagCompound tag, StructureDisplay display, BlockPos position, BlockOrientation orientation) {
+        if (display.options().size() == 1) return display.options().getFirst();
         int local = cellOption(tag, display, position, orientation);
         return local < 0 ? choice(tag, display) : display.options().get(local);
     }
@@ -195,6 +208,7 @@ public final class BuilderState {
     public static BlockPos2ObjectMap<StructurePreviewSettings.CellChoice> cellChoices(NBTTagCompound tag, BlockPos2ObjectMap<StructureDisplay> displays,
                                                                                       BlockOrientation orientation) {
         var choices = new BlockPos2ObjectMap<StructurePreviewSettings.CellChoice>();
+        if (!(tag.getTag("CellMaterialSelections") instanceof NBTTagCompound cells) || cells.isEmpty()) return choices;
         for (var iterator = displays.fastIterator(); iterator.hasNext(); ) {
             var entry = iterator.next();
             var display = entry.getValue();

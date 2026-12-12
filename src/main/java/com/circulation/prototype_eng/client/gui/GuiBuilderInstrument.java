@@ -34,9 +34,6 @@ import org.lwjgl.input.Mouse;
 import java.io.IOException;
 import java.util.List;
 
-/**
- * Original PM builder panel: preview at (4,2), clipped tree and task controls.
- */
 @SuppressWarnings("resource") // The client lifecycle owns the borrowed shared preview service.
 public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool> implements GuiPreviewNative {
     private static final int SETTINGS_LEFT = 196;
@@ -184,22 +181,23 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         if (unchanged && !view.settings().sliceCounts().equals(slices)) return;
         boolean rebuild = !view.settings().sliceCounts().equals(slices);
         var globals = new Object2IntOpenHashMap<StructureDisplay>();
-        var elements3 = model.bom();
-        for (int index3 = 0; index3 < elements3.size(); index3++) {
-            var line = elements3.get(index3);
-            var display = line.display();
-            if (display == null) continue;
-            int selected = display.options().indexOf(BuilderState.choice(tag, display));
-            if (BuilderState.optionKey(display.options().get(selected)).equals(tag.getCompoundTag("MaterialSelections").getString(display.key())))
-                globals.put(display, selected);
+        if (tag.getTag("MaterialSelections") instanceof NBTTagCompound selections && !selections.isEmpty()) {
+            for (var line : model.bom()) {
+                var display = line.display();
+                if (display == null) continue;
+                int selected = BuilderState.selectedOption(tag, display);
+                if (selected >= 0) globals.put(display, selected);
+            }
         }
-        var displays = new BlockPos2ObjectMap<StructureDisplay>();
-        var elements = model.cells();
-        for (int index1 = 0; index1 < elements.size(); index1++) {
-            var cell = elements.get(index1);
-            if (cell.display() != null) displays.put(cell.position(), cell.display());
+        BlockPos2ObjectMap<StructurePreviewSettings.CellChoice> choices = BlockPos2ObjectMap.emptyMap();
+        if (tag.getTag("CellMaterialSelections") instanceof NBTTagCompound overrides && !overrides.isEmpty()) {
+            var displays = new BlockPos2ObjectMap<StructureDisplay>();
+            for (var cell : model.cells()) {
+                if (cell.display() != null) displays.put(cell.position(), cell.display());
+            }
+            choices = BuilderState.cellChoices(tag, displays, view.settings().orientation());
         }
-        if (view.replaceSelections(view.token(), globals, BuilderState.cellChoices(tag, displays, view.settings().orientation()), slices)) {
+        if (view.replaceSelections(view.token(), globals, choices, slices)) {
             appliedSelections = tag;
             appliedGeneration = model.generation();
             // Revisit once new occurrences exist, so their persisted single-cell choices are not lost.

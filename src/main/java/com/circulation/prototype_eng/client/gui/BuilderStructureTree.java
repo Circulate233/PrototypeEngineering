@@ -232,13 +232,14 @@ final class BuilderStructureTree {
                 row.children.add(new Row(instance.path() + "/slice", StructureToolText.BuildInstrumentSliceSlider.getLocal(instance.count(), node.maxCount()), 3, null, instance.path(), node.minCount(), node.maxCount(), instance.count()));
             var counts = new Object2LongLinkedOpenHashMap<MaterialChoice>();
             var elements = plan.cells();
-            for (int index10 = 0; index10 < elements.size(); index10++) {
-                var cell = elements.get(index10);
+            String descendant = instance.path() + "/";
+            for (int i = 0; i < elements.size(); i++) {
+                var cell = elements.get(i);
                 var display = cell.display();
-                if (display == null || !(cell.path().equals(instance.path()) || cell.path().startsWith(instance.path() + "/")))
-                    continue;
-                var choice = BuilderState.choice(tag, display, cell.position(), orientation);
-                if (settings != null) {
+                if (display == null || !(cell.path().equals(instance.path()) || cell.path().startsWith(descendant))) continue;
+                StructureDisplay.BlockOption choice;
+                if (settings == null) choice = BuilderState.choice(tag, display, cell.position(), orientation);
+                else {
                     var local = settings.cellOptions().get(cell.position());
                     int option = local != null && display.equals(local.display()) ? local.option() : settings.displayOptions().getOrDefault(display, 0);
                     choice = display.options().get(option);

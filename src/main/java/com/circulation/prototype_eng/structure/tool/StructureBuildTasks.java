@@ -23,7 +23,6 @@ import com.circulation.prototype_eng.structure.tool.effect.ServerConstructionEff
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
-import net.minecraft.block.Block;
 import net.minecraft.block.BlockLiquid;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.enchantment.EnchantmentHelper;
@@ -415,7 +414,8 @@ public final class StructureBuildTasks {
             BuilderFluidRecovery.deliver(player, task.sources.direct, drained, task.me, task.overflow);
             return removed ? Removal.REMOVED : Removal.BLOCKED;
         }
-        try (var _ = BuilderDropRecovery.capture(player, task.me, task.overflow)) {
+        try (var drops = task.drops()) {
+            drops.capture();
             return ConstructionPlacement.removeWithCallbacks(world, pos, chunk, state, player, !creative, harvestedWith, event.getExpToDrop());
         }
     }
@@ -462,6 +462,7 @@ public final class StructureBuildTasks {
         final ObjectArrayList<Target> targets = new ObjectArrayList<>();
         @Nullable ConstructionMEAccess me;
         @Nullable ItemStack miningProfile;
+        @Nullable BuilderDropRecovery dropRecovery;
         @Nullable ServerConstructionEffects.Effect projection;
         @Nullable ControllerStructureUpdates dismantlingController;
         @Nullable StructurePickWorld pickWorld;
@@ -512,6 +513,13 @@ public final class StructureBuildTasks {
             var profile = miningProfile;
             if (profile == null) miningProfile = profile = BuilderMiningTool.profile(tool);
             return profile.copy();
+        }
+
+        BuilderDropRecovery drops() {
+            // Replacement drops use the player's position at the time of each removal.
+            if (!dismantle) return new BuilderDropRecovery(owner, me, null);
+            if (dropRecovery == null) dropRecovery = new BuilderDropRecovery(owner, me, overflow);
+            return dropRecovery;
         }
 
         boolean controls(NBTTagCompound builder) {
@@ -758,12 +766,13 @@ public final class StructureBuildTasks {
 
     private static final class Preparation {
         private final Task task;
-        private final StructureBuildPlan.Expansion expansion;
-        private final PriorityQueue<Target> ordered;
+        private StructureBuildPlan.Expansion expansion;
+        private StructureBuildPlan.Palette palette;
+        private PriorityQueue<Target> ordered;
         private StructureBuildPlan.GroupedOrder<Target> grouped;
         private int admitted;
-        private final ObjectArrayList<Target> candidates = new ObjectArrayList<>();
-        private final ConstructionInventory inventory = new ConstructionInventory();
+        private ObjectArrayList<Target> candidates = new ObjectArrayList<>();
+        private @Nullable ConstructionInventory inventory;
         private final ConstructionPreflight.Stock allocations = new ConstructionPreflight.Stock();
         private final ObjectArrayList<GenericStack> craft = new ObjectArrayList<>();
         private @Nullable Iterator<StructureBuildPlan.Cell> cells;
@@ -807,7 +816,9 @@ public final class StructureBuildTasks {
 
         private void expand() {
             if (!expansion.step()) {
+                if (!task.dismantle) palette = new StructureBuildPlan.Palette(task.settings, task.orientation, expansion.rotation);
                 cells = expansion.cells();
+                expansion = null;
                 phase = Phase.RESOLVE;
             }
         }
@@ -816,6 +827,7 @@ public final class StructureBuildTasks {
             var iterator = Objects.requireNonNull(cells);
             if (!iterator.hasNext()) {
                 cells = null;
+                palette = null;
                 phase = Phase.SORT;
                 if (task.me != null && task.me.connect() == null && !task.owner.isCreative() && !task.dismantle)
                     task.owner.sendMessage(task.me.unavailableReason());
@@ -836,17 +848,10 @@ public final class StructureBuildTasks {
             }
             var display = cell.display();
             if (display != null && display.complete()) {
-                var choice = BuilderState.choice(task.settings, display, cell.position(), task.orientation);
-                if (Block.REGISTRY.containsKey(choice.blockId())) {
-                    var block = Block.REGISTRY.getObject(choice.blockId());
-                    if (block != null) {
-                        @SuppressWarnings("deprecation")
-                        var resolved = choice.resolveProperties(block.getStateFromMeta(choice.meta()));
-                        if (resolved != null) {
-                            ordered.add(new Target(pos, StructureToolExport.rotateState(resolved, expansion.rotation), display.tileNbt()));
-                            return;
-                        }
-                    }
+                var state = palette.resolve(display, cell.position());
+                if (state != null) {
+                    ordered.add(new Target(pos, state, display.tileNbt()));
+                    return;
                 }
             }
             invalid++;
@@ -858,6 +863,7 @@ public final class StructureBuildTasks {
         private void inspect() {
             var target = ordered.poll();
             if (target == null) {
+                ordered = null;
                 if (invalid > 0 || unavailable)
                     task.owner.sendMessage(StructureToolText.BuildInstrumentReqUnknown.text());
                 int blocked = task.errors + task.unloaded - invalid;
@@ -868,6 +874,7 @@ public final class StructureBuildTasks {
                     task.prepare = null;
                     return;
                 }
+                if (!allocations.itemsOnly()) inventory = new ConstructionInventory();
                 phase = allocations.isEmpty() ? Phase.PLAN : Phase.INVENTORY;
                 return;
             }
@@ -915,16 +922,17 @@ public final class StructureBuildTasks {
             if (slot >= handler.getSlots()) {
                 source++;
                 slot = 0;
-            } else inventory.capture(handler, slot++);
+            } else if (inventory == null) allocations.countItems(handler, slot++, handler == task.sources.direct);
+            else inventory.capture(handler, slot++);
         }
 
         private void materials() {
             var request = stock;
             var me = task.me;
-            if (request != null) {
-                if (request.step()) return;
-                var resource = Objects.requireNonNull(material);
-                long local = request.taken();
+            var resource = material;
+            if (resource != null) {
+                if (request != null && request.step()) return;
+                long local = request == null ? allocations.localItems(resource.what()) : request.taken();
                 long remaining = resource.amount() - local;
                 long network = me == null || remaining == 0 ? 0 : me.extract(resource.what(), remaining, Actionable.SIMULATE);
                 if (network < 0 || network > remaining)
@@ -943,12 +951,12 @@ public final class StructureBuildTasks {
             }
             var iterator = Objects.requireNonNull(materialKeys);
             if (iterator.hasNext()) {
-                var resource = allocations.requirement(iterator.next());
-                material = resource;
-                stock = inventory.new Request(resource);
+                material = allocations.requirement(iterator.next());
+                if (inventory != null) stock = inventory.new Request(material);
             } else {
                 phase = Phase.PLAN;
                 materialKeys = null;
+                inventory = null;
             }
         }
 
@@ -976,6 +984,7 @@ public final class StructureBuildTasks {
 
         private void group() {
             if (scan == admitted) {
+                candidates = null;
                 phase = Phase.QUEUE;
                 return;
             }

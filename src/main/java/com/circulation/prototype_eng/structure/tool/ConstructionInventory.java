@@ -21,9 +21,10 @@ final class ConstructionInventory {
 
     void capture(IItemHandler inventory, int slot) {
         var stack = inventory.getStackInSlot(slot);
+        if (stack.isEmpty()) return;
         stacks.add(stack.copy());
         writable.add(inventory instanceof IItemHandlerModifiable);
-        var take = stack.isEmpty() ? ItemStack.EMPTY : inventory.extractItem(slot, stack.getCount(), true);
+        var take = inventory.extractItem(slot, stack.getCount(), true);
         extractable.add(ItemStack.areItemsEqual(stack, take) && ItemStack.areItemStackTagsEqual(stack, take)
             ? Math.min(stack.getCount(), take.getCount()) : 0);
     }

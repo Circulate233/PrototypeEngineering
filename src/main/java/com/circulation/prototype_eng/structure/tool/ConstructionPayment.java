@@ -56,6 +56,15 @@ final class ConstructionPayment {
             && ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
     }
 
+    private static boolean matchesUnit(AEItemKey key, ItemStack stack) {
+        if (stack.getCount() != 1) return false;
+        // AE normalizes empty tags. An extracted unit otherwise already has the canonical count.
+        var tag = stack.getTagCompound();
+        if (tag != null && tag.isEmpty()) return key.matches(stack);
+        var expected = key.getReadOnlyStack();
+        return expected.getItemDamage() == stack.getItemDamage() && ItemStack.areItemStacksEqual(expected, stack);
+    }
+
     boolean commit() {
         if (resource == null || sources == null) return true;
         if (!fluidsCurrent(sources)) return false;
@@ -68,7 +77,7 @@ final class ConstructionPayment {
         if (item != null) {
             if (!(resource.what() instanceof AEItemKey key) || !sources.current(item.inventory)) return false;
             itemTaken = item.inventory.extractItem(item.slot, 1, false);
-            if (!key.matches(itemTaken) || itemTaken.getCount() != 1) return false;
+            return matchesUnit(key, itemTaken);
         }
         if (!fluidsCurrent(sources)) return false;
         for (int index = 0; index < fluids.size(); index++) {
@@ -145,12 +154,19 @@ final class ConstructionPayment {
         private static boolean canTake(IItemHandler handler, int slot, AEItemKey key) {
             if (!key.matches(handler.getStackInSlot(slot))) return false;
             var take = handler.extractItem(slot, 1, true);
-            return key.matches(take) && take.getCount() == 1;
+            return matchesUnit(key, take);
         }
 
         private boolean valid(ItemTake take, AEItemKey key) {
             var inventory = take.inventory;
-            if (inventory == direct) return key.matches(direct.getStackInSlot(take.slot));
+            if (inventory == direct) {
+                var stack = direct.getStackInSlot(take.slot);
+                var expected = key.getReadOnlyStack();
+                // A cached slot is only a candidate. Commit still checks the actual extracted unit.
+                if (!stack.hasTagCompound() && !expected.hasTagCompound() && ItemStack.areItemsEqual(expected, stack)
+                    && expected.getItemDamage() == stack.getItemDamage() && expected.areCapsCompatible(stack)) return true;
+                return key.matches(stack);
+            }
             return current(inventory) && take.slot < inventory.getSlots() && canTake(inventory, take.slot, key);
         }
 
