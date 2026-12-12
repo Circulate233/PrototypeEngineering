@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.api.client.jei;
 import com.circulation.prototype_eng.localization.JeiText;
 import mezz.jei.api.gui.IDrawable;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -40,11 +41,16 @@ public final class JeiVisuals {
         var tessellator = Tessellator.getInstance();
         var buffer = tessellator.getBuffer();
         buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
+        appendQuad(buffer, x0, y0, x1, y1, u0, v0, u1, v1);
+        tessellator.draw();
+    }
+
+    private static void appendQuad(BufferBuilder buffer, double x0, double y0, double x1, double y1,
+                                   double u0, double v0, double u1, double v1) {
         buffer.pos(x0, y1, 0).tex(u0, v1).endVertex();
         buffer.pos(x1, y1, 0).tex(u1, v1).endVertex();
         buffer.pos(x1, y0, 0).tex(u1, v0).endVertex();
         buffer.pos(x0, y0, 0).tex(u0, v0).endVertex();
-        tessellator.draw();
     }
 
     private static void bind(Minecraft minecraft, ResourceLocation texture) {
@@ -74,7 +80,23 @@ public final class JeiVisuals {
 
     public enum Direction {RIGHT, LEFT, UP, DOWN, CIRCULAR_CW}
 
-    public enum Module {COMPRESS, CUT, MERGE, SPLIT, HEAT, COOL, ROLLING, RIGHT, LEFT, UP, DOWN}
+    public enum Module {
+        COMPRESS, CUT, MERGE, SPLIT, HEAT("heat_base", "heat_run_1"), COOL("heat_run_0", "heat_base"), ROLLING, RIGHT, LEFT, UP, DOWN;
+
+        private final ResourceLocation base;
+        private final ResourceLocation run;
+
+        Module() {
+            var path = "progress_module/" + name().toLowerCase(Locale.ROOT);
+            base = texture(path + "_base");
+            run = texture(path + "_run");
+        }
+
+        Module(String base, String run) {
+            this.base = texture("progress_module/" + base);
+            this.run = texture("progress_module/" + run);
+        }
+    }
 
     public enum Shape {ARROW, CYCLE}
 
@@ -108,6 +130,9 @@ public final class JeiVisuals {
     public enum Energy {
         DEFAULT("default_in", 22, 72), ONE_1("1_1", 18, 18), ONE_2("1_2", 18, 36), ONE_3("1_3", 18, 54), ONE_4("1_4", 18, 72),
         TWO_1("2_1", 36, 18), TWO_2("2_2", 36, 36), TWO_3("2_3", 36, 54), TWO_4("2_4", 36, 72);
+        private static final ResourceLocation INPUT_LED = texture("energy_module/input_led");
+        private static final ResourceLocation OUTPUT_LED = texture("energy_module/output_led");
+        private static final ResourceLocation IO_LED = texture("energy_module/io_led");
         final Texture empty, full;
 
         Energy(String key, int width, int height) {
@@ -126,8 +151,7 @@ public final class JeiVisuals {
             bind(minecraft, full.resource);
             quad(x + insetX, y + top, x + width - insetX, y + height - insetY,
                 insetX / width, top / height, 1 - insetX / width, 1 - insetY / height);
-            String led = role == JeiRecipeDisplay.Role.INPUT ? "input" : role == JeiRecipeDisplay.Role.OUTPUT ? "output" : "io";
-            bind(minecraft, texture("energy_module/" + led + "_led"));
+            bind(minecraft, role == JeiRecipeDisplay.Role.INPUT ? INPUT_LED : role == JeiRecipeDisplay.Role.OUTPUT ? OUTPUT_LED : IO_LED);
             double ledW = 10.0 * width / empty.width, ledH = height / (double) empty.height;
             quad(x + (width - ledW) / 2, y + ledYOffset, x + (width + ledW) / 2, y + ledYOffset + ledH, 0, 0, 1, 1);
         }
@@ -184,6 +208,10 @@ public final class JeiVisuals {
         public void draw(Minecraft minecraft, int x, int y) {
             bind(minecraft, source.resource);
             int dx = Math.min(border, width / 2), dy = Math.min(border, height / 2);
+            if (fillCenter) solid(x + dx, y + dy, x + width - dx, y + height - dy, centerColor);
+            var tessellator = Tessellator.getInstance();
+            var buffer = tessellator.getBuffer();
+            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX);
             for (int row = 0; row < 3; row++) {
                 double y0 = row == 0 ? 0 : row == 1 ? dy : height - dy;
                 double y1 = row == 0 ? dy : row == 1 ? height - dy : height;
@@ -192,16 +220,13 @@ public final class JeiVisuals {
                 for (int column = 0; column < 3; column++) {
                     double x0 = column == 0 ? 0 : column == 1 ? dx : width - dx;
                     double x1 = column == 0 ? dx : column == 1 ? width - dx : width;
-                    if (column == 1 && row == 1 && fillCenter) {
-                        solid(x + x0, y + y0, x + x1, y + y1, centerColor);
-                        bind(minecraft, source.resource);
-                    } else {
-                        double u0 = column == 0 ? 0 : column == 1 ? border / (double) source.width : 1 - border / (double) source.width;
-                        double u1 = column == 0 ? border / (double) source.width : column == 1 ? 1 - border / (double) source.width : 1;
-                        quad(x + x0, y + y0, x + x1, y + y1, u0, v0, u1, v1);
-                    }
+                    if (x1 <= x0 || y1 <= y0 || column == 1 && row == 1 && fillCenter) continue;
+                    double u0 = column == 0 ? 0 : column == 1 ? border / (double) source.width : 1 - border / (double) source.width;
+                    double u1 = column == 0 ? border / (double) source.width : column == 1 ? 1 - border / (double) source.width : 1;
+                    appendQuad(buffer, x + x0, y + y0, x + x1, y + y1, u0, v0, u1, v1);
                 }
             }
+            tessellator.draw();
         }
     }
 
@@ -263,10 +288,7 @@ public final class JeiVisuals {
         private void layer(Minecraft minecraft, int x, int y, double x0, double y0, double x1, double y1, boolean full) {
             if (x1 <= x0 || y1 <= y0) return;
             if (module != null) {
-                String name = module.name().toLowerCase(Locale.ROOT);
-                String file = module == Module.COOL ? full ? "heat_base" : "heat_run_0"
-                    : module == Module.HEAT ? full ? "heat_run_1" : "heat_base" : name + (full ? "_run" : "_base");
-                bind(minecraft, texture("progress_module/" + file));
+                bind(minecraft, full ? module.run : module.base);
                 int tint = full ? fullColor : emptyColor;
                 GlStateManager.color((tint >>> 16 & 255) / 255f, (tint >>> 8 & 255) / 255f, (tint & 255) / 255f, (tint >>> 24) / 255f);
                 quad(x + x0, y + y0, x + x1, y + y1, x0 / width, y0 / height, x1 / width, y1 / height);

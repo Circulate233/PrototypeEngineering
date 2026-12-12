@@ -46,15 +46,16 @@ import java.util.function.Predicate;
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
 public class JeiRecipeIngredients {
-    private final ObjectArrayList<Bucket<?>> buckets = new ObjectArrayList<>();
-    private final Reference2ObjectOpenHashMap<JeiRecipeDisplay.Resource, Bucket<?>> converted = new Reference2ObjectOpenHashMap<>();
-    private final ReferenceOpenHashSet<JeiRecipeDisplay.Resource> queryConflicts = new ReferenceOpenHashSet<>();
+    private static final WrappedIngredientConverter WRAPPED = new WrappedIngredientConverter();
+    private final ObjectArrayList<Bucket<?>> buckets = new ObjectArrayList<>(1);
+    private final Reference2ObjectOpenHashMap<JeiRecipeDisplay.Resource, Bucket<?>> converted;
+    private @Nullable ReferenceOpenHashSet<JeiRecipeDisplay.Resource> queryConflicts;
     @Nullable
     private final IIngredientRegistry nativeRegistry;
 
     public JeiRecipeIngredients(JeiRecipeDisplay display, List<IngredientConverter<?>> converters,
                                 IIngredientRegistry registry, JeiQueryIdentityIndex identities) {
-        this(display, converters, registry.getRegisteredIngredientTypes(), registry, identities, new WrappedIngredientConverter(), AEItemKey.class::isInstance);
+        this(display, converters, registry.getRegisteredIngredientTypes(), registry, identities, WRAPPED, AEItemKey.class::isInstance);
     }
 
     JeiRecipeIngredients(JeiRecipeDisplay display, List<IngredientConverter<?>> converters,
@@ -77,25 +78,47 @@ public class JeiRecipeIngredients {
                                  Collection<?> registeredTypes, @Nullable IIngredientRegistry registry,
                                  JeiQueryIdentityIndex identities, @Nullable IngredientConverter<?> fallback, Predicate<AEKey> nativeKeys) {
         nativeRegistry = registry;
-        for (int index14 = 0; index14 < converters.size(); index14++) {
-            var converter = converters.get(index14);
-            if (registeredTypes.contains(converter.getIngredientType())) {
-                buckets.add(new Bucket<>(converter));
+        var rows = display.resources();
+        converted = new Reference2ObjectOpenHashMap<>(rows.size());
+        if (rows.isEmpty()) return;
+        var used = new Bucket<?>[converters.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            var stack = row.stack();
+            if (!nativeKeys.test(stack.what())) continue;
+            // Native query icons use one unit. The display retains the exact long quantity.
+            var icon = stack.amount() == 1 ? stack : new GenericStack(stack.what(), 1);
+            for (int j = 0; j < used.length; j++) {
+                var converter = converters.get(j);
+                if (used[j] == null && !registeredTypes.contains(converter.getIngredientType())) continue;
+                var bucket = convert(converter, used[j], row, icon, identities);
+                if (bucket == null) continue;
+                used[j] = bucket;
+                converted.put(row, bucket);
+                break;
             }
         }
-        var elements17 = display.resources();
-        for (int index17 = 0; index17 < elements17.size(); index17++) {
-            var row = elements17.get(index17);
-            if (!nativeKeys.test(row.stack().what())) continue;
-            for (int index6 = 0; index6 < buckets.size(); index6++) {
-                var bucket = buckets.get(index6);
-                if (bucket.add(row, identities, queryConflicts)) {
-                    converted.put(row, bucket);
-                    break;
-                }
-            }
-        }
+        for (var bucket : used) if (bucket != null) buckets.add(bucket);
         if (fallback != null && registeredTypes.contains(fallback.getIngredientType())) addFallback(display, fallback);
+    }
+
+    @SuppressWarnings("unchecked") // Each array index is bound to the converter at that same index.
+    private <T> @Nullable Bucket<T> convert(IngredientConverter<T> converter, @Nullable Bucket<?> existing,
+                                            JeiRecipeDisplay.Resource row, GenericStack icon, JeiQueryIdentityIndex identities) {
+        var ingredient = converter.getIngredientFromStack(icon);
+        if (ingredient == null) return null;
+        var roundTrip = converter.getStackFromIngredient(ingredient);
+        if (roundTrip == null || !icon.what().equals(roundTrip.what())) return null;
+        if (!identities.supports(converter, ingredient, icon.what())) {
+            if (identities.conflicts(converter, ingredient)) {
+                if (queryConflicts == null) queryConflicts = new ReferenceOpenHashSet<>(1);
+                queryConflicts.add(row);
+            }
+            return null;
+        }
+        var bucket = existing == null ? new Bucket<>(converter) : (Bucket<T>) existing;
+        bucket.put(row, ingredient);
+        return bucket;
     }
 
     private static List<String> genericTooltip(JeiRecipeDisplay.Resource resource) {
@@ -162,13 +185,22 @@ public class JeiRecipeIngredients {
         }
     }
 
+    @SuppressWarnings("unused") // Custom pages may draw the chance overlay independently.
     public static void renderChance(Minecraft minecraft, int x, int y, JeiRecipeDisplay.Resource resource, JeiRenderOptions options) {
+        drawChance(minecraft, x, y, chanceLabel(resource, options));
+    }
+
+    private static String chanceLabel(JeiRecipeDisplay.Resource resource, JeiRenderOptions options) {
         var chance = resource.chance();
-        if (!options.chanceOverlay() || chance == null || chance.percent() == 100 && !chance.attributeDriven()) return;
+        if (!options.chanceOverlay() || chance == null || chance.percent() == 100 && !chance.attributeDriven()) return "";
         String percent = String.format(Locale.ROOT, "%.2f", chance.percent());
         while (percent.endsWith("0")) percent = percent.substring(0, percent.length() - 1);
         if (percent.endsWith(".")) percent = percent.substring(0, percent.length() - 1);
-        String label = percent + "%" + (chance.attributeDriven() ? "*" : "");
+        return percent + "%" + (chance.attributeDriven() ? "*" : "");
+    }
+
+    private static void drawChance(Minecraft minecraft, int x, int y, String label) {
+        if (label.isEmpty()) return;
         GlStateManager.disableDepth();
         GlStateManager.disableLighting();
         GlStateManager.pushMatrix();
@@ -188,13 +220,13 @@ public class JeiRecipeIngredients {
     public static void renderFallback(Minecraft minecraft, JeiSlot slot, JeiRecipeDisplay.Resource resource, JeiRenderOptions options) {
         int lighting = GuiItemLighting.capture();
         try {
-            renderFallbackContents(minecraft, slot, resource, options);
+            renderFallbackContents(minecraft, slot, resource, chanceLabel(resource, options));
         } finally {
             GuiItemLighting.restore(lighting);
         }
     }
 
-    private static void renderFallbackContents(Minecraft minecraft, JeiSlot slot, JeiRecipeDisplay.Resource resource, JeiRenderOptions options) {
+    private static void renderFallbackContents(Minecraft minecraft, JeiSlot slot, JeiRecipeDisplay.Resource resource, String label) {
         slot.skin().background(minecraft, slot, resource);
         GlStateManager.pushMatrix();
         try {
@@ -212,12 +244,12 @@ public class JeiRecipeIngredients {
             GlStateManager.disableLighting();
             GlStateManager.color(1, 1, 1, 1);
         }
-        foreground(minecraft, slot, resource, options);
+        foreground(minecraft, slot, resource, label);
     }
 
-    private static void foreground(Minecraft minecraft, JeiSlot slot, JeiRecipeDisplay.Resource row, JeiRenderOptions options) {
+    private static void foreground(Minecraft minecraft, JeiSlot slot, JeiRecipeDisplay.Resource row, String label) {
         slot.skin().foreground(minecraft, slot, row);
-        renderChance(minecraft, slot.x(), slot.y(), row, options);
+        drawChance(minecraft, slot.x(), slot.y(), label);
         renderAmount(minecraft, slot.x() + slot.width() - slot.inset() - 16, slot.y() + slot.height() - slot.inset() - 16, row);
     }
 
@@ -231,19 +263,19 @@ public class JeiRecipeIngredients {
                 break;
             }
         }
-        if (target == null) {
-            target = new Bucket<>(fallback);
-            buckets.add(target);
-        }
-        target.fallback = fallback;
         var elements18 = display.resources();
         for (int index18 = 0; index18 < elements18.size(); index18++) {
             var row = elements18.get(index18);
             if (!converted.containsKey(row)) {
-                // Like AE2S CellViewRecipe: preserve the actual key and long amount in its wrapped ingredient.
                 var ingredient = fallback.getIngredientFromStack(row.stack());
                 if (ingredient != null) {
+                    if (target == null) {
+                        target = new Bucket<>(fallback);
+                        buckets.add(target);
+                    }
+                    target.fallback = fallback;
                     target.put(row, ingredient);
+                    if (target.wrapped == null) target.wrapped = new ReferenceOpenHashSet<>(1);
                     target.wrapped.add(row);
                     converted.put(row, target);
                 }
@@ -259,7 +291,7 @@ public class JeiRecipeIngredients {
     }
 
     public boolean queryConflict(JeiRecipeDisplay.Resource resource) {
-        return queryConflicts.contains(resource);
+        return queryConflicts != null && queryConflicts.contains(resource);
     }
 
     /**
@@ -288,8 +320,8 @@ public class JeiRecipeIngredients {
      */
     public void initialize(IRecipeLayout layout, int inputSlots, int outputSlots, int columns,
                            int inputX, int outputX, int y, int stride) {
-        var inputs = new ObjectArrayList<JeiSlot>();
-        var outputs = new ObjectArrayList<JeiSlot>();
+        var inputs = new ObjectArrayList<JeiSlot>(inputSlots);
+        var outputs = new ObjectArrayList<JeiSlot>(outputSlots);
         for (int i = 0; i < inputSlots + outputSlots; i++) {
             boolean input = i < inputSlots;
             int relative = input ? i : i - inputSlots;
@@ -321,15 +353,15 @@ public class JeiRecipeIngredients {
      */
     public void show(IRecipeLayout layout, List<JeiRecipeDisplay.Resource> inputs, List<JeiRecipeDisplay.Resource> outputs,
                      int inputSlots, int outputSlots) {
-        var inputGroups = new ObjectArrayList<List<JeiRecipeDisplay.Resource>>();
-        var outputGroups = new ObjectArrayList<List<JeiRecipeDisplay.Resource>>();
+        var inputGroups = new ObjectArrayList<List<JeiRecipeDisplay.Resource>>(inputs.size());
+        var outputGroups = new ObjectArrayList<List<JeiRecipeDisplay.Resource>>(outputs.size());
         for (int index7 = 0; index7 < inputs.size(); index7++) {
             var row = inputs.get(index7);
-            inputGroups.add(ObjectArrayList.of(row));
+            inputGroups.add(List.of(row));
         }
         for (int index8 = 0; index8 < outputs.size(); index8++) {
             var row = outputs.get(index8);
-            outputGroups.add(ObjectArrayList.of(row));
+            outputGroups.add(List.of(row));
         }
         showGroups(layout, inputGroups, outputGroups, inputSlots, outputSlots);
     }
@@ -367,10 +399,10 @@ public class JeiRecipeIngredients {
 
     private static class Bucket<T> {
         private final IngredientConverter<T> converter;
-        private final ReferenceOpenHashSet<JeiRecipeDisplay.Resource> wrapped = new ReferenceOpenHashSet<>();
-        private final Reference2ObjectOpenHashMap<JeiRecipeDisplay.Resource, T> entries = new Reference2ObjectOpenHashMap<>();
-        private final ObjectArrayList<List<T>> inputs = new ObjectArrayList<>();
-        private final ObjectArrayList<List<T>> outputs = new ObjectArrayList<>();
+        private @Nullable ReferenceOpenHashSet<JeiRecipeDisplay.Resource> wrapped;
+        private final Reference2ObjectOpenHashMap<JeiRecipeDisplay.Resource, T> entries = new Reference2ObjectOpenHashMap<>(2);
+        private final ObjectArrayList<List<T>> inputs = new ObjectArrayList<>(1);
+        private final ObjectArrayList<List<T>> outputs = new ObjectArrayList<>(1);
         private final ObjectArrayList<List<JeiRecipeDisplay.Resource>> visible = new ObjectArrayList<>();
         @Nullable
         private IngredientConverter<T> fallback;
@@ -379,25 +411,8 @@ public class JeiRecipeIngredients {
             this.converter = converter;
         }
 
-        boolean add(JeiRecipeDisplay.Resource resource, JeiQueryIdentityIndex identities,
-                    ReferenceOpenHashSet<JeiRecipeDisplay.Resource> queryConflicts) {
-            // JEI's vanilla icons have int counts. Use one-unit identity icons; real long amounts stay on the row.
-            var ingredient = converter.getIngredientFromStack(new GenericStack(resource.stack().what(), 1));
-            if (ingredient == null) {
-                return false;
-            }
-            var roundTrip = converter.getStackFromIngredient(ingredient);
-            if (roundTrip == null || !resource.stack().what().equals(roundTrip.what())) {
-                return false;
-            }
-            if (!identities.supports(converter, ingredient, resource.stack().what())) {
-                if (identities.conflicts(converter, ingredient)) {
-                    queryConflicts.add(resource);
-                }
-                return false;
-            }
-            put(resource, ingredient);
-            return true;
+        private boolean isWrapped(JeiRecipeDisplay.Resource row) {
+            return wrapped != null && wrapped.contains(row);
         }
 
         private void put(JeiRecipeDisplay.Resource resource, T ingredient) {
@@ -417,12 +432,11 @@ public class JeiRecipeIngredients {
             group.addTooltipCallback((slot, _, ingredient, lines) -> {
                 var row = displayed(slot, ingredient);
                 if (row != null) {
-                    if (wrapped.contains(row)) {
+                    if (isWrapped(row)) {
                         lines.clear();
                         lines.addAll(genericTooltip(row));
                     } else {
-                        var details = tooltip(row);
-                        lines.addAll(details.subList(1, details.size()));
+                        appendRecipeDetails(lines, row, Long.toString(row.stack().amount()));
                     }
                 }
             });
@@ -475,11 +489,12 @@ public class JeiRecipeIngredients {
         }
 
         private IIngredientRenderer<T> renderer(IIngredientRenderer<T> original, int index, JeiSlot slot, JeiRenderOptions options) {
-            // The converter retains a one-unit query identity. Capacity one fills the entire native
-            // panel and tiles the still sprite at its real dimensions, without narrowing the row's long amount.
-            var fluid = new FluidStackRenderer(1, false,
-                slot.width() - slot.inset() * 2, slot.height() - slot.inset() * 2, null);
             return new IIngredientRenderer<>() {
+                private @Nullable FluidStackRenderer fluid;
+                private JeiSlot located = slot;
+                private @Nullable JeiRecipeDisplay.Chance lastChance;
+                private String label = "";
+
                 @Override
                 public void render(Minecraft minecraft, int x, int y, @Nullable T ingredient) {
                     int lighting = GuiItemLighting.capture();
@@ -494,39 +509,53 @@ public class JeiRecipeIngredients {
                     if (ingredient != null) {
                         var row = displayed(index, ingredient);
                         // Native coordinates include the category origin, while skin slots are category-relative.
-                        var located = new JeiSlot(x, y, slot.width(), slot.height(), slot.inset(), slot.skin());
-                        if (row != null && wrapped.contains(row)) {
-                            renderFallback(minecraft, located, row, options);
+                        if (located.x() != x || located.y() != y)
+                            located = new JeiSlot(x, y, slot.width(), slot.height(), slot.inset(), slot.skin());
+                        if (row != null && isWrapped(row)) {
+                            renderFallbackContents(minecraft, located, row, chanceLabelFor(row));
                             return;
                         }
                         if (row != null) located.skin().background(minecraft, located, row);
                         GlStateManager.pushMatrix();
                         try {
                             GlStateManager.translate(x + slot.inset(), y + slot.inset(), 0);
+                            int width = slot.width() - slot.inset() * 2;
+                            int height = slot.height() - slot.inset() * 2;
                             if (ingredient instanceof FluidStack stack) {
+                                // A one-unit query identity fills the native fluid panel at capacity one.
+                                if (fluid == null)
+                                    fluid = new FluidStackRenderer(1, false, width, height, null);
                                 fluid.render(minecraft, 0, 0, stack);
                             } else {
-                                GlStateManager.scale((slot.width() - slot.inset() * 2) / 16.0, (slot.height() - slot.inset() * 2) / 16.0, 1);
+                                GlStateManager.scale(width / 16.0, height / 16.0, 1);
                                 original.render(minecraft, 0, 0, ingredient);
                             }
                         } finally {
                             GlStateManager.popMatrix();
                         }
-                        if (row != null) foreground(minecraft, located, row, options);
+                        if (row != null) foreground(minecraft, located, row, chanceLabelFor(row));
                     }
+                }
+
+                private String chanceLabelFor(JeiRecipeDisplay.Resource row) {
+                    if (lastChance != row.chance()) {
+                        lastChance = row.chance();
+                        label = chanceLabel(row, options);
+                    }
+                    return label;
                 }
 
                 @Override
                 public List<String> getTooltip(Minecraft minecraft, T ingredient, ITooltipFlag tooltipFlag) {
                     var row = displayed(index, ingredient);
-                    if (row != null && wrapped.contains(row)) return ObjectArrayList.of();
+                    if (row != null && isWrapped(row)) return ObjectArrayList.of();
                     return original.getTooltip(minecraft, ingredient, tooltipFlag);
                 }
 
                 @Override
                 public FontRenderer getFontRenderer(Minecraft minecraft, T ingredient) {
                     var row = displayed(index, ingredient);
-                    if (row != null && wrapped.contains(row)) return minecraft.fontRenderer;
+                    if (row != null && isWrapped(row)) return minecraft.fontRenderer;
                     return original.getFontRenderer(minecraft, ingredient);
                 }
             };
@@ -537,7 +566,7 @@ public class JeiRecipeIngredients {
             var group = converter.getIngredientGroup(layout);
             visible.clear();
             for (int i = 0; i < inputSlots + outputSlots; i++) {
-                visible.add(ObjectArrayList.of());
+                visible.add(List.of());
                 group.set(i, (T) null);
             }
             fill(group, inputRows, 0);
@@ -546,9 +575,18 @@ public class JeiRecipeIngredients {
 
         private void fill(IGuiIngredientGroup<T> group, List<List<JeiRecipeDisplay.Resource>> rows, int offset) {
             for (int i = 0; i < rows.size(); i++) {
-                var values = new ObjectArrayList<T>(rows.get(i).size());
-                var shown = new ObjectArrayList<JeiRecipeDisplay.Resource>(rows.get(i).size());
                 var elements15 = rows.get(i);
+                if (elements15.size() == 1) {
+                    var row = elements15.getFirst();
+                    var value = entries.get(row);
+                    if (value != null) {
+                        visible.set(offset + i, List.of(row));
+                        group.set(offset + i, value);
+                    }
+                    continue;
+                }
+                var values = new ObjectArrayList<T>(elements15.size());
+                var shown = new ObjectArrayList<JeiRecipeDisplay.Resource>(elements15.size());
                 for (int index15 = 0; index15 < elements15.size(); index15++) {
                     var row = elements15.get(index15);
                     var ingredient = entries.get(row);

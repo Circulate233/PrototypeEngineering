@@ -254,6 +254,36 @@ class JeiRecipeIntegrationTest {
     }
 
     @Test
+    void reopeningAPaginatedRecipeRestoresItsOwnRowsAndRebindsScrollingToTheCurrentLayout() {
+        var items = new ObjectArrayList<GenericStack>();
+        var fluids = new ObjectArrayList<GenericStack>();
+        for (int i = 0; i <= RecipePanelLayout.RESOURCE_CAPACITY; i++) {
+            items.add(stack(ITEM, "item" + i, 1));
+            fluids.add(stack(FLUID, "fluid" + i, 1));
+        }
+        var first = recipe("items", items, List.of());
+        var second = recipe("fluids", fluids, List.of());
+        var displays = displays();
+        var page = JeiTestViews.page(pool("pages", first, second), new JeiTestViews.Helper(), displays);
+        var a = displays.describe(first);
+        var b = displays.describe(second);
+        var itemRecipe = page.createRecipe(first, a, ingredients(a));
+        var fluidRecipe = page.createRecipe(second, b, ingredients(b));
+        var oldLayout = new JeiTestViews.Layout();
+        var otherLayout = new JeiTestViews.Layout();
+        var reopened = new JeiTestViews.Layout();
+        page.setRecipe(oldLayout, itemRecipe, new JeiTestViews.Ingredients());
+        assertTrue(itemRecipe.handleMouseScroll(1, 1, -1));
+        page.setRecipe(otherLayout, fluidRecipe, new JeiTestViews.Ingredients());
+        page.setRecipe(reopened, itemRecipe, new JeiTestViews.Ingredients());
+        assertEquals(items.getLast(), reopened.group(ITEM_INGREDIENT).values.get(0).getFirst());
+        assertTrue(itemRecipe.handleMouseScroll(1, 1, 1));
+        assertEquals(items.getFirst(), reopened.group(ITEM_INGREDIENT).values.get(0).getFirst());
+        assertEquals(items.getLast(), oldLayout.group(ITEM_INGREDIENT).values.get(0).getFirst());
+        assertEquals(fluids.getFirst(), otherLayout.group(FLUID_INGREDIENT).values.get(0).getFirst());
+    }
+
+    @Test
     void nativeConversionWinsAndFallbackSharesItsIngredientGroupWithoutReplacingNativeEntries() {
         var nativeInput = stack(ITEM, "native", 7);
         var genericInput = stack(FLUID, "generic", Long.MAX_VALUE);

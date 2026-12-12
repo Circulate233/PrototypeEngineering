@@ -3,6 +3,8 @@ package com.circulation.prototype_eng.storage;
 import ae2.api.AECapabilities;
 import ae2.api.behaviors.GenericInternalInventoryAdapters;
 import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.AEKeyType;
+import ae2.api.stacks.AEKeyTypes;
 import ae2.api.stacks.GenericStack;
 import ae2.api.util.AEColor;
 import ae2.items.misc.GenericResourcePackageItem;
@@ -21,22 +23,22 @@ import com.circulation.prototype_eng.api.storage.ResourceHatchGrouping;
 import com.circulation.prototype_eng.api.storage.ResourceHatchSettings;
 import com.circulation.prototype_eng.api.storage.ResourceInputGroup;
 import com.circulation.prototype_eng.structure.tool.BuilderDropRecovery;
+import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2LongArrayMap;
+import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import net.minecraft.network.NetworkManager;
-import net.minecraft.network.play.server.SPacketUpdateTileEntity;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -91,8 +93,7 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
     private static void addResourceDrops(List<GenericStack> contents, List<ItemStack> drops, World world, BlockPos position) {
         for (int index = 0; index < contents.size(); index++) {
             var stack = contents.get(index);
-// AEItemKey's list cap and amount+stackSize-1 estimate must not discard a large long
-            // balance or later keys. Use AE's native package before either limit can be exceeded.
+            // AEItemKey limits the drop list and can overflow when rounding a long balance to stacks.
             if (stack.what() instanceof AEItemKey item
                 && stack.amount() > (long) Math.max(1, item.getMaxStackSize()) * Math.max(0, 500 - drops.size()))
                 GenericResourcePackageItem.addDrop(stack.what(), stack.amount(), drops);
@@ -120,9 +121,14 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
     public void setResourceColor(AEColor color) {
         if (world instanceof WorldServer serverWorld && !serverWorld.isCallingFromMinecraftThread())
             throw new IllegalStateException("Resource group changes require the server owner");
+        if (resourceColor == color) return;
+        updateColor(color);
+        markDirty();
+    }
+
+    private void updateColor(AEColor color) {
         resourceColor = color;
         if (hatch != null) hatch.setInputGroup(new ResourceInputGroup(color));
-        markDirty();
     }
 
     @Override
@@ -130,21 +136,17 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
         return false;
     }
 
-    /**
-     * Resolve registered key types only once the tile actually enters the world.
-     */
+    @Override
     public BufferedResourceHatch storage() {
         if (hatch == null) {
-
-            effective = effective == null ? HatchConfig.resourceConfiguration(tier, mode) : effective;
-            hatch = new BufferedResourceHatch(effective, this::requestStorageSave);
+            hatch = new BufferedResourceHatch(effectiveConfiguration(), this::requestStorageSave);
+            if (resourceColor != AEColor.TRANSPARENT) hatch.setInputGroup(new ResourceInputGroup(resourceColor));
             port = new HatchInventoryPort(hatch, true, true);
             fluids = new HatchFluidHandler(hatch, this);
             if (isInvalid()) {
                 hatch.invalidate();
             }
         }
-        hatch.setInputGroup(new ResourceInputGroup(resourceColor));
         return hatch;
     }
 
@@ -186,7 +188,7 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
 
     @Override
     public ResourceHatchConfiguration effectiveConfiguration() {
-        storage();
+        if (effective == null) effective = HatchConfig.resourceConfiguration(tier, mode);
         return effective;
     }
 
@@ -360,6 +362,11 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
 
     @Override
     public void saveAdditional(@NotNull NBTTagCompound tag) {
+        saveSettings(tag);
+        storage().save(tag);
+    }
+
+    private void saveSettings(NBTTagCompound tag) {
         super.saveAdditional(tag);
         tag.setString("ResourceColor", resourceColor.name());
         tag.setString("Mode", mode.name());
@@ -371,7 +378,6 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
         tag.setBoolean("AutoOutput", autoOutput);
         tag.setLong("MaxFluidInRate", maxFluidInputRate);
         tag.setLong("MaxFluidOutRate", maxFluidOutputRate);
-        storage().save(tag);
     }
 
     /**
@@ -379,7 +385,7 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
      */
     public NBTTagCompound saveForItemDrop() {
         var tag = new NBTTagCompound();
-        saveAdditional(tag);
+        saveSettings(tag);
         if (mode.hasInput()) tag.setTag("Input", new NBTTagList());
         if (mode.hasOutput()) tag.setTag("Output", new NBTTagList());
         return tag;
@@ -421,10 +427,8 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
         boolean nextAutoInput = tag.getBoolean("AutoInput");
         boolean nextAutoOutput = tag.getBoolean("AutoOutput");
         ResourceHatchConfiguration profile;
-        if (tag.hasKey("EffectiveProfile")) {
+        if (modern) {
             profile = HatchConfigurationNbt.resource(tag.getCompoundTag("EffectiveProfile"), nextMode);
-            if (nextMode.hasInput()) tag.getTagList("Input", 10);
-            if (nextMode.hasOutput()) tag.getTagList("Output", 10);
         } else if (tag.hasKey("Slots") || tag.hasKey("Capacities")) {
             var side = HatchConfigurationNbt.resourceSide(tag);
             profile = new ResourceHatchConfiguration(nextMode.hasInput() ? side : null, nextMode.hasOutput() ? side : null);
@@ -435,7 +439,7 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
         long nextOutputRate = HatchConfigurationNbt.nonnegative(tag, "MaxFluidOutRate");
         var changes = new HatchStorageChanges(this::requestStorageSave);
         var candidate = new BufferedResourceHatch(profile, changes);
-        candidate.load(tag); // Both sides validate before the old live instance is retired.
+        candidate.load(tag);
         var nextPort = new HatchInventoryPort(candidate, true, true);
         var nextFluids = new HatchFluidHandler(candidate, this);
         if (isInvalid()) candidate.invalidate();
@@ -500,23 +504,96 @@ public class ResourceHatchBlockEntity extends AEBaseTile implements ResourceHatc
     }
 
     @Override
-    public @NotNull NBTTagCompound getUpdateTag() {
-        return writeToNBT(new NBTTagCompound());
+    protected void writeToStream(ByteBuf buffer) {
+        super.writeToStream(buffer);
+        var data = new PacketBuffer(buffer);
+        data.writeByte(tier.level());
+        data.writeByte(resourceColor.ordinal());
+        data.writeBoolean(autoInput);
+        data.writeBoolean(autoOutput);
+        data.writeVarLong(maxFluidInputRate);
+        data.writeVarLong(maxFluidOutputRate);
+        // The effective layout may differ from the server defaults if a requested shrink is blocked.
+        var profile = effectiveConfiguration();
+        data.writeByte(mode.ordinal());
+        if (profile.input() != null) writeSide(data, profile.input());
+        if (profile.output() != null) {
+            boolean shared = profile.output().equals(profile.input());
+            if (mode == HatchMode.MIXED) data.writeBoolean(shared);
+            if (!shared) writeSide(data, profile.output());
+        }
+    }
+
+    private static void writeSide(PacketBuffer data, ResourceHatchConfiguration.Side side) {
+        data.writeVarInt(side.slots());
+        var basis = side.basis();
+        data.writeVarLong(basis == null ? 0 : basis.itemEquivalent());
+        var amounts = basis == null ? side.capacities() : basis.ratios();
+        data.writeVarInt(amounts.size());
+        var entries = Reference2LongMaps.fastIterator(amounts);
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            data.writeResourceLocation(entry.getKey().getId());
+            data.writeVarLong(entry.getLongValue());
+        }
+    }
+
+    private static ResourceHatchConfiguration.Side readSide(PacketBuffer data) {
+        int slots = data.readVarInt();
+        long units = data.readVarLong();
+        int count = data.readVarInt();
+        if (count <= 0 || count > data.readableBytes() / 2)
+            throw new IllegalArgumentException("Invalid resource hatch type count");
+        var capacities = new Reference2LongArrayMap<AEKeyType>(count);
+        var ratios = units == 0 ? null : new Reference2LongArrayMap<AEKeyType>(count);
+        for (int index = 0; index < count; index++) {
+            var id = data.readResourceLocation();
+            var type = AEKeyTypes.get(id);
+            if (type == null) throw new IllegalArgumentException("Unknown resource hatch type " + id);
+            long amount = data.readVarLong();
+            if (ratios != null) {
+                ratios.put(type, amount);
+                amount = Math.multiplyExact(units, amount);
+            }
+            if (capacities.put(type, amount) != 0) throw new IllegalArgumentException("Duplicate resource hatch type");
+        }
+        return new ResourceHatchConfiguration.Side(slots, capacities,
+            ratios == null ? null : new ResourceHatchConfiguration.CapacityBasis(units, ratios));
     }
 
     @Override
-    public SPacketUpdateTileEntity getUpdatePacket() {
-        return new SPacketUpdateTileEntity(pos, 0, getUpdateTag());
-    }
-
-    @Override
-    @SideOnly(Side.CLIENT)
-    public void onDataPacket(@NotNull NetworkManager network, SPacketUpdateTileEntity packet) {
-        readFromNBT(packet.getNbtCompound());
-    }
-
-    @Override
-    public void handleUpdateTag(@NotNull NBTTagCompound tag) {
-        readFromNBT(tag);
+    protected boolean readFromStream(ByteBuf buffer) {
+        boolean redraw = super.readFromStream(buffer);
+        var data = new PacketBuffer(buffer);
+        var nextTier = HatchTier.of(data.readUnsignedByte());
+        var nextColor = AEColor.VALUES[data.readUnsignedByte()];
+        boolean nextAutoInput = data.readBoolean();
+        boolean nextAutoOutput = data.readBoolean();
+        long inputRate = data.readVarLong();
+        long outputRate = data.readVarLong();
+        var nextMode = HatchMode.VALUES[data.readUnsignedByte()];
+        var input = nextMode.hasInput() ? readSide(data) : null;
+        var output = !nextMode.hasOutput() ? null : nextMode == HatchMode.MIXED && data.readBoolean() ? input : readSide(data);
+        var profile = new ResourceHatchConfiguration(input, output);
+        if (tier != nextTier || !profile.equals(effective)) {
+            if (hatch != null) hatch.invalidate();
+            hatch = null;
+            port = null;
+            fluids = null;
+            adapters.clear();
+            tier = nextTier;
+            mode = nextMode;
+            effective = profile;
+            redraw = true;
+        }
+        if (resourceColor != nextColor) {
+            updateColor(nextColor);
+            redraw = true;
+        }
+        autoInput = nextAutoInput;
+        autoOutput = nextAutoOutput;
+        maxFluidInputRate = inputRate;
+        maxFluidOutputRate = outputRate;
+        return redraw;
     }
 }

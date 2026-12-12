@@ -132,16 +132,26 @@ class HatchConfigurationSyncTest {
             }
         var snapshot = new HatchConfigurationSnapshot(session, 1, profiles);
         var payload = snapshot.encode();
-        int count = (payload.length + HatchConfigurationPacket.CHUNK_BYTES - 1) / HatchConfigurationPacket.CHUNK_BYTES;
-        assertTrue(count > 1);
+        var parts = HatchConfigurationPacket.split(snapshot, payload);
+        assertTrue(parts.length > 1);
         var client = new ClientHatchConfigurations();
         var connection = new Object();
         client.connected(connection);
-        for (int index = count - 1; index > 0; index--) {
-            assertFalse(client.receive(connection, HatchConfigurationPacket.part(snapshot, payload, index)));
-            assertNull(client.view());
+        var bytes = Unpooled.buffer();
+        int transmitted = 0;
+        try {
+            for (int index = parts.length - 1; index >= 0; index--) {
+                parts[index].toBytes(bytes.clear());
+                transmitted += bytes.readableBytes();
+                var decoded = new HatchConfigurationPacket();
+                decoded.fromBytes(bytes);
+                assertNull(client.view());
+                assertEquals(index == 0, client.receive(connection, decoded));
+            }
+        } finally {
+            bytes.release();
         }
-        assertTrue(client.receive(connection, HatchConfigurationPacket.part(snapshot, payload, 0)));
+        assertTrue(transmitted < payload.length);
         assertEquals(snapshot, client.view());
     }
 

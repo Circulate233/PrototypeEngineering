@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.storage.ResourceHatchConfiguration;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
+import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -15,7 +16,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Objects;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,6 +63,58 @@ class ResourceHatchPersistenceTest {
         var list = new NBTTagList();
         list.appendTag(entry);
         return list;
+    }
+
+    @Test
+    void clientReceivesEffectiveLayoutAndSettingsIndependentlyOfStoredStacks() {
+        var profile = new ResourceHatchConfiguration(new ResourceHatchConfiguration.Side(96, Reference2LongMaps.singleton(FIRST, 64L)),
+            new ResourceHatchConfiguration.Side(128, Reference2LongMaps.singleton(SECOND, 1024L)));
+        var tag = base();
+        tag.setTag("EffectiveProfile", HatchConfigurationNbt.resource(profile));
+        tag.setBoolean("AutoInput", true);
+        tag.setLong("MaxFluidInRate", 5000);
+        var source = new ResourceHatchBlockEntity();
+        source.loadTag(tag);
+        var client = new ResourceHatchBlockEntity();
+        var data = Unpooled.buffer();
+        try {
+            source.writeToStream(data);
+            byte[] empty = new byte[data.readableBytes()];
+            data.readBytes(empty);
+            tag.setTag("Input", entries(95, A, 57));
+            source.loadTag(tag);
+            source.writeToStream(data.clear());
+            var full = new byte[data.readableBytes()];
+            data.getBytes(0, full);
+            assertArrayEquals(empty, full);
+            client.readFromStream(data);
+            assertEquals(profile, client.effectiveConfiguration());
+            assertTrue(client.autoInput());
+            assertEquals(source.maxFluidInputRate(), client.maxFluidInputRate());
+            assertNull(Objects.requireNonNull(client.storage().input()).getStack(95));
+            assertEquals(new GenericStack(A, 57), Objects.requireNonNull(source.storage().input()).getStack(95));
+        } finally {
+            data.release();
+        }
+    }
+
+    @Test
+    void computationClientRebuildsStorageOnTierChange() {
+        var source = new ComputationHatchBlockEntity(2);
+        var client = new ComputationHatchBlockEntity();
+        var previous = client.computationHatch().inventory();
+        assertEquals(1, previous.insert(0, A, 1, Actionable.MODULATE));
+        var data = Unpooled.buffer();
+        try {
+            source.writeToStream(data);
+            assertTrue(client.readFromStream(data));
+            assertEquals(source.tier(), client.tier());
+            assertEquals(source.computationHatch().inventory().size(), client.computationHatch().inventory().size());
+            assertEquals(0, previous.insert(0, A, 1, Actionable.MODULATE));
+            assertNull(client.computationHatch().inventory().getStack(0));
+        } finally {
+            data.release();
+        }
     }
 
     @Test

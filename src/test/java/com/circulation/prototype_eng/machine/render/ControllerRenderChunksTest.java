@@ -22,8 +22,10 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Random;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,9 +60,10 @@ class ControllerRenderChunksTest {
         var parts = ControllerRenderChunks.split(snapshot);
         assertTrue(parts.size() > 1);
         var assembler = new ControllerRenderChunks.Assembler();
+        int wireBytes = 0;
         for (int i = parts.size() - 1; i >= 0; i--) {
             var part = parts.get(i);
-            assertTrue(part.bytes().length <= 16384);
+            assertTrue(part.bytes().length <= ControllerRenderChunks.CHUNK_BYTES);
             var tag = new NBTTagCompound();
             tag.setTag("Display", part.display().encode());
             tag.setTag("Render", part.encode());
@@ -71,7 +74,10 @@ class ControllerRenderChunksTest {
                 var restored = new SPacketUpdateTileEntity();
                 restored.readPacketData(buffer);
                 var nbt = restored.getNbtCompound();
-                var received = ControllerRenderChunks.Part.decode(ControllerDisplayData.decode(nbt.getCompoundTag("Display")), nbt.getCompoundTag("Render"));
+                var payload = nbt.getCompoundTag("Render");
+                wireBytes += payload.getByteArray(payload.hasKey("Gzip") ? "Gzip" : "Bytes").length;
+                var received = ControllerRenderChunks.Part.decode(ControllerDisplayData.decode(nbt.getCompoundTag("Display")), payload);
+                assertArrayEquals(part.bytes(), received.bytes());
                 var complete = assembler.receive(received);
                 if (i > 0) {
                     assertNull(complete);
@@ -81,8 +87,49 @@ class ControllerRenderChunksTest {
                 buffer.release();
             }
         }
+        assertTrue(wireBytes < parts.getFirst().totalBytes());
         assertNull(assembler.receive(parts.getFirst()));
         assertTrue(assembler.current(snapshot));
+    }
+
+    @Test
+    void compressedTailUsesTheExactRawSizeAndRejectsCorruptOrAmbiguousFrames() {
+        var source = snapshot(1, 1, 0, 1);
+        var raw = new byte[ControllerRenderChunks.CHUNK_BYTES / 2];
+        int total = ControllerRenderChunks.CHUNK_BYTES + raw.length;
+        var part = new ControllerRenderChunks.Part(source.display(), source.catalog(), total, 1, raw);
+        var frame = part.encode();
+        assertTrue(frame.hasKey("Gzip"));
+        assertFalse(frame.hasKey("Bytes"));
+        assertArrayEquals(raw, ControllerRenderChunks.Part.decode(source.display(), frame).bytes());
+        for (int size : new int[]{total - 1, total + 1, Integer.MAX_VALUE}) {
+            var invalid = frame.copy();
+            invalid.setInteger("Total", size);
+            assertThrows(IllegalArgumentException.class, () -> ControllerRenderChunks.Part.decode(source.display(), invalid));
+        }
+        var outside = frame.copy();
+        outside.setInteger("Index", Integer.MAX_VALUE);
+        assertThrows(IllegalArgumentException.class, () -> ControllerRenderChunks.Part.decode(source.display(), outside));
+        var ambiguous = frame.copy();
+        ambiguous.setByteArray("Bytes", raw);
+        assertThrows(IllegalArgumentException.class, () -> ControllerRenderChunks.Part.decode(source.display(), ambiguous));
+        var compressed = frame.getByteArray("Gzip");
+        compressed[compressed.length - 1] ^= 1;
+        assertThrows(IllegalArgumentException.class, () -> ControllerRenderChunks.Part.decode(source.display(), frame));
+    }
+
+    @Test
+    void incompressiblePayloadKeepsTheOriginalWireFormatRegardlessOfGzipMagic() {
+        var source = snapshot(1, 1, 0, 1);
+        var raw = new byte[ControllerRenderChunks.CHUNK_BYTES];
+        new Random(412L).nextBytes(raw);
+        raw[0] = 0x1f;
+        raw[1] = (byte) 0x8b;
+        var part = new ControllerRenderChunks.Part(source.display(), source.catalog(), raw.length, 0, raw);
+        var frame = part.encode();
+        assertTrue(frame.hasKey("Bytes"));
+        assertFalse(frame.hasKey("Gzip"));
+        assertArrayEquals(raw, ControllerRenderChunks.Part.decode(source.display(), frame).bytes());
     }
 
     @Test
@@ -91,9 +138,11 @@ class ControllerRenderChunksTest {
         var parts = ControllerRenderChunks.split(initial);
         var assembler = new ControllerRenderChunks.Assembler();
         assertNull(assembler.receive(parts.getFirst()));
-        var conflictTag = parts.getFirst().encode().copy();
-        var bytes = conflictTag.getByteArray("Bytes");
+        var conflictTag = parts.getFirst().encode();
+        conflictTag.removeTag("Gzip");
+        var bytes = parts.getFirst().bytes().clone();
         bytes[bytes.length - 1] ^= 1;
+        conflictTag.setByteArray("Bytes", bytes);
         var conflicting = ControllerRenderChunks.Part.decode(initial.display(), conflictTag);
         assertThrows(IllegalArgumentException.class, () -> assembler.receive(conflicting));
         for (var part : parts) assertNull(assembler.receive(part));

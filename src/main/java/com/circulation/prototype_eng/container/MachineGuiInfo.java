@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
+import com.circulation.prototype_eng.network.PayloadGzip;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -19,6 +20,7 @@ import java.util.Objects;
 
 public final class MachineGuiInfo implements PacketWritable {
     private static final int MAX_BYTES = 64 * 1024;
+    private static final int GZIP = 1 << 17;
     public static final MachineGuiInfo EMPTY = new MachineGuiInfo(new byte[0]);
     private final byte[] encoded;
     private final List<ITextComponent> lines;
@@ -31,11 +33,17 @@ public final class MachineGuiInfo implements PacketWritable {
     @SuppressWarnings("unused") // AE2 GuiSync constructs its client value from the packet.
     public MachineGuiInfo(ByteBuf data) {
         var packet = new PacketBuffer(data);
-        int length = packet.readVarInt();
-        if (length < 0 || length > MAX_BYTES || length > packet.readableBytes())
+        int header = packet.readVarInt();
+        boolean compressed = (header & GZIP) != 0;
+        int length = header & ~GZIP;
+        if (length < 0 || length > MAX_BYTES)
             throw new IllegalArgumentException("Invalid machine GUI information size: " + length);
-        this.encoded = new byte[length];
-        packet.readBytes(encoded);
+        int size = compressed ? packet.readVarInt() : length;
+        if (size > packet.readableBytes() || compressed && (size <= 0 || size >= length))
+            throw new IllegalArgumentException("Invalid machine GUI payload size: " + size);
+        byte[] bytes = new byte[size];
+        packet.readBytes(bytes);
+        this.encoded = compressed ? PayloadGzip.decompress(bytes, length) : bytes;
         if (length == 0) {
             this.lines = List.of();
         } else {
@@ -81,8 +89,13 @@ public final class MachineGuiInfo implements PacketWritable {
 
     @Override
     public void writeToPacket(ByteBuf data) {
-        new PacketBuffer(data).writeVarInt(encoded.length);
-        data.writeBytes(encoded);
+        var packet = new PacketBuffer(data);
+        byte[] payload = PayloadGzip.compress(encoded);
+        if (payload != encoded) {
+            packet.writeVarInt(GZIP | encoded.length);
+            packet.writeVarInt(payload.length);
+        } else packet.writeVarInt(encoded.length);
+        packet.writeBytes(payload);
     }
 
     @Override

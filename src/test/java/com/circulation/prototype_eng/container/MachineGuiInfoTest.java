@@ -1,10 +1,12 @@
 package com.circulation.prototype_eng.container;
 
+import ae2.text.TextComponents;
 import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import io.netty.buffer.Unpooled;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
@@ -18,9 +20,61 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineGuiInfoTest {
+    @Test
+    void compressesLargeTextOnlyAtSendTimeAndKeepsFollowingGuiFieldsAligned() {
+        checkTransfer(2047, 1, false);
+        checkTransfer(2048, 1, true);
+        checkTransfer(8192, 8, true);
+    }
+
+    private static void checkTransfer(int lineBytes, int rows, boolean compressed) {
+        var packet = new PacketBuffer(Unpooled.buffer());
+        try {
+            var sample = "x".repeat(256);
+            TextComponents.writeToPacket(packet, new TextComponentString(sample));
+            int overhead = packet.readableBytes() - sample.length();
+            packet.clear();
+            var line = new TextComponentString("x".repeat(lineBytes - overhead));
+            var id = new ResourceLocation("test", "gui_info_compression");
+            var type = MachineType.builder(id, () -> "test.gui", id)
+                .onEvent(MachineGuiInfoEvent.class, event -> {
+                    for (int i = 0; i < rows; i++) event.addLine(line);
+                }).build();
+            var machine = new MachineInstance();
+            var info = MachineGuiInfo.capture(type, machine, null, MachineGuiInfo.EMPTY);
+            info.writeToPacket(packet);
+            assertSame(info, MachineGuiInfo.capture(type, machine, null, info));
+            int rawSize = lineBytes * rows;
+            int header = packet.readVarInt();
+            if (compressed) assertTrue(packet.writerIndex() < rawSize);
+            else assertEquals(rawSize, header);
+
+            packet.readerIndex(0);
+            MachineGuiInfo.EMPTY.writeToPacket(packet);
+            var decoded = new MachineGuiInfo(packet);
+            assertEquals(info, decoded);
+            assertEquals(rows, decoded.lines().size());
+            assertEquals(line, decoded.lines().getLast());
+            assertEquals(MachineGuiInfo.EMPTY, new MachineGuiInfo(packet));
+            assertFalse(packet.isReadable());
+
+            if (compressed) {
+                int end = packet.writerIndex();
+                packet.clear();
+                packet.writeVarInt(header + 1);
+                packet.writerIndex(end);
+                assertThrows(IllegalArgumentException.class, () -> new MachineGuiInfo(packet));
+            }
+        } finally {
+            packet.release();
+        }
+    }
+
     @Test
     void publishesOrderedTextResultsAndOnlyChangesWhenTheWireContentChanges() {
         var id = new ResourceLocation("test", "gui_transport");

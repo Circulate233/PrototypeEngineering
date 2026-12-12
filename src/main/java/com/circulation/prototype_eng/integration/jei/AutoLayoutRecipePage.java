@@ -18,6 +18,7 @@ import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.localization.JeiText;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import mcp.MethodsReturnNonnullByDefault;
@@ -31,12 +32,10 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 import javax.annotation.ParametersAreNonnullByDefault;
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.function.Function;
 
-/**
- * Material pages with complete, font-measured explanations, following MMCE.
- */
 @SideOnly(Side.CLIENT)
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
@@ -44,6 +43,9 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
     private static final int WIDTH = 174;
     private static final int STRIDE = 18;
     private static final JeiVisuals.Texture EMPTY_SLOT = new JeiVisuals.Texture(JeiVisuals.texture("item_module/plaid_base"), 18, 18);
+    private static final JeiVisuals.Progress LEFT = JeiVisuals.Progress.module(JeiVisuals.Module.LEFT, JeiVisuals.Direction.LEFT);
+    private static final JeiVisuals.Progress RIGHT = JeiVisuals.Progress.module(JeiVisuals.Module.RIGHT, JeiVisuals.Direction.RIGHT);
+    private final Int2ObjectOpenHashMap<Geometry> geometries = new Int2ObjectOpenHashMap<>(2);
     private final RecipeInformationLayout.Font font;
     private final JeiRenderOptions options;
     private final boolean showArrow;
@@ -103,10 +105,10 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
     }
 
     private static List<JeiSlot> slots(int count, int columns, int x, int y) {
-        var result = new ObjectArrayList<JeiSlot>();
+        var result = new JeiSlot[count];
         for (int i = 0; i < count; i++)
-            result.add(new JeiSlot(x + i % columns * STRIDE, y + i / columns * STRIDE, 18, 18, 1, JeiVisuals.AUTOMATIC));
-        return result;
+            result[i] = new JeiSlot(x + i % columns * STRIDE, y + i / columns * STRIDE, 18, 18, 1, JeiVisuals.AUTOMATIC);
+        return List.of(result);
     }
 
     private static int columns(int count, int limit) {
@@ -126,7 +128,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
     }
 
     private Data measure(RecipePool pool, Function<MachineRecipe, JeiRecipeDisplay> describe, boolean singleInput) {
-        var information = new Reference2ObjectOpenHashMap<JeiRecipeDisplay, RecipeInformationLayout>();
+        var information = new Reference2ObjectOpenHashMap<JeiRecipeDisplay, RecipeInformationLayout>(pool.recipes().size());
         int contentBottom = 21;
         int maximumInputs = 0;
         int maximumOutputs = 0;
@@ -168,6 +170,10 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
     }
 
     private Geometry geometry(int inputCount, int outputCount, boolean singleInput) {
+        // The same category may change between single-input and general layout on reload.
+        int key = (inputCount << 8) | (outputCount << 1) | (singleInput ? 1 : 0);
+        var cached = geometries.get(key);
+        if (cached != null) return cached;
         int inputColumns = columns(inputCount, singleInput ? 1 : 4);
         int outputColumns = columns(outputCount, singleInput ? 6 : 4);
         int inputHeight = rows(inputCount, inputColumns) * STRIDE;
@@ -177,10 +183,12 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
         int width = (inputColumns + outputColumns) * STRIDE + gap;
         int x = (WIDTH - width) / 2;
         int arrowX = x + inputColumns * STRIDE + 3;
-        return new Geometry(slots(inputCount, inputColumns, x, 3 + (height - inputHeight) / 2),
+        var geometry = new Geometry(slots(inputCount, inputColumns, x, 3 + (height - inputHeight) / 2),
             slots(outputCount, outputColumns, x + inputColumns * STRIDE + gap, 3 + (height - outputHeight) / 2),
             showArrow ? List.of(new JeiRecipeDecorator.Placement(arrowX, 3 + (height - STRIDE) / 2,
-                JeiVisuals.Progress.module(JeiVisuals.Module.RIGHT, JeiVisuals.Direction.RIGHT))) : List.of(), 3 + height + 6);
+                RIGHT)) : List.of(), 3 + height + 6);
+        geometries.put(key, geometry);
+        return geometry;
     }
 
     /**
@@ -219,8 +227,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             throw new IllegalArgumentException("Default JEI page received a foreign wrapper");
         }
         if (!recipe.isCurrent()) return;
-        recipe.layout = layout;
-        recipe.refresh(true);
+        recipe.refresh(layout, true);
+        if (recipe.panels.pageCount() > 1) recipe.activeLayout = new WeakReference<>(layout);
         layout.setRecipeId(recipe.pool().id().getNamespace(), recipe.recipe().id());
     }
 
@@ -270,10 +278,12 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
         private final Data captured;
         private final RecipePanelLayout panels;
         private final RecipeInformationLayout explanation;
-        private final List<Geometry> geometries;
+        private List<List<JeiRecipeDisplay.Resource>> inputs;
+        private List<List<JeiRecipeDisplay.Resource>> outputs;
         private Geometry geometry;
         private int panel;
-        private IRecipeLayout layout;
+        // The recipe registry outlives every screen and its slot renderers.
+        private @Nullable WeakReference<IRecipeLayout> activeLayout;
 
         public AutoLayoutRecipe(AutoLayoutRecipePage owner, MachineRecipe recipe, JeiRecipeDisplay display,
                                 JeiRecipeIngredients ingredients) {
@@ -287,22 +297,25 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             this.captured = captured;
             panels = new RecipePanelLayout(display, owner.renderOptions(), ingredients, inputCapacity(captured.singleInput),
                 outputCapacity(captured.singleInput), captured.singleInput);
-            geometries = new ObjectArrayList<>(panels.pageCount());
-            for (int i = 0; i < panels.pageCount(); i++)
-                geometries.add(owner.geometry(panels.inputGroups(i).size(), panels.outputGroups(i).size(), captured.singleInput));
-            geometry = geometries.getFirst();
             explanation = captured.information.get(display);
+            selectPanel();
         }
 
-        private void refresh(boolean initialize) {
+        private void selectPanel() {
+            inputs = panels.inputGroups(panel);
+            outputs = panels.outputGroups(panel);
+            geometry = owner.geometry(inputs.size(), outputs.size(), captured.singleInput);
+        }
+
+        private void refresh(@Nullable IRecipeLayout layout, boolean initialize) {
             var previous = geometry;
-            geometry = geometries.get(panel);
+            if (!initialize) selectPanel();
             if (layout != null) {
                 if (initialize)
                     ingredients().initialize(layout, geometry.inputs, geometry.outputs, owner.renderOptions());
                 else
                     ingredients().reposition(layout, previous.inputs.size() + previous.outputs.size(), geometry.inputs, geometry.outputs, owner.renderOptions());
-                ingredients().showGroups(layout, panels.inputGroups(panel), panels.outputGroups(panel),
+                ingredients().showGroups(layout, inputs, outputs,
                     geometry.inputs.size(), geometry.outputs.size());
                 int energySlot = 0;
                 var elements5 = explanation.paragraphs();
@@ -351,8 +364,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 var decoration = geometry.decorations.get(index);
                 decoration.draw(minecraft, this);
             }
-            resources(minecraft, panels.inputGroups(panel), geometry.inputs);
-            resources(minecraft, panels.outputGroups(panel), geometry.outputs);
+            resources(minecraft, inputs, geometry.inputs);
+            resources(minecraft, outputs, geometry.outputs);
             for (var slot : explanation.icons())
                 EMPTY_SLOT.draw(minecraft, slot.x(), geometry.informationY + slot.y(), 18, 18);
             for (int i = 0; i < explanation.environment().size(); i++)
@@ -373,9 +386,9 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 }
             }
             if (panels.pageCount() > 1) {
-                JeiVisuals.Progress.module(JeiVisuals.Module.LEFT, JeiVisuals.Direction.LEFT).drawProgress(minecraft, 2, captured.footerTop,
+                LEFT.drawProgress(minecraft, 2, captured.footerTop,
                     mouseX >= 0 && mouseX < 22 && mouseY >= captured.footerTop && mouseY < captured.height ? 1 : 0);
-                JeiVisuals.Progress.module(JeiVisuals.Module.RIGHT, JeiVisuals.Direction.RIGHT).drawProgress(minecraft, WIDTH - 20, captured.footerTop,
+                RIGHT.drawProgress(minecraft, WIDTH - 20, captured.footerTop,
                     mouseX >= WIDTH - 22 && mouseX < WIDTH && mouseY >= captured.footerTop && mouseY < captured.height ? 1 : 0);
                 var pageText = JeiText.Page.getLocal(panel + 1, panels.pageCount());
                 minecraft.fontRenderer.drawString(pageText, (WIDTH - minecraft.fontRenderer.getStringWidth(pageText)) / 2,
@@ -395,11 +408,11 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
         @Override
         public List<String> getTooltipStrings(int mouseX, int mouseY) {
             if (!isCurrent()) return ObjectArrayList.of();
-            var fallback = resourceTooltip(panels.inputGroups(panel), geometry.inputs, mouseX, mouseY);
+            var fallback = resourceTooltip(inputs, geometry.inputs, mouseX, mouseY);
             if (!fallback.isEmpty()) {
                 return fallback;
             }
-            fallback = resourceTooltip(panels.outputGroups(panel), geometry.outputs, mouseX, mouseY);
+            fallback = resourceTooltip(outputs, geometry.outputs, mouseX, mouseY);
             if (!fallback.isEmpty()) {
                 return fallback;
             }
@@ -413,8 +426,8 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             for (int i = 0; i < resources.size(); i++) {
                 var row = resources.get(i).getFirst();
                 var slot = slots.get(i);
-                if (!ingredients().supports(row) && mouseX >= slot.x() && mouseX < slot.x() + slot.width()
-                    && mouseY >= slot.y() && mouseY < slot.y() + slot.height()) {
+                if (mouseX >= slot.x() && mouseX < slot.x() + slot.width()
+                    && mouseY >= slot.y() && mouseY < slot.y() + slot.height() && !ingredients().supports(row)) {
                     var tooltip = new ObjectArrayList<>(JeiRecipeIngredients.tooltip(row));
                     tooltip.add(JeiText.UnsupportedIngredient.getLocal());
                     if (ingredients().queryConflict(row)) {
@@ -426,7 +439,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                     return tooltip;
                 }
             }
-            return ObjectArrayList.of();
+            return List.of();
         }
 
         @Override
@@ -441,7 +454,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
             } else {
                 return false;
             }
-            refresh(false);
+            refresh(activeLayout == null ? null : activeLayout.get(), false);
             return true;
         }
 
@@ -451,7 +464,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                 return false;
             }
             panel = Math.floorMod(panel + (scrollDelta > 0 ? -1 : 1), panels.pageCount());
-            refresh(false);
+            refresh(activeLayout == null ? null : activeLayout.get(), false);
             return true;
         }
     }

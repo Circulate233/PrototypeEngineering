@@ -2,15 +2,13 @@ package com.circulation.prototype_eng.network.clientbound;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.network.ConnectionClientboundPacket;
+import com.circulation.prototype_eng.network.PayloadGzip;
 import com.circulation.prototype_eng.storage.HatchConfigurationSnapshot;
 import io.netty.buffer.ByteBuf;
 
 import java.util.Arrays;
 import java.util.UUID;
 
-/**
- * Each 16 KiB message is below vanilla's actual 1 MiB S2C custom-payload limit.
- */
 public final class HatchConfigurationPacket extends ConnectionClientboundPacket {
     public static final int CHUNK_BYTES = 16 * 1024;
     private UUID session;
@@ -27,13 +25,20 @@ public final class HatchConfigurationPacket extends ConnectionClientboundPacket 
         this.sequence = sequence;
         this.totalBytes = totalBytes;
         this.index = index;
-        this.bytes = bytes;
-        validate();
+        if (bytes == null || bytes.length != expectedLength())
+            throw new IllegalArgumentException("Invalid hatch configuration chunk size");
+        this.bytes = PayloadGzip.compress(bytes);
+    }
+
+    public static HatchConfigurationPacket[] split(HatchConfigurationSnapshot snapshot, byte[] payload) {
+        var parts = new HatchConfigurationPacket[Math.ceilDiv(payload.length, CHUNK_BYTES)];
+        for (int i = 0; i < parts.length; i++) parts[i] = part(snapshot, payload, i);
+        return parts;
     }
 
     public static HatchConfigurationPacket part(HatchConfigurationSnapshot snapshot, byte[] payload, int index) {
         return new HatchConfigurationPacket(snapshot.session(), snapshot.revision(), payload.length, index,
-            Arrays.copyOfRange(payload, index * CHUNK_BYTES, Math.min(payload.length, (index + 1) * CHUNK_BYTES)));
+            payload.length <= CHUNK_BYTES ? payload : Arrays.copyOfRange(payload, index * CHUNK_BYTES, Math.min(payload.length, (index + 1) * CHUNK_BYTES)));
     }
 
     public UUID session() {
@@ -57,13 +62,15 @@ public final class HatchConfigurationPacket extends ConnectionClientboundPacket 
     }
 
     public byte[] bytes() {
-        return bytes;
+        int expected = expectedLength();
+        return bytes.length == expected ? bytes : PayloadGzip.decompress(bytes, expected);
     }
 
-    private void validate() {
+    private int expectedLength() {
         if (session == null || sequence < 0 || totalBytes <= 0 || totalBytes > HatchConfigurationSnapshot.MAX_BYTES
-            || index < 0 || index >= chunks() || bytes == null || bytes.length != Math.min(CHUNK_BYTES, totalBytes - index * CHUNK_BYTES))
+            || index < 0 || index >= chunks())
             throw new IllegalArgumentException("Invalid hatch configuration chunk bounds");
+        return Math.min(CHUNK_BYTES, totalBytes - index * CHUNK_BYTES);
     }
 
     @Override
@@ -74,23 +81,26 @@ public final class HatchConfigurationPacket extends ConnectionClientboundPacket 
         sequence = buffer.readLong();
         totalBytes = buffer.readInt();
         index = buffer.readInt();
+        int expected = expectedLength();
         int length = buffer.readInt();
-        if (length < 0 || length > CHUNK_BYTES || length != buffer.readableBytes())
+        int size = buffer.readableBytes();
+        if (size == 0 || (length < 0 ? length != -size : length != size || length != expected))
             throw new IllegalArgumentException("Invalid hatch configuration chunk length");
-        bytes = new byte[length];
-        buffer.readBytes(bytes);
-        validate();
+        var encoded = new byte[size];
+        buffer.readBytes(encoded);
+        bytes = length < 0 ? PayloadGzip.decompress(encoded, expected) : encoded;
     }
 
     @Override
     protected void write(ByteBuf buffer) {
-        validate();
+        int expected = expectedLength();
         buffer.writeLong(session.getMostSignificantBits());
         buffer.writeLong(session.getLeastSignificantBits());
         buffer.writeLong(sequence);
         buffer.writeInt(totalBytes);
         buffer.writeInt(index);
-        buffer.writeInt(bytes.length);
+        // A negative length marks gzip. The validated part index determines the exact original size.
+        buffer.writeInt(bytes.length == expected ? bytes.length : -bytes.length);
         buffer.writeBytes(bytes);
     }
 

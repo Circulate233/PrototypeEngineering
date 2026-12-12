@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputatio
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.storage.ImmutableResourceAmounts;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -22,6 +23,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
+
+import static com.circulation.prototype_eng.recipe.requirement.ResourceRequirementSystem.addChecked;
 
 /**
  * Independent quantitative facts; no process, hatches, context, authorization or reservation.
@@ -37,13 +40,14 @@ class ResourceComputation implements RecipePureComputation {
     private final List<AEKey2LongMap> sourceAmounts;
     private final int hatchCount;
     private final RecipeProcess.Tick tick;
-    private final AEKey2LongMap available = new AEKeyLinkedOpenHashMap(6);
-    private final AEKey2LongMap consumed = new AEKeyLinkedOpenHashMap(6);
-    private final AEKey2LongMap produced = new AEKeyLinkedOpenHashMap(6);
-    private final AEKey2LongMap checkedInputs = new AEKeyLinkedOpenHashMap(6);
-    private final AEKey2LongMap checkedOutputs = new AEKeyLinkedOpenHashMap(6);
-    private final AEKey2LongMap randomOutputs = new AEKeyLinkedOpenHashMap(6);
-    private final ObjectArrayList<List<AEKey>> dynamic = new ObjectArrayList<>();
+    private final long checkTimes;
+    private AEKey2LongMap available;
+    private AEKey2LongMap consumed;
+    private AEKey2LongMap produced;
+    private AEKey2LongMap checkedInputs;
+    private AEKey2LongMap checkedOutputs;
+    private AEKey2LongMap randomOutputs;
+    private List<List<AEKey>> dynamic;
     @Nullable
     private BinomialSampler.Cursor chanceDraw;
     @Nullable
@@ -62,7 +66,6 @@ class ResourceComputation implements RecipePureComputation {
     private long guaranteed;
     private boolean chanceReady;
     private boolean randomReady;
-    private boolean merged;
     private boolean complete;
     @Nullable
     private ResourceComputation cached;
@@ -92,13 +95,26 @@ class ResourceComputation implements RecipePureComputation {
         this.cached = cached;
         this.hatchCount = hatchCount;
         this.tick = tick;
+        this.checkTimes = Math.max(parallelism, ChanceMath.maxTimes(parallelism, chance));
     }
 
-    private static void addChecked(AEKey2LongMap amounts, AEKey key, long amount) {
-        if (amount > Long.MAX_VALUE - amounts.getLong(key)) {
-            throw new ArithmeticException("long overflow");
-        }
-        amounts.addTo(key, amount);
+    private void prepareQuantities() {
+        boolean dynamicGroups = stage == RecipeStage.START && !payload.dynamicInputs().isEmpty();
+        boolean grouped = dynamicGroups || stage == RecipeStage.START && !payload.fuzzyInputs().isEmpty();
+        boolean aggregate = payload.inputAllocation() == InputAllocation.SPLITTABLE || grouped;
+        var pool = stage == RecipeStage.END ? payload.randomOutputs() : null;
+        boolean random = times > 0 && pool != null && pool.hasOutputs();
+        boolean input = aggregate && !inputs().isEmpty();
+        boolean output = !outputs().isEmpty();
+        var empty = ImmutableResourceAmounts.empty();
+        available = sourceAmounts.isEmpty() ? empty : new AEKeyLinkedOpenHashMap(6);
+        dynamic = dynamicGroups ? new ObjectArrayList<>() : List.of();
+        consumed = times > 0 && input ? new AEKeyLinkedOpenHashMap(1) : empty;
+        produced = times > 0 && output || random ? new AEKeyLinkedOpenHashMap(1) : empty;
+        randomOutputs = random ? new AEKeyLinkedOpenHashMap(1) : empty;
+        // Equal multipliers need only one aggregation. Both readers borrow the completed maps.
+        checkedInputs = times == checkTimes ? consumed : input ? new AEKeyLinkedOpenHashMap(1) : empty;
+        checkedOutputs = times == checkTimes ? produced : output || random ? new AEKeyLinkedOpenHashMap(1) : empty;
     }
 
     boolean matches(ResourceRequirement payload, RecipeStage stage, long seed, String salt, int parallelism,
@@ -111,6 +127,7 @@ class ResourceComputation implements RecipePureComputation {
     }
 
     private boolean compatiblePayload(ResourceRequirement current) {
+        if (payload == current) return true;
         var originalPool = payload.randomOutputs();
         var currentPool = current.randomOutputs();
         return payload.voidExcessOutputs() == current.voidExcessOutputs() && payload.chance().equals(current.chance())
@@ -128,6 +145,7 @@ class ResourceComputation implements RecipePureComputation {
     private boolean provePayload(RecipeWorkBudget budget) {
         while (cached != null && payloadPhase < 7) {
             var original = cached.payload;
+            if (original == payload) return true;
             if (payloadPhase < 4 || payloadPhase == 6) {
                 List<?> before = switch (payloadPhase) {
                     case 0 -> original.inputs();
@@ -283,7 +301,7 @@ class ResourceComputation implements RecipePureComputation {
             sourceEntries = null;
             source++;
         }
-        while (quantityPhase < 4) {
+        while (quantityPhase < (times == checkTimes ? 2 : 4)) {
             if (quantityPhase % 2 == 0 && payload.inputAllocation() != InputAllocation.SPLITTABLE
                 && (stage != RecipeStage.START || payload.fuzzyInputs().isEmpty() && payload.dynamicInputs().isEmpty())) {
                 if (!budget.take()) return false;
@@ -292,33 +310,32 @@ class ResourceComputation implements RecipePureComputation {
                 quantityPhase++;
                 continue;
             }
-            var inputs = inputs();
-            var outputs = outputs();
-            var stacks = quantityPhase % 2 == 0 ? inputs : outputs;
+            var stacks = quantityPhase % 2 == 0 ? inputs() : outputs();
             var target = switch (quantityPhase) {
                 case 0 -> consumed;
                 case 1 -> produced;
                 case 2 -> checkedInputs;
                 default -> checkedOutputs;
             };
-            long count = quantityPhase < 2 ? times : checkTimes();
-            while (count > 0 && stack < stacks.size()) {
+            long count = quantityPhase < 2 ? times : checkTimes;
+            if (count == 0 || stacks.isEmpty()) {
+                quantityPhase++;
+                continue;
+            }
+            while (stack < stacks.size()) {
                 if (!budget.take()) {
                     return false;
                 }
                 var value = stacks.get(stack++);
-                // Default/group selection retains its existing aggregate quantity contract.
                 addChecked(target, value.what(), value.amount());
             }
-            if (sourceEntries == null) {
-                sourceEntries = target.object2LongEntrySet().iterator();
-            }
-            while (sourceEntries.hasNext()) {
-                if (!budget.take()) {
-                    return false;
+            if (count != 1) {
+                if (sourceEntries == null) sourceEntries = target.object2LongEntrySet().iterator();
+                while (sourceEntries.hasNext()) {
+                    if (!budget.take()) return false;
+                    var entry = sourceEntries.next();
+                    entry.setValue(ChanceMath.scaleCount(entry.getLongValue(), count));
                 }
-                var entry = sourceEntries.next();
-                entry.setValue(ChanceMath.scaleCount(entry.getLongValue(), count));
             }
             sourceEntries = null;
             stack = 0;
@@ -382,7 +399,7 @@ class ResourceComputation implements RecipePureComputation {
             group++;
         }
         // Merge only once after every draw; incomplete results stay private throughout all slices.
-        if (!merged) {
+        if (!randomOutputs.isEmpty()) {
             if (sourceEntries == null) {
                 sourceEntries = randomOutputs.object2LongEntrySet().iterator();
             }
@@ -392,10 +409,9 @@ class ResourceComputation implements RecipePureComputation {
                 }
                 var entry = sourceEntries.next();
                 addChecked(produced, entry.getKey(), entry.getLongValue());
-                addChecked(checkedOutputs, entry.getKey(), entry.getLongValue());
+                if (times != checkTimes) addChecked(checkedOutputs, entry.getKey(), entry.getLongValue());
             }
             sourceEntries = null;
-            merged = true;
         }
         complete = true;
         return true;
@@ -423,6 +439,7 @@ class ResourceComputation implements RecipePureComputation {
             int extra = chanceDraw.result();
             times = guaranteed > Long.MAX_VALUE - extra ? Long.MAX_VALUE : guaranteed + extra;
         }
+        prepareQuantities();
         chanceReady = true;
         return true;
     }
@@ -444,7 +461,7 @@ class ResourceComputation implements RecipePureComputation {
     }
 
     long checkTimes() {
-        return Math.max(parallelism, ChanceMath.maxTimes(parallelism, chance));
+        return checkTimes;
     }
 
     long times() {

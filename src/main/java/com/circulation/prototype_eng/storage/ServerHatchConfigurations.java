@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.storage;
 import com.circulation.prototype_eng.HatchConfig;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.network.InitNetwork;
+import com.circulation.prototype_eng.network.clientbound.HatchConfigurationPacket;
 import com.circulation.prototype_eng.scheduler.ServerTaskSchedulers;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -54,7 +55,7 @@ public final class ServerHatchConfigurations {
             var publication = current.publication();
             for (int index = 0; index < elements.size(); index++) {
                 var player = elements.get(index);
-                InitNetwork.sendHatchConfiguration(publication.snapshot(), publication.bytes(), player);
+                InitNetwork.sendHatchConfiguration(publication.parts(), player);
             }
         });
     }
@@ -69,7 +70,7 @@ public final class ServerHatchConfigurations {
             if (!current.current() || player.connection != connection
                 || current.server.getPlayerList().getPlayerByUUID(player.getUniqueID()) != player) return;
             var publication = current.publication();
-            InitNetwork.sendHatchConfiguration(publication.snapshot(), publication.bytes(), player);
+            InitNetwork.sendHatchConfiguration(publication.parts(), player);
         });
     }
 
@@ -91,14 +92,14 @@ public final class ServerHatchConfigurations {
         }
 
         private Publication publication() {
-            if (cached == null || cached.snapshot().revision() != HatchConfig.targetRevision()) {
+            if (cached == null || cached.revision() != HatchConfig.targetRevision()) {
                 var snapshot = HatchConfig.snapshot(id);
-                cached = new Publication(snapshot, snapshot.encode());
+                cached = new Publication(snapshot.revision(), HatchConfigurationPacket.split(snapshot, snapshot.encode()));
             }
             return cached;
         }
     }
 
-    private record Publication(HatchConfigurationSnapshot snapshot, byte[] bytes) {
+    private record Publication(long revision, HatchConfigurationPacket[] parts) {
     }
 }

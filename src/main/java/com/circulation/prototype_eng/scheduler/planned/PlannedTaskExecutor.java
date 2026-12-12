@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationTo
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -18,10 +19,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Published collections are read-only by contract; consumers must not modify them.
- * PM's ordered planned execution barriers, separate from coordinator policy. Executors are borrowed,
- * never cancelled or closed here. A stopped result is not an exit proof: retain its Batch until
- * quiescent before retiring owners or releasing uncertain source reservations.
+ * Executors are borrowed. Keep a stopped batch until quiescence before releasing its owners
+ * or reservations. Consumers must not mutate the published results.
  */
 public final class PlannedTaskExecutor {
     private static final PlannedTaskExecutor DIRECT = new PlannedTaskExecutor();
@@ -114,8 +113,8 @@ public final class PlannedTaskExecutor {
     public <T> Batch<T> runPrepare(List<Job<T>> jobs, PlannedDeadline deadline,
                                    Consumer<Batch<T>> beforeDispatch) {
         var entries = new ObjectArrayList<Entry<T>>(jobs.size());
-        for (int i = 0; i < jobs.size(); i++) entries.add(new Entry<>(workers, jobs.get(i)));
-        return run(entries, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS);
+        for (int i = 0; i < jobs.size(); i++) entries.add(new Entry<>(jobs.get(i)));
+        return run(entries, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS, null);
     }
 
     /**
@@ -134,17 +133,18 @@ public final class PlannedTaskExecutor {
     public <T> Batch<T> runOnSourceLanes(List<SourceJob<T>> jobs, PlannedDeadline deadline,
                                          Consumer<Batch<T>> beforeDispatch) {
         var entries = new ObjectArrayList<Entry<T>>(jobs.size());
+        var lanes = mode == DispatchMode.ASYNC ? new ExecutorService[jobs.size()] : null;
         for (int i = 0; i < jobs.size(); i++) {
             var source = jobs.get(i);
-            var lane = mode == DispatchMode.ASYNC ? sourceLanes[laneIndex(source.affinity())] : null;
-            entries.add(new Entry<>(lane, source.job()));
+            if (lanes != null) lanes[i] = sourceLanes[laneIndex(source.affinity())];
+            entries.add(new Entry<>(source.job()));
         }
-        return run(entries, deadline, beforeDispatch, mode != DispatchMode.ASYNC);
+        return run(entries, deadline, beforeDispatch, mode != DispatchMode.ASYNC, lanes);
     }
 
     @SuppressWarnings("DataFlowIssue")
     private <T> Batch<T> run(ObjectList<Entry<T>> entries, PlannedDeadline deadline,
-                             Consumer<Batch<T>> beforeDispatch, boolean synchronous) {
+                             Consumer<Batch<T>> beforeDispatch, boolean synchronous, ExecutorService @Nullable [] lanes) {
         var batch = new Batch<>(entries, deadline, nanoTime, synchronous);
         Reference2ObjectOpenHashMap<PlannedCancellationToken, PlannedCancellationToken.Registration> otherRegistrations = null;
         boolean interrupted = Thread.interrupted();
@@ -163,8 +163,8 @@ public final class PlannedTaskExecutor {
                     if (otherRegistrations == null) otherRegistrations = new Reference2ObjectOpenHashMap<>(2);
                     if (!otherRegistrations.containsKey(other)) otherRegistrations.put(other, other.onCancel(batch::stop));
                 }
-                for (int index9 = 0; index9 < batch.entries.size(); index9++) {
-                    var entry = batch.entries.get(index9);
+                for (int i = 0; i < entries.size(); i++) {
+                    var entry = entries.get(i);
                     if (!batch.accept(entry)) {
                         if (batch.stopReason() != null) break;
                         continue;
@@ -176,7 +176,10 @@ public final class PlannedTaskExecutor {
                                 interrupted = true;
                                 batch.stop(Reason.INTERRUPTED);
                             }
-                        } else entry.executor.execute(() -> batch.execute(entry));
+                        } else {
+                            var executor = lanes == null ? workers : lanes[i];
+                            executor.execute(entry);
+                        }
                     } catch (RuntimeException | Error failure) {
                         batch.rejected(entry, failure);
                     }
@@ -257,7 +260,7 @@ public final class PlannedTaskExecutor {
 
     public static final class Batch<T> {
         private final Object lock = new Object();
-        private final ObjectList<Entry<T>> entries;
+        private ObjectList<Entry<T>> entries;
         private final CountDownLatch terminal = new CountDownLatch(1);
         private final CountDownLatch exited = new CountDownLatch(1);
         private final PlannedDeadline deadline;
@@ -354,6 +357,7 @@ public final class PlannedTaskExecutor {
                     return false;
                 }
                 entry.stage = Stage.QUEUED;
+                if (!synchronous) entry.batch = this;
                 return true;
             }
         }
@@ -533,6 +537,7 @@ public final class PlannedTaskExecutor {
                 return;
             }
             entry.stage = Stage.DONE;
+            entry.batch = null;
             if (--runningOrEligible == 0) {
                 exited.countDown();
             }
@@ -541,29 +546,35 @@ public final class PlannedTaskExecutor {
         private void freezeResults() {
             synchronized (lock) {
                 var copy = new ObjectArrayList<Result<T>>(entries.size());
-                for (int index3 = 0; index3 < entries.size(); index3++) {
-                    var entry = entries.get(index3);
+                for (int i = 0; i < entries.size(); i++) {
+                    var entry = entries.get(i);
                     copy.add(entry.result);
+                    // A cancelled queue item can outlive its entire execution owner.
+                    if (entry.stage == Stage.DONE) entry.job = null;
                 }
-                // Each running wrapper still holds its own entry until physical exit.
-                entries.clear();
+                entries = ObjectLists.emptyList();
                 results = copy;
             }
         }
     }
 
-    private static final class Entry<T> {
-        private final @Nullable ExecutorService executor;
-        private final Job<T> job;
+    private static final class Entry<T> implements Runnable {
+        private Job<T> job;
+        private volatile @Nullable Batch<T> batch;
         private Stage stage = Stage.NEW;
         @Nullable
         private Thread thread;
         @Nullable
         private Result<T> result;
 
-        private Entry(@Nullable ExecutorService executor, Job<T> job) {
-            this.executor = executor;
+        private Entry(Job<T> job) {
             this.job = job;
+        }
+
+        @Override
+        public void run() {
+            var owner = batch;
+            if (owner != null) owner.execute(this);
         }
     }
 }

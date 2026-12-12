@@ -153,7 +153,7 @@ public final class ContainerResearchOverview extends AEBaseContainer {
     }
 
     private void sendOverview(EntityPlayerMP actor, ResearchOverviewPacket packet) {
-        InitNetwork.sendResearchView(actor, ResearchViewPacket.OVERVIEW, windowId, buffer -> {
+        InitNetwork.sendResearchView(actor, ResearchViewPacket.OVERVIEW, windowId, packet.reset(), buffer -> {
             var data = new PacketBuffer(buffer);
             data.writeVarLong(contextSequence);
             packet.writeToPacket(data);

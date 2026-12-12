@@ -45,9 +45,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Iterator;
 import java.util.List;
 
-/**
- * PM's ordered multi-container resource IO, reserving actual quantities instead of simulating twice.
- */
 public final class ResourceRequirementSystem implements RecipeRequirementSystem<ResourceRequirement> {
     static RequirementTransaction checkPresence(RecipeProcess process, ResourceLocation id, ResourceRequirement resources) {
         var inputs = resources.inputs();
@@ -60,7 +57,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             inputs = selection.inputs();
         }
         var result = preflight(hatches, inputs, 1, resources.inputAllocation(), RecipeStage.START,
-            new AEKeyLinkedOpenHashMap(0), !inputs.isEmpty(), false, false, id.toString());
+            ImmutableResourceAmounts.empty(), !inputs.isEmpty(), false, false, id.toString());
         return new ReservedRequirement(result, List.of());
     }
 
@@ -87,8 +84,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             String id = requirement.id().toString();
             int parallelism = batched ? 1 : RecipeParallelism.effective(process);
             double chance = payload.chance().effective(process);
-            String salt = "resource:" + process.requirementPath() + ":" + stage
-                + (stage == RecipeStage.TICK ? ":" + process.state().successfulTicks() : "");
+            String salt = chance == 100 && !randomOutputs ? "" : salt(process, stage);
             long times = chance == 100 ? parallelism
                 : ChanceMath.sampleTimes(process.random(salt), parallelism, chance, process.probabilityTuning());
             long checkTimes = Math.max(parallelism, ChanceMath.maxTimes(parallelism, chance));
@@ -99,18 +95,22 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                 }
                 inputs = selection.inputs();
             }
-            var consumed = payload.inputAllocation() == InputAllocation.SPLITTABLE
-                ? scaled(inputs, times) : new AEKeyLinkedOpenHashMap(6);
-            var produced = scaled(outputs, times);
+            var consumed = !inputs.isEmpty() && payload.inputAllocation() == InputAllocation.SPLITTABLE
+                ? scaled(inputs, times) : ImmutableResourceAmounts.empty();
+            boolean needsOutput = !outputs.isEmpty() || randomOutputs;
+            var produced = needsOutput ? scaled(outputs, times) : ImmutableResourceAmounts.empty();
             AEKey2LongMap random = null;
             if (randomOutputs) {
-                random = new AEKeyLinkedOpenHashMap(6);
-                randomOutputs(process, pool, salt, times, random);
-                merge(produced, random);
+                if (times == checkTimes) {
+                    randomOutputs(process, pool, salt, times, produced);
+                } else {
+                    random = new AEKeyLinkedOpenHashMap(1);
+                    randomOutputs(process, pool, salt, times, random);
+                    merge(produced, random);
+                }
             }
-            boolean needsOutput = !outputs.isEmpty() || randomOutputs;
             if (times != checkTimes) {
-                var checkedOutputs = scaled(outputs, checkTimes);
+                var checkedOutputs = needsOutput ? scaled(outputs, checkTimes) : ImmutableResourceAmounts.empty();
                 if (random != null) {
                     merge(checkedOutputs, random);
                 }
@@ -147,11 +147,12 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         }
     }
 
-    /**
-     * PM's conservative fixed-quantity check, with real temporary holds covering shared slots/keys.
-     * Release these before actual reservations: checks do not consume resources and can be shared by
-     * later requirements. Exact execution still reserves afresh, so an intervening change cannot overdraw.
-     */
+    private static String salt(RecipeProcess process, RecipeStage stage) {
+        return "resource:" + process.requirementPath() + ":" + stage
+            + (stage == RecipeStage.TICK ? ":" + process.state().successfulTicks() : "");
+    }
+
+    /** Temporary holds protect shared slots during the capacity check and must be released before actual reservations. */
     private static ProcessResult preflight(List<? extends ResourceHatch> hatches, List<GenericStack> inputs,
                                            long times, InputAllocation allocation, RecipeStage stage,
                                            AEKey2LongMap outputs, boolean needsInput,
@@ -176,8 +177,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
     private static ProcessResult reserveAllocated(List<? extends ResourceHatch> hatches, List<GenericStack> inputs,
                                                   long times, InputAllocation allocation, RecipeStage stage,
                                                   String id, List<ResourceReservation> reservations) {
-        var cursor = new ReservationCursor(hatches, new AEKeyLinkedOpenHashMap(6), true,
-            !inputs.isEmpty(), false, id);
+        if (inputs.isEmpty()) return ProcessResult.SUCCESS;
+        var cursor = new ReservationCursor(hatches, ImmutableResourceAmounts.empty(), true, false, id);
         cursor.allocate(inputs, times, allocation, stage);
         if (!cursor.advance(new RecipeWorkBudget(Long.MAX_VALUE), reservations))
             throw new IllegalStateException("Unbounded input allocation did not finish");
@@ -193,6 +194,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             var stack = stacks.get(index2);
             addChecked(amounts, stack.what(), stack.amount());
         }
+        if (times == 1) return amounts;
         for (var entry : amounts.object2LongEntrySet()) {
             entry.setValue(ChanceMath.scaleCount(entry.getLongValue(), times));
         }
@@ -211,17 +213,22 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             return;
         }
         if (pool.pickCount() >= pool.candidates().size()) {
-            // Every positive-weight entry is certain; avoid one sampling/allocation pass per parallel.
-            var stacks = new ObjectArrayList<GenericStack>(pool.candidates().size());
-            var elements = pool.candidates();
-            for (int index3 = 0; index3 < elements.size(); index3++) {
-                var candidate = elements.get(index3);
-                stacks.add(candidate.value());
+            var candidates = pool.candidates();
+            // Aggregate equal keys before saturating the parallel count.
+            var amounts = times == 1 || output.isEmpty() ? output : new AEKeyLinkedOpenHashMap(candidates.size());
+            for (int i = 0; i < candidates.size(); i++) {
+                var stack = candidates.get(i).value();
+                addChecked(amounts, stack.what(), stack.amount());
             }
-            merge(output, scaled(stacks, times));
+            if (times != 1) {
+                for (var entry : amounts.object2LongEntrySet()) {
+                    long amount = ChanceMath.scaleCount(entry.getLongValue(), times);
+                    if (amounts == output) entry.setValue(amount);
+                    else addChecked(output, entry.getKey(), amount);
+                }
+            }
             return;
         }
-        // Preserve PM's exact per-execution weighted choice. Planned preparation must budget this work.
         for (long execution = 0; execution < times; execution++) {
             var selected = WeightedSampling.sampleWithoutReplacement(process.random(salt + ":random:" + execution),
                 pool.candidates(), pool.pickCount());
@@ -249,14 +256,14 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             return ProcessResult.SUCCESS;
         }
         var storages = new ObjectArrayList<ResourceStorage>(hatches.size());
-        var visited = new ReferenceOpenHashSet<StorageContext>(hatches.size());
+        var visited = hatches.size() > 1 ? new ReferenceOpenHashSet<StorageContext>(hatches.size()) : null;
         for (int index6 = 0; index6 < hatches.size(); index6++) {
             var hatch = hatches.get(index6);
             if (!hatch.isValid()) {
                 continue;
             }
             var storage = input ? hatch.input() : hatch.output();
-            if (storage != null && storage.isValid() && visited.add(storage.context())) {
+            if (storage != null && storage.isValid() && (visited == null || visited.add(storage.context()))) {
                 storages.add(storage);
             }
         }
@@ -274,7 +281,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                     if (!storage.isValid()) {
                         return RecipeText.StorageChanged.blocked();
                     }
-                    var snapshot = storage.snapshot();
+                    var snapshot = storage.snapshotFor(key);
                     long available = input ? snapshot.available().getLong(key)
                         : storage.insert(key, remaining, Actionable.SIMULATE);
                     if (available < 0 || !input && available > remaining) {
@@ -308,7 +315,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
 
     private static ResourceRequirement batchResources(RecipeProcess process, ResourceRequirement payload, RecipeStage stage) {
         var timing = process.crossRecipeTiming();
-        if (timing == null || stage != RecipeStage.TICK || payload.chance().effective(process) != 100) return payload;
+        if (timing == null || stage != RecipeStage.TICK || payload.inputsPerTick().isEmpty() && payload.outputsPerTick().isEmpty()
+            || payload.chance().effective(process) != 100) return payload;
         long times = timing.materialTimes(process);
         return new ResourceRequirement(payload.inputs(), batchStacks(payload.inputsPerTick(), times), batchStacks(payload.outputsPerTick(), times),
             payload.outputs(), payload.voidExcessOutputs(), ResourceChance.ALWAYS, payload.randomOutputs(), payload.fuzzyInputs(), payload.dynamicInputs(), payload.inputAllocation());
@@ -316,6 +324,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
 
     private static List<GenericStack> batchStacks(List<GenericStack> values, long times) {
         if (times == 0 || values.isEmpty()) return List.of();
+        if (times == 1) return values;
         var result = new ObjectArrayList<GenericStack>(values.size());
         for (int index5 = 0; index5 < values.size(); index5++) {
             var value = values.get(index5);
@@ -347,10 +356,9 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             return null;
         }
         var hatches = process.hatches();
-        var captured = new SourceCapture(resolves ? hatches.resources() : List.of());
-        captured.advance(process.preparationBudget());
-        String salt = "resource:" + process.requirementPath() + ":" + stage
-            + (stage == RecipeStage.TICK ? ":" + process.state().successfulTicks() : "");
+        var captured = resolves ? new SourceCapture(hatches.resources()) : null;
+        if (captured != null) captured.advance(process.preparationBudget());
+        String salt = salt(process, stage);
         var parallelCapture = process.attributes().beginValueCapture(StandardMachineAttributes.PROCESS_PARALLELISM, 1);
         var chanceCapture = payload.chance().attribute() == null ? null : process.attributes().beginValueCapture(payload.chance().attribute(), 1);
         var tick = process.captureTickContext();
@@ -364,15 +372,16 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             private double chance;
 
             private @Nullable ResourceComputation facts() {
-                if (computation == null && captured.complete && attributesReady) {
+                if (computation == null && attributesReady && (captured == null || captured.complete)) {
+                    List<AEKey2LongMap> amounts = captured == null ? List.of() : captured.amounts;
+                    int hatchCount = hatches.resources().size();
+                    var tuning = process.probabilityTuning();
                     var previous = process.takePureFacts(stage);
-                    computation = previous instanceof ResourceComputation retained
-                        && retained.matches(payload, stage, process.seed(), salt, parallels, chance, process.probabilityTuning(),
-                        captured.amounts, hatches.resources().size(), tick)
-                        ? new ResourceComputation(payload, stage, process.seed(), salt, parallels, chance,
-                        process.probabilityTuning(), captured.amounts, hatches.resources().size(), tick, retained)
-                        : new ResourceComputation(payload, stage, process.seed(), salt, parallels, chance,
-                        process.probabilityTuning(), captured.amounts, hatches.resources().size(), tick, null);
+                    var cached = previous instanceof ResourceComputation retained
+                        && retained.matches(payload, stage, process.seed(), salt, parallels, chance, tuning, amounts, hatchCount, tick)
+                        ? retained : null;
+                    computation = new ResourceComputation(payload, stage, process.seed(), salt, parallels, chance,
+                        tuning, amounts, hatchCount, tick, cached);
                 }
                 return computation;
             }
@@ -422,7 +431,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                     attributesReady = true;
                 }
                 if (computation == null) {
-                    if (!captured.advance(budget)) {
+                    if (captured != null && !captured.advance(budget)) {
                         return new PreparedRequirement(this);
                     }
                     facts();
@@ -451,21 +460,17 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         return acquire(process, requirement, RecipeStage.END, ObjectLists.emptyList(), requirement.payload().outputs());
     }
 
-    /**
-     * Original owner selection/preflight/reservation phases, with every inner visit resumable.
-     */
     private static final class ResourceAcquisition {
         private final RecipeProcess process;
         private final RecipeRequirement<ResourceRequirement> requirement;
         private final List<? extends ResourceHatch> hatches;
         private final ResourceComputation facts;
         private final List<GenericStack> inputs;
-        private final boolean resolves;
         private final boolean needsOutput;
         private final RecipeStage stage;
         private final SourceCapture current;
-        private final AEKey2LongMap available = new AEKeyLinkedOpenHashMap(6);
-        private final AEKey2LongMap rawInputs = new AEKeyLinkedOpenHashMap(6);
+        private final AEKey2LongMap available;
+        private final AEKey2LongMap rawInputs;
         private AEKey2LongMap consumed;
         private AEKey2LongMap checkedInputs;
         private ObjectArrayList<ResourceReservation> checks = new ObjectArrayList<>();
@@ -494,10 +499,12 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
             this.hatches = hatches;
             this.facts = facts;
             this.inputs = inputs;
-            this.resolves = resolves;
             this.stage = stage;
             needsOutput = !outputs.isEmpty() || random;
-            current = new SourceCapture(resolves ? hatches : List.of());
+            current = resolves ? new SourceCapture(hatches) : null;
+            available = resolves ? new AEKeyLinkedOpenHashMap(6) : ImmutableResourceAmounts.empty();
+            rawInputs = resolves ? new AEKeyLinkedOpenHashMap(1) : ImmutableResourceAmounts.empty();
+            if (!resolves) phase = facts.times() == facts.checkTimes() ? 6 : 3;
             consumed = facts.consumed();
             checkedInputs = facts.checkedInputs();
         }
@@ -578,7 +585,7 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         }
 
         private RequirementTransaction advance(RecipeWorkBudget budget, RequirementPreparation binding) {
-            var owned = new ObjectArrayList<ResourceReservation>(6);
+            var owned = new ObjectArrayList<ResourceReservation>(1);
             try {
                 while (true) {
                     if (phase == 0) {
@@ -611,18 +618,16 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                         }
                         phase++;
                     } else if (phase == 1) {
-                        if (resolves) {
-                            if (choices == null) {
-                                choices = new ResourceInputResolver.Cursor(process, requirement, facts.checkTimes(),
-                                    facts.checkedInputs(), available, facts.dynamic(), !current.sources.isEmpty());
-                            }
-                            if (!choices.advance(budget)) {
-                                return pause(binding, owned);
-                            }
-                            selection = choices.selection();
-                            if (selection.result() != ProcessResult.SUCCESS) {
-                                return new ReservedRequirement(selection.result(), owned);
-                            }
+                        if (choices == null) {
+                            choices = new ResourceInputResolver.Cursor(process, requirement, facts.checkTimes(),
+                                facts.checkedInputs(), available, facts.dynamic(), !current.captures.isEmpty());
+                        }
+                        if (!choices.advance(budget)) {
+                            return pause(binding, owned);
+                        }
+                        selection = choices.selection();
+                        if (selection.result() != ProcessResult.SUCCESS) {
+                            return new ReservedRequirement(selection.result(), owned);
                         }
                         phase++;
                     } else if (phase == 2) {
@@ -637,8 +642,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                             }
                             if (entries == null) {
                                 entries = rawInputs.object2LongEntrySet().iterator();
-                                consumed = new AEKeyLinkedOpenHashMap(6);
-                                checkedInputs = new AEKeyLinkedOpenHashMap(6);
+                                consumed = new AEKeyLinkedOpenHashMap(rawInputs.size());
+                                checkedInputs = facts.times() == facts.checkTimes() ? consumed : new AEKeyLinkedOpenHashMap(rawInputs.size());
                             }
                             while (entries.hasNext()) {
                                 if (!budget.take()) {
@@ -646,7 +651,8 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                                 }
                                 var entry = entries.next();
                                 consumed.addTo(entry.getKey(), ChanceMath.scaleCount(entry.getLongValue(), facts.times()));
-                                checkedInputs.addTo(entry.getKey(), ChanceMath.scaleCount(entry.getLongValue(), facts.checkTimes()));
+                                if (checkedInputs != consumed)
+                                    checkedInputs.addTo(entry.getKey(), ChanceMath.scaleCount(entry.getLongValue(), facts.checkTimes()));
                             }
                             entries = null;
                         }
@@ -664,12 +670,16 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                     } else if (phase == 3 || phase == 4 || phase == 6 || phase == 7) {
                         boolean input = phase == 3 || phase == 6;
                         boolean preflight = phase < 6;
-                        if (preflight) retainChecks();
-                        boolean needsInput = selection != null ? !selection.inputs().isEmpty() : !inputs.isEmpty();
                         if (reservation == null) {
+                            boolean needsInput = selection != null ? !selection.inputs().isEmpty() : !inputs.isEmpty();
+                            if (input ? !needsInput : !needsOutput) {
+                                phase++;
+                                continue;
+                            }
+                            if (preflight) retainChecks();
                             reservation = new ReservationCursor(hatches,
                                 input ? preflight ? checkedInputs : consumed : preflight ? facts.checkedOutputs() : facts.produced(), input,
-                                input ? needsInput : needsOutput, !input && requirement.payload().voidExcessOutputs(), requirement.id().toString());
+                                !input && requirement.payload().voidExcessOutputs(), requirement.id().toString());
                             if (input && requirement.payload().inputAllocation() != InputAllocation.SPLITTABLE) {
                                 reservation.allocate(selection == null ? inputs : selection.inputs(),
                                     preflight ? facts.checkTimes() : facts.times(), requirement.payload().inputAllocation(), stage);
@@ -757,11 +767,10 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         private final List<? extends ResourceHatch> hatches;
         private final AEKey2LongMap quantities;
         private final boolean input;
-        private final boolean needsStorage;
         private final boolean voidExcess;
         private final String id;
         private final ObjectArrayList<ResourceStorage> storages = new ObjectArrayList<>();
-        private final ReferenceOpenHashSet<StorageContext> seen = new ReferenceOpenHashSet<>();
+        private final @Nullable ReferenceOpenHashSet<StorageContext> seen;
         @Nullable
         private Iterator<Object2LongMap.Entry<AEKey>> entries;
         @Nullable
@@ -799,11 +808,11 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
         private InputAllocationPlan plan;
 
         private ReservationCursor(List<? extends ResourceHatch> hatches, AEKey2LongMap quantities, boolean input,
-                                  boolean needsStorage, boolean voidExcess, String id) {
+                                  boolean voidExcess, String id) {
             this.hatches = hatches;
             this.quantities = quantities;
             this.input = input;
-            this.needsStorage = needsStorage;
+            this.seen = hatches.size() > 1 ? new ReferenceOpenHashSet<>(1) : null;
             this.voidExcess = voidExcess;
             this.id = id;
         }
@@ -819,17 +828,15 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
 
         @SuppressWarnings("DataFlowIssue")
         private boolean advance(RecipeWorkBudget budget, List<ResourceReservation> owned) {
-            if (complete || !needsStorage) {
-                complete = true;
-                return true;
-            }
+            if (complete) return true;
             while (hatch < hatches.size()) {
                 if (!budget.take()) {
                     return false;
                 }
                 var value = hatches.get(hatch++);
+                if (!value.isValid()) continue;
                 var storage = input ? value.input() : value.output();
-                if (value.isValid() && storage != null && storage.isValid() && seen.add(storage.context())) {
+                if (storage != null && storage.isValid() && (seen == null || seen.add(storage.context()))) {
                     storages.add(storage);
                 }
             }
@@ -1149,12 +1156,9 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
      */
     private static final class SourceCapture {
         private final List<? extends ResourceHatch> hatches;
-        private ObjectArrayList<ResourceStorage> sources = new ObjectArrayList<>();
         private ObjectArrayList<ResourceStorage.QuantityCapture> captures = new ObjectArrayList<>();
         private ObjectArrayList<AEKey2LongMap> amounts = new ObjectArrayList<>();
         private ReferenceOpenHashSet<StorageContext> seen = new ReferenceOpenHashSet<>();
-        @Nullable
-        private ResourceStorage source;
         @Nullable
         private ResourceStorage.QuantityCapture current;
         private int index;
@@ -1175,21 +1179,19 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                         return false;
                     }
                     var hatch = hatches.get(index++);
+                    if (!hatch.isValid()) continue;
                     var candidate = hatch.input();
-                    if (!hatch.isValid() || candidate == null || !candidate.isValid() || !seen.add(candidate.context())) {
+                    if (candidate == null || !candidate.isValid() || !seen.add(candidate.context())) {
                         continue;
                     }
-                    source = candidate;
                     current = candidate.beginQuantityCapture();
                 }
                 if (!current.advance(budget)) {
                     return false;
                 }
-                sources.add(source);
                 captures.add(current);
                 amounts.add(current.available());
                 current = null;
-                source = null;
             }
             while (checked < captures.size()) {
                 if (!budget.take()) {
@@ -1197,7 +1199,6 @@ public final class ResourceRequirementSystem implements RecipeRequirementSystem<
                 }
                 if (!captures.get(checked++).current()) {
                     // No effects have been acquired. Restart without mixing quantities from different revisions.
-                    sources = new ObjectArrayList<>();
                     captures = new ObjectArrayList<>();
                     amounts = new ObjectArrayList<>();
                     seen = new ReferenceOpenHashSet<>();

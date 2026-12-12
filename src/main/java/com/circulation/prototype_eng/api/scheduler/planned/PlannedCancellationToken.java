@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.scheduler.planned;
 
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -10,7 +9,8 @@ import java.util.function.Consumer;
  */
 public final class PlannedCancellationToken {
     private final Object cancellationLock = new Object();
-    private @Nullable ObjectLinkedOpenHashSet<Registration> registrations;
+    private @Nullable Registration first;
+    private @Nullable Registration last;
     @Nullable
     private volatile Reason cancellationReason;
 
@@ -18,18 +18,20 @@ public final class PlannedCancellationToken {
      * Claims all current registrations once; every callback runs outside the registration lock.
      */
     public boolean cancel(Reason reason) {
-        ObjectLinkedOpenHashSet<Registration> callbacks;
+        Registration callbacks;
         synchronized (cancellationLock) {
             if (cancellationReason != null) {
                 return false;
             }
             cancellationReason = reason;
-            callbacks = registrations;
-            registrations = null;
+            callbacks = first;
+            first = last = null;
         }
-        if (callbacks == null) return true;
         Throwable firstFailure = null;
-        for (var registration : callbacks) {
+        while (callbacks != null) {
+            var registration = callbacks;
+            callbacks = registration.next;
+            registration.previous = registration.next = null;
             try {
                 registration.handler.accept(reason);
             } catch (Throwable failure) {
@@ -69,8 +71,10 @@ public final class PlannedCancellationToken {
         synchronized (cancellationLock) {
             currentReason = cancellationReason;
             if (currentReason == null) {
-                if (registrations == null) registrations = new ObjectLinkedOpenHashSet<>(1);
-                registrations.add(registration);
+                registration.previous = last;
+                if (last == null) first = registration;
+                else last.next = registration;
+                last = registration;
             }
         }
         if (currentReason != null) {
@@ -101,6 +105,8 @@ public final class PlannedCancellationToken {
     public static final class Registration implements AutoCloseable {
         private final PlannedCancellationToken token;
         private final Consumer<Reason> handler;
+        private @Nullable Registration previous;
+        private @Nullable Registration next;
 
         private Registration(PlannedCancellationToken token, Consumer<Reason> handler) {
             this.token = token;
@@ -113,7 +119,14 @@ public final class PlannedCancellationToken {
         @Override
         public void close() {
             synchronized (token.cancellationLock) {
-                if (token.registrations != null) token.registrations.remove(this);
+                // Cancellation owns the detached list, including callbacks not yet invoked.
+                if (token.cancellationReason != null) return;
+                if (previous != null) previous.next = next;
+                else if (token.first == this) token.first = next;
+                else return;
+                if (next == null) token.last = previous;
+                else next.previous = previous;
+                previous = next = null;
             }
         }
     }

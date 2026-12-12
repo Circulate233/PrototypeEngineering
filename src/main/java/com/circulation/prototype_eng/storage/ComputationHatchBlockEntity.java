@@ -12,20 +12,17 @@ import com.circulation.prototype_eng.api.storage.HatchTier;
 import com.circulation.prototype_eng.api.storage.SlottedResourceHatch;
 import com.circulation.prototype_eng.localization.HatchGuiTitle;
 import com.circulation.prototype_eng.structure.tool.BuilderDropRecovery;
+import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import net.minecraft.network.NetworkManager;
-import net.minecraft.network.play.server.SPacketUpdateTileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
-import net.minecraftforge.fml.relauncher.Side;
-import net.minecraftforge.fml.relauncher.SideOnly;
 import net.minecraftforge.items.CapabilityItemHandler;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -156,11 +153,17 @@ public class ComputationHatchBlockEntity extends AEBaseTile implements ResourceH
         if (hatch != null && hatch.inventory().hasTransferReservation())
             throw new IllegalStateException("Cannot reload a computation hatch while an external transfer is unsettled");
         super.loadTag(tag);
-        if (hatch != null) hatch.invalidate();
-        level = tag.getInteger("Tier");
-        hatch = null;
-        adapters.clear();
+        resetStorage(tag.getInteger("Tier"));
         computationHatch().load(tag);
+    }
+
+    private void resetStorage(int nextLevel) {
+        if (hatch != null) hatch.invalidate();
+        level = nextLevel;
+        hatch = null;
+        port = null;
+        fluids = null;
+        adapters.clear();
     }
 
     public NBTTagCompound saveForItemDrop() {
@@ -222,23 +225,17 @@ public class ComputationHatchBlockEntity extends AEBaseTile implements ResourceH
     }
 
     @Override
-    public @NotNull NBTTagCompound getUpdateTag() {
-        return writeToNBT(new NBTTagCompound());
+    protected void writeToStream(ByteBuf data) {
+        super.writeToStream(data);
+        data.writeByte(level);
     }
 
     @Override
-    public SPacketUpdateTileEntity getUpdatePacket() {
-        return new SPacketUpdateTileEntity(pos, 0, getUpdateTag());
-    }
-
-    @Override
-    @SideOnly(Side.CLIENT)
-    public void onDataPacket(@NotNull NetworkManager network, SPacketUpdateTileEntity packet) {
-        readFromNBT(packet.getNbtCompound());
-    }
-
-    @Override
-    public void handleUpdateTag(@NotNull NBTTagCompound tag) {
-        readFromNBT(tag);
+    protected boolean readFromStream(ByteBuf data) {
+        boolean redraw = super.readFromStream(data);
+        int nextLevel = data.readUnsignedByte();
+        if (level == nextLevel) return redraw;
+        resetStorage(nextLevel);
+        return true;
     }
 }

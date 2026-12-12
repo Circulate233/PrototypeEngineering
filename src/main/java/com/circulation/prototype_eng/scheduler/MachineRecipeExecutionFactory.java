@@ -18,10 +18,6 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/**
- * Published collections are read-only by contract; consumers must not modify them.
- * Owner bridge for real planned machines; ordinary concurrent admission is provided by the caller.
- */
 final class MachineRecipeExecutionFactory implements TaskScheduler.PlannedFactory {
     private final Supplier<List<TaskScheduler.PlannedCandidate>> candidates;
     private final Supplier<Runnable> preparation;
@@ -46,7 +42,11 @@ final class MachineRecipeExecutionFactory implements TaskScheduler.PlannedFactor
     @Override
     public boolean owns(ScheduledTask task) {
         var machine = machine(task);
-        if (machine == null || machine.lifecycle() == null) {
+        return machine != null && owns(task, machine);
+    }
+
+    private boolean owns(ScheduledTask task, MachineInstance machine) {
+        if (machine.lifecycle() == null) {
             return false;
         }
         var mode = task.executionMode();
@@ -57,23 +57,29 @@ final class MachineRecipeExecutionFactory implements TaskScheduler.PlannedFactor
     @Override
     @Nullable
     public PlannedExecution capture(PlannedTaskExecutor tasks, PlannedDeadline forwardDeadline) {
-        var captured = new ObjectArrayList<MachineRecipeExecution.Candidate>();
-        var unique = new ReferenceOpenHashSet<MachineInstance>();
         var elements = candidates.get();
+        if (elements.isEmpty()) return null;
+        var captured = new ObjectArrayList<MachineRecipeExecution.Candidate>();
+        ReferenceOpenHashSet<MachineInstance> unique = null;
         for (int index = 0; index < elements.size(); index++) {
             var candidate = elements.get(index);
             if (!candidate.current().getAsBoolean()) {
                 continue;
             }
             var machine = machine(candidate.task());
-            if (machine == null || !owns(candidate.task())) {
+            if (machine == null || !owns(candidate.task(), machine)) {
                 continue;
             }
             var lifecycle = machine.lifecycle();
             var machineMode = machine.executionMode();
             var policy = machine.executionPolicy();
-            if (!unique.add(machine)) {
-                throw new IllegalStateException("Machine registered through multiple scheduled hosts");
+            if (!captured.isEmpty()) {
+                if (unique == null) {
+                    unique = new ReferenceOpenHashSet<>(elements.size());
+                    unique.add(captured.getFirst().machine());
+                }
+                if (!unique.add(machine))
+                    throw new IllegalStateException("Machine registered through multiple scheduled hosts");
             }
             captured.add(new MachineRecipeExecution.Candidate(machine, lifecycle,
                 () -> candidate.current().getAsBoolean() && candidate.task().executionMode() == candidate.mode()

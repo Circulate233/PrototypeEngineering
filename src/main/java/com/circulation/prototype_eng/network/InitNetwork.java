@@ -17,9 +17,6 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.function.Consumer;
 
-/**
- * Actual Forge channel registration, packet decoding, and server-owner delivery.
- */
 public final class InitNetwork {
     private static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel("pe_structures");
     private static boolean registered;
@@ -46,7 +43,11 @@ public final class InitNetwork {
     }
 
     public static void sendResearchView(EntityPlayerMP player, int kind, int window, Consumer<ByteBuf> encoder) {
-        ResearchViewTransfer.send(encoder, part -> CHANNEL.sendTo(new ResearchViewPacket(kind, window, part), player));
+        sendResearchView(player, kind, window, kind != ResearchViewPacket.EDIT_RESULT, encoder);
+    }
+
+    public static void sendResearchView(EntityPlayerMP player, int kind, int window, boolean segmented, Consumer<ByteBuf> encoder) {
+        ResearchViewTransfer.send(segmented, encoder, part -> CHANNEL.sendTo(new ResearchViewPacket(kind, window, part), player));
     }
 
     public static void sendResearchLayout(EntityPlayerMP player, int window, ResearchViewTransfer.StreamWriter encoder) {
@@ -89,12 +90,12 @@ public final class InitNetwork {
         CHANNEL.registerMessage(new ClientboundPayloadHandler<>(), packetClass, nextPacketId++, Side.CLIENT);
     }
 
+    @SuppressWarnings("unused") // Direct publication for callers without a cached configuration.
     public static void sendHatchConfiguration(HatchConfigurationSnapshot snapshot, byte[] payload, EntityPlayerMP player) {
-        int count = (payload.length + HatchConfigurationPacket.CHUNK_BYTES - 1) / HatchConfigurationPacket.CHUNK_BYTES;
-        for (int index = 0; index < count; index++)
-            CHANNEL.sendTo(HatchConfigurationPacket.part(snapshot, payload, index), player);
+        sendHatchConfiguration(HatchConfigurationPacket.split(snapshot, payload), player);
     }
 
-
-
+    public static void sendHatchConfiguration(HatchConfigurationPacket[] packets, EntityPlayerMP player) {
+        for (var packet : packets) CHANNEL.sendTo(packet, player);
+    }
 }

@@ -2624,7 +2624,6 @@ public final class RecipeProcess {
             private int readyCursor;
             private int token;
             private int transaction;
-            private int confirm;
             private boolean selected;
             private boolean enteredCurrent;
             private boolean supportsSequential = true;
@@ -2748,23 +2747,16 @@ public final class RecipeProcess {
                         if (!budget.take()) return false;
                         business.add(transactions.get(transaction++));
                     }
+                    // Appending closes the acquisition window. Confirm the stage before that boundary can become visible.
+                    if (!budget.take()) return false;
+                    accepted &= stage.result() == ProcessResult.SUCCESS || stage.hasRejectedAlternative();
                     cursor++;
                     token = transaction = 0;
                 }
-                if (phase == 5) phase = 6;
-                if (phase == 6) {
-                    if (batch.acquiringNext() && !batch.appendWithinBudget(tokens, business, cancelled || failure != null || !supportsSequential, budget))
-                        return false;
-                    if (!supportsSequential && failure == null)
-                        failure = new IllegalArgumentException("Continued storage reservations must support reversible sequential use");
-                    phase = 7;
-                }
-                while (confirm < entered.size()) {
-                    if (!budget.take()) return false;
-                    var stage = entered.get(confirm++);
-
-                    accepted &= stage.result() == ProcessResult.SUCCESS || stage.hasRejectedAlternative();
-                }
+                if (batch.acquiringNext() && !batch.appendWithinBudget(tokens, business, cancelled || failure != null || !supportsSequential, budget))
+                    return false;
+                if (!supportsSequential && failure == null)
+                    failure = new IllegalArgumentException("Continued storage reservations must support reversible sequential use");
                 complete = true;
                 return true;
             }
@@ -2778,6 +2770,8 @@ public final class RecipeProcess {
                         selected = true;
                     }
                     if (!enteredCurrent) {
+                        // Selection can exhaust the slice. Resume here before opening the next business segment.
+                        if (budget.remaining() == 0) return;
                         entered.add(stage);
                         enteredCurrent = true;
                         stage.acquireNextWithinBudget(budget);

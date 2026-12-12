@@ -8,7 +8,6 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementPreparati
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -17,9 +16,8 @@ import java.util.function.Supplier;
 public class PreparedRequirement implements RequirementTransaction, RequirementContinuation {
     @Nullable
     private final RecipePureComputation computation;
-    private final Supplier<RequirementTransaction> acquire;
-    private final Runnable retainFacts;
-    private final Consumer<RecipePureComputation> withdrawFacts;
+    private final @Nullable RequirementPreparation binding;
+    private final Supplier<RequirementTransaction> callback;
     private final boolean ownerWorkMetered;
     private final boolean captureOnlyPreparation;
     private boolean entered;
@@ -27,9 +25,8 @@ public class PreparedRequirement implements RequirementTransaction, RequirementC
 
     public PreparedRequirement(RequirementPreparation binding) {
         computation = binding.computation();
-        acquire = binding::acquire;
-        retainFacts = binding::retainPureFacts;
-        withdrawFacts = binding::withdrawPureFacts;
+        this.binding = binding;
+        callback = binding::acquire;
         ownerWorkMetered = binding.ownerWorkMetered();
         captureOnlyPreparation = binding.captureOnlyPreparation();
     }
@@ -38,12 +35,9 @@ public class PreparedRequirement implements RequirementTransaction, RequirementC
      * Opaque callbacks are deferred at the same cursor, and only the owner invokes them once.
      */
     public PreparedRequirement(Supplier<RequirementTransaction> acquire) {
-        this.acquire = acquire;
+        callback = acquire;
+        binding = null;
         computation = null;
-        retainFacts = () -> {
-        };
-        withdrawFacts = _ -> {
-        };
         ownerWorkMetered = false;
         captureOnlyPreparation = false;
     }
@@ -62,12 +56,12 @@ public class PreparedRequirement implements RequirementTransaction, RequirementC
 
     @Override
     public void retainPureFacts() {
-        retainFacts.run();
+        if (binding != null) binding.retainPureFacts();
     }
 
     @Override
     public void withdrawPureFacts(RecipePureComputation expected) {
-        withdrawFacts.accept(expected);
+        if (binding != null) binding.withdrawPureFacts(expected);
     }
 
     @Override
@@ -99,7 +93,7 @@ public class PreparedRequirement implements RequirementTransaction, RequirementC
             return null;
         }
         entered = true;
-        return acquire.get();
+        return callback.get();
     }
 
     @Override

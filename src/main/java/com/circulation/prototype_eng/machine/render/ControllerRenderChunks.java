@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.machine.render.MachineRenderSnapshot;
 import com.circulation.prototype_eng.machine.ControllerDisplayData;
 import com.circulation.prototype_eng.machine.data.MachineDataSnapshot;
 import com.circulation.prototype_eng.machine.data.MachineDataSnapshotCodec;
+import com.circulation.prototype_eng.network.PayloadGzip;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.nbt.NBTTagCompound;
 import org.jetbrains.annotations.Nullable;
@@ -60,24 +61,32 @@ public final class ControllerRenderChunks {
     public record Part(ControllerDisplayData display, MachineRenderSnapshot.CatalogToken catalog,
                        int totalBytes, int index, byte[] bytes) {
         public Part {
-            int count = chunks(totalBytes);
-            if (index < 0 || index >= count || bytes.length != Math.min(CHUNK_BYTES, totalBytes - index * CHUNK_BYTES))
-                throw new IllegalArgumentException("Invalid machine render chunk size/index");
+            if (bytes.length != expectedBytes(totalBytes, index))
+                throw new IllegalArgumentException("Invalid machine render chunk size");
+        }
+
+        private static int expectedBytes(int total, int index) {
+            if (index < 0 || index >= chunks(total))
+                throw new IllegalArgumentException("Invalid machine render chunk index");
+            return Math.min(CHUNK_BYTES, total - index * CHUNK_BYTES);
         }
 
         public static Part decode(ControllerDisplayData display, NBTTagCompound tag) {
+            int total = tag.getInteger("Total");
+            int index = tag.getInteger("Index");
+            byte[] bytes;
+            if (tag.hasKey("Gzip")) {
+                if (tag.hasKey("Bytes")) throw new IllegalArgumentException("Ambiguous controller chunk encoding");
+                bytes = PayloadGzip.decompress(tag.getByteArray("Gzip"), expectedBytes(total, index));
+            } else bytes = tag.getByteArray("Bytes");
             return new Part(display, new MachineRenderSnapshot.CatalogToken(new UUID(tag.getLong("SessionMost"),
-                tag.getLong("SessionLeast")), tag.getLong("CatalogSequence")),
-                tag.getInteger("Total"), tag.getInteger("Index"), tag.getByteArray("Bytes"));
+                tag.getLong("SessionLeast")), tag.getLong("CatalogSequence")), total, index, bytes);
         }
 
         public int count() {
             return chunks(totalBytes);
         }
 
-        /**
-         * Render sibling only; native tag writes Display separately from the same frozen part.
-         */
         public NBTTagCompound encode() {
             var tag = new NBTTagCompound();
             tag.setLong("SessionMost", catalog.session().getMostSignificantBits());
@@ -85,7 +94,8 @@ public final class ControllerRenderChunks {
             tag.setLong("CatalogSequence", catalog.sequence());
             tag.setInteger("Total", totalBytes);
             tag.setInteger("Index", index);
-            tag.setByteArray("Bytes", bytes);
+            var encoded = PayloadGzip.compress(bytes);
+            tag.setByteArray(encoded == bytes ? "Bytes" : "Gzip", encoded);
             return tag;
         }
     }

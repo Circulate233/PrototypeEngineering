@@ -119,6 +119,31 @@ class PureRecipePreparationTest {
     }
 
     @Test
+    void sharedEnergyPortCanReceiveAfterSupplyingAndMetersOnlyAcceptedOutput() {
+        for (boolean planned : new boolean[]{false, true}) {
+            var shared = new EnergyBuffer(10, () -> {});
+            var sink = new EnergyBuffer(3, () -> {});
+            shared.receiveEnergy(8, Actionable.MODULATE);
+            var slots = host();
+            slots.owner().components().put(MachineHatches.TYPE, new MachineHatches(List.of(),
+                List.of(shared), List.of(shared, shared, sink)));
+            var process = process(slots, 2, RecipeRequirements.ENERGY.requirement(id("shared_energy"),
+                new EnergyRequirement(0, 4, 9, 0, true)));
+            if (planned) {
+                try (var backend = new Backend()) {
+                    var work = new PlannedRecipeCoordinator(backend.tasks, List.of(slots), deadline(), new PlannedCancellationToken(), () -> true);
+                    work.workPerAdvance(1);
+                    finish(work);
+                }
+            } else process.tick();
+            assertEquals(4, process.lastTickEnergy(true).longValueExact());
+            assertEquals(5, process.lastTickEnergy(false).longValueExact());
+            assertEquals(6, shared.storedEnergy());
+            assertEquals(3, sink.storedEnergy());
+        }
+    }
+
+    @Test
     void networkEnergyMultiplierChargesInputsInSynchronousAndPlannedExecution() {
         for (boolean planned : new boolean[]{false, true}) {
             var input = new EnergyBuffer(100, () -> {
@@ -309,6 +334,61 @@ class PureRecipePreparationTest {
                 assertEquals(Objects.requireNonNull(ordinaryOutput.output()).amount(key), Objects.requireNonNull(slicedOutput.output()).amount(key));
             }
         }
+    }
+
+    @Test
+    void oneUnitSlicesEnterEachCheckpointCallbackOnceInLifecycleOrder() {
+        var calls = new ObjectArrayList<RecipeStage>();
+        var child = new RecipeRequirementType<>(id("observed"), new RecipeRequirementSystem<String>() {
+            @Override
+            public RequirementTransaction start(RecipeProcess process, RecipeRequirement<String> requirement) {
+                calls.add(RecipeStage.START);
+                return RequirementTransaction.SUCCESS;
+            }
+
+            @Override
+            public RequirementTransaction tick(RecipeProcess process, RecipeRequirement<String> requirement) {
+                calls.add(RecipeStage.TICK);
+                return RequirementTransaction.SUCCESS;
+            }
+
+            @Override
+            public RequirementTransaction end(RecipeProcess process, RecipeRequirement<String> requirement) {
+                calls.add(RecipeStage.END);
+                return RequirementTransaction.SUCCESS;
+            }
+        }).requirement(id("child"), "event");
+        var slots = host();
+        var checkpoint = RecipeRequirements.CHECKPOINT.requirement(id("checkpoint"), new CheckpointRequirement(0, child));
+        var process = process(slots, 0, checkpoint);
+        try (var backend = new Backend()) {
+            var coordinator = new PlannedRecipeCoordinator(backend.tasks, List.of(slots), deadline(), new PlannedCancellationToken(), () -> true);
+            coordinator.workPerAdvance(1);
+            finish(coordinator);
+        }
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, process.state().lifecycle());
+        assertEquals(List.of(RecipeStage.START, RecipeStage.TICK, RecipeStage.END), calls);
+    }
+
+    @Test
+    void checkpointCombinesFixedAndWeightedOutputOfTheSameKeyOnceAcrossSlices() {
+        var product = new Key(TYPE, "checkpoint_product");
+        var pool = new RandomOutputPool(List.of(new WeightedSampling.Weighted<>(new GenericStack(product, 3), 1)), 1);
+        var payload = new ResourceRequirement(List.of(), List.of(), List.of(), List.of(new GenericStack(product, 2)),
+            false, ResourceChance.ALWAYS, pool);
+        var child = RecipeRequirements.RESOURCES.requirement(id("mixed_output"), payload);
+        var checkpoint = RecipeRequirements.CHECKPOINT.requirement(id("delivery"), new CheckpointRequirement(0, child));
+        var output = hatch(HatchMode.OUTPUT, 1, new AtomicInteger());
+        var slots = host(output);
+        slots.owner().attributes().setBase(StandardMachineAttributes.PROCESS_PARALLELISM, 2);
+        var process = process(slots, 0, checkpoint);
+        try (var backend = new Backend()) {
+            var coordinator = new PlannedRecipeCoordinator(backend.tasks, List.of(slots), deadline(), new PlannedCancellationToken(), () -> true);
+            coordinator.workPerAdvance(1);
+            finish(coordinator);
+        }
+        assertEquals(RecipeProcess.Lifecycle.COMPLETED, process.state().lifecycle());
+        assertEquals(10, Objects.requireNonNull(output.output()).amount(product));
     }
 
     @Test

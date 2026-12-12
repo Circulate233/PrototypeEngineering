@@ -66,7 +66,7 @@ public final class ResearchOverviewPacket implements PacketWritable {
 
     @SuppressWarnings("unused")
     public ResearchOverviewPacket(ByteBuf buffer) {
-        var data = new PacketBuffer(buffer);
+        var data = buffer instanceof PacketBuffer packet ? packet : new PacketBuffer(buffer);
         reset = data.readBoolean();
         definitions = data.readBoolean() ? readList(data, ResearchOverviewPacket::readDefinition) : null;
         states = readList(data, ResearchOverviewPacket::readState);
@@ -257,40 +257,66 @@ public final class ResearchOverviewPacket implements PacketWritable {
         return new CurrentDelta(elapsed, working, name, contributor, materials, resources);
     }
 
-    private static void writeCurrentDelta(PacketBuffer data, Current before, Current current) {
+    private static int fields(MaterialProgress old, MaterialProgress value) {
+        return (old.available() != value.available() ? 1 : 0) | (old.remaining() != value.remaining() ? 2 : 0);
+    }
+
+    private static int fields(ResourceProgress old, ResourceProgress value) {
+        return (old.occupied() != value.occupied() ? 1 : 0) | (old.capacity() != value.capacity() ? 2 : 0)
+            | (old.accumulated() != value.accumulated() ? 4 : 0);
+    }
+
+    private static boolean writeCurrentDelta(PacketBuffer data, Current before, Current current) {
+        if (before.entryId() != current.entryId() || before.targetLevel() != current.targetLevel() ||
+            before.duration() != current.duration() || before.manual() != current.manual() || !before.id().equals(current.id()) ||
+            before.materials().size() != current.materials().size() || before.resources().size() != current.resources().size())
+            return false;
+
+        // A numeric delta reuses the original keys and totals at each index.
+        int materials = 0, resources = 0;
+        for (int index = 0; index < current.materials().size(); index++) {
+            var old = before.materials().get(index);
+            var value = current.materials().get(index);
+            if (old.total() != value.total() || !old.key().equals(value.key())) return false;
+            if (fields(old, value) != 0) materials++;
+        }
+        for (int index = 0; index < current.resources().size(); index++) {
+            var old = before.resources().get(index);
+            var value = current.resources().get(index);
+            if (old.total() != value.total() || old.type() != value.type()) return false;
+            if (fields(old, value) != 0) resources++;
+        }
+
+        data.writeByte(2);
         data.writeVarLong(current.elapsed());
         data.writeVarInt(current.workingStations());
         data.writeString(current.contributorName());
         data.writeBoolean(current.contributor() != null);
         if (current.contributor() != null) data.writeUniqueId(current.contributor());
-        var materials = new ObjectArrayList<MaterialChange>();
-        for (int index = 0; index < current.materials().size(); index++) {
-            var old = before.materials().get(index);
+        data.writeVarInt(materials);
+        for (int index = 0; materials > 0; index++) {
             var value = current.materials().get(index);
-            int fields = (old.available() != value.available() ? 1 : 0) | (old.remaining() != value.remaining() ? 2 : 0);
-            if (fields != 0) materials.add(new MaterialChange(index, fields, value.available(), value.remaining()));
+            int fields = fields(before.materials().get(index), value);
+            if (fields == 0) continue;
+            data.writeVarInt(index);
+            data.writeByte(fields);
+            if ((fields & 1) != 0) data.writeVarLong(value.available());
+            if ((fields & 2) != 0) data.writeVarLong(value.remaining());
+            materials--;
         }
-        writeList(data, materials, (target, change) -> {
-            target.writeVarInt(change.index());
-            target.writeByte(change.fields());
-            if ((change.fields() & 1) != 0) target.writeVarLong(change.available());
-            if ((change.fields() & 2) != 0) target.writeVarLong(change.remaining());
-        });
-        var resources = new ObjectArrayList<ResourceChange>();
-        for (int index = 0; index < current.resources().size(); index++) {
-            var old = before.resources().get(index);
+        data.writeVarInt(resources);
+        for (int index = 0; resources > 0; index++) {
             var value = current.resources().get(index);
-            int fields = (old.occupied() != value.occupied() ? 1 : 0) | (old.capacity() != value.capacity() ? 2 : 0) | (old.accumulated() != value.accumulated() ? 4 : 0);
-            if (fields != 0)
-                resources.add(new ResourceChange(index, fields, value.occupied(), value.capacity(), value.accumulated()));
+            int fields = fields(before.resources().get(index), value);
+            if (fields == 0) continue;
+            data.writeVarInt(index);
+            data.writeByte(fields);
+            if ((fields & 1) != 0) data.writeDouble(value.occupied());
+            if ((fields & 2) != 0) data.writeDouble(value.capacity());
+            if ((fields & 4) != 0) data.writeDouble(value.accumulated());
+            resources--;
         }
-        writeList(data, resources, (target, change) -> {
-            target.writeVarInt(change.index());
-            target.writeByte(change.fields());
-            if ((change.fields() & 1) != 0) target.writeDouble(change.occupied());
-            if ((change.fields() & 2) != 0) target.writeDouble(change.capacity());
-            if ((change.fields() & 4) != 0) target.writeDouble(change.accumulated());
-        });
+        return true;
     }
 
     private static Environment readEnvironment(PacketBuffer data) {
@@ -322,6 +348,7 @@ public final class ResearchOverviewPacket implements PacketWritable {
     private static <T> List<T> readList(PacketBuffer data, Function<PacketBuffer, T> reader) {
         int count = data.readVarInt();
         if (count < 0 || count > data.readableBytes()) throw new IllegalArgumentException("Invalid research row count");
+        if (count == 0) return List.of();
         var values = new ObjectArrayList<T>(count);
         for (int index = 0; index < count; index++) values.add(reader.apply(data));
         return values;
@@ -396,7 +423,7 @@ public final class ResearchOverviewPacket implements PacketWritable {
 
     @Override
     public void writeToPacket(ByteBuf buffer) {
-        var data = new PacketBuffer(buffer);
+        var data = buffer instanceof PacketBuffer packet ? packet : new PacketBuffer(buffer);
         data.writeBoolean(reset);
         data.writeBoolean(definitions != null);
         if (definitions != null) writeList(data, definitions, ResearchOverviewPacket::writeDefinition);
@@ -412,12 +439,11 @@ public final class ResearchOverviewPacket implements PacketWritable {
         if (databases != null) writeList(data, databases, ResearchOverviewPacket::writeDatabase);
         data.writeBoolean(currentChanged);
         if (currentChanged) {
-            boolean delta = !reset && current != null && beforeCurrent != null && current.entryId() == beforeCurrent.entryId()
-                && current.targetLevel() == beforeCurrent.targetLevel() && current.materials().size() == beforeCurrent.materials().size()
-                && current.resources().size() == beforeCurrent.resources().size();
-            data.writeByte(current == null ? 0 : delta ? 2 : 1);
-            if (delta) writeCurrentDelta(data, beforeCurrent, current);
-            else if (current != null) writeCurrent(data, current);
+            if (current == null) data.writeByte(0);
+            else if (reset || beforeCurrent == null || !writeCurrentDelta(data, beforeCurrent, current)) {
+                data.writeByte(1);
+                writeCurrent(data, current);
+            }
         }
         data.writeBoolean(environment != null);
         if (environment != null) writeEnvironment(data, environment);

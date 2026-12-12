@@ -1,7 +1,9 @@
 package com.circulation.prototype_eng.network;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.CompositeByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.buffer.UnpooledByteBufAllocator;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +18,6 @@ import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Enumeration;
-import java.util.Iterator;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -28,17 +29,56 @@ public final class ResearchViewTransfer {
     }
 
     public static void send(Consumer<ByteBuf> encoder, Consumer<Part> recipient) {
-        var data = Unpooled.buffer(256);
+        send(true, encoder, recipient);
+    }
+
+    static void send(boolean segmented, Consumer<ByteBuf> encoder, Consumer<Part> recipient) {
+        var data = segmented ? new PartBuffer() : Unpooled.buffer(256);
         try {
             encoder.accept(data);
             var id = UUID.randomUUID();
             for (long index = 0; data.isReadable(); index++) {
-                var bytes = new byte[Math.min(data.readableBytes(), PART_BYTES)];
-                data.readBytes(bytes);
+                var bytes = readPart(data);
                 recipient.accept(new Part(id, index, !data.isReadable(), bytes));
             }
         } finally {
             data.release();
+        }
+    }
+
+    private static byte[] readPart(ByteBuf data) {
+        int size = Math.min(data.readableBytes(), PART_BYTES);
+        ByteBuf component = data;
+        int start = 0;
+        if (data instanceof PartBuffer parts) {
+            int index = parts.toComponentIndex(data.readerIndex());
+            component = parts.internalComponent(index);
+            start = parts.toByteIndex(index);
+        }
+        if (component.capacity() == size && start == data.readerIndex() && component.array().length == size) {
+            data.skipBytes(size);
+            return component.array();
+        }
+        var bytes = new byte[size];
+        data.readBytes(bytes);
+        return bytes;
+    }
+
+    /** Keep random writes available until encoding succeeds, then hand off whole unpooled arrays. */
+    private static final class PartBuffer extends CompositeByteBuf {
+        private PartBuffer() {
+            super(UnpooledByteBufAllocator.DEFAULT, false, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public CompositeByteBuf capacity(int newCapacity) {
+            int size = capacity();
+            if (newCapacity <= size) return super.capacity(newCapacity);
+            while (size < newCapacity) {
+                size += Math.min(newCapacity - size, PART_BYTES - size % PART_BYTES);
+                super.capacity(size);
+            }
+            return this;
         }
     }
 
@@ -117,18 +157,26 @@ public final class ResearchViewTransfer {
                 throw new IllegalArgumentException("Invalid research view part length");
             var id = new UUID(buffer.readLong(), buffer.readLong());
             long index = buffer.readLong();
-            boolean last = buffer.readBoolean();
-            var bytes = new byte[size];
+            int flags = buffer.readUnsignedByte();
+            if (flags > 3 || (flags & 2) != 0 && size <= Short.BYTES) throw new IllegalArgumentException("Invalid research view part flags");
+            boolean last = (flags & 1) != 0;
+            boolean compressed = (flags & 2) != 0;
+            int length = compressed ? buffer.readUnsignedShort() : size;
+            if (length > PART_BYTES || !last && length != PART_BYTES)
+                throw new IllegalArgumentException("Invalid research view part size");
+            var bytes = new byte[buffer.readableBytes()];
             buffer.readBytes(bytes);
-            return new Part(id, index, last, bytes);
+            return new Part(id, index, last, compressed ? PayloadGzip.decompress(bytes, length) : bytes);
         }
 
         public void write(ByteBuf buffer) {
             buffer.writeLong(id.getMostSignificantBits());
             buffer.writeLong(id.getLeastSignificantBits());
             buffer.writeLong(index);
-            buffer.writeBoolean(last);
-            buffer.writeBytes(bytes);
+            var encoded = PayloadGzip.compress(bytes);
+            if (encoded == bytes) buffer.writeBoolean(last);
+            else buffer.writeByte(last ? 3 : 2).writeShort(bytes.length);
+            buffer.writeBytes(encoded);
         }
     }
 
@@ -191,16 +239,17 @@ public final class ResearchViewTransfer {
         public void acceptStream(Part part, StreamReader complete) {
             var completed = append(part);
             if (completed == null) return;
-            Iterator<byte[]> iterator = completed.iterator();
             try (var data = new DataInputStream(new SequenceInputStream(new Enumeration<>() {
+                private int cursor;
+
                 @Override
                 public boolean hasMoreElements() {
-                    return iterator.hasNext();
+                    return cursor < completed.size();
                 }
 
                 @Override
                 public InputStream nextElement() {
-                    return new ByteArrayInputStream(iterator.next());
+                    return new ByteArrayInputStream(completed.set(cursor++, null));
                 }
             }))) {
                 complete.read(data);

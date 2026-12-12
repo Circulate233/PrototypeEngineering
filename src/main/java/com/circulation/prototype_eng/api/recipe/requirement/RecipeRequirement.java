@@ -7,11 +7,6 @@ import com.circulation.prototype_eng.recipe.PreparedRequirement;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.function.Supplier;
-
-/**
- * Typed payload binding avoids the unchecked component/system cast in PM's stage executor.
- */
 public final class RecipeRequirement<C> {
     private final ResourceLocation id;
     private final RecipeRequirementType<C> type;
@@ -122,6 +117,14 @@ public final class RecipeRequirement<C> {
         return false;
     }
 
+    private RequirementTransaction invoke(RecipeProcess process, RecipeStage stage) {
+        return switch (stage) {
+            case START -> type.system().start(process, this);
+            case TICK -> type.system().tick(process, this);
+            case END -> type.system().end(process, this);
+        };
+    }
+
     public RequirementTransaction acquire(RecipeProcess process, RecipeStage stage) {
         return process.acquireRequirement(this, () -> {
             var overlays = process.components().get(RecipeOverlays.TYPE);
@@ -132,12 +135,9 @@ public final class RecipeRequirement<C> {
                     return new PreparedRequirement(ownerFacts(process, stage, prepared));
                 }
             }
-            Supplier<RequirementTransaction> callback = () -> switch (stage) {
-                case START -> type.system().start(process, effective);
-                case TICK -> type.system().tick(process, effective);
-                case END -> type.system().end(process, effective);
-            };
-            return process.usesPurePreparation() ? new PreparedRequirement(() -> process.withSynchronousRequirements(callback)) : callback.get();
+            return process.usesPurePreparation()
+                ? new PreparedRequirement(() -> process.withSynchronousRequirements(() -> effective.invoke(process, stage)))
+                : effective.invoke(process, stage);
         });
     }
 
@@ -152,11 +152,6 @@ public final class RecipeRequirement<C> {
             var overlays = process.components().get(RecipeOverlays.TYPE);
             var effective = overlays == null ? this : overlays.resolve(this, path);
             var prepared = type.system().prepare(process, effective, stage);
-            Supplier<RequirementTransaction> callback = () -> switch (stage) {
-                case START -> type.system().start(process, effective);
-                case TICK -> type.system().tick(process, effective);
-                case END -> type.system().end(process, effective);
-            };
             return new RequirementPreparation() {
                 @Override
                 public boolean ownerWorkMetered() {
@@ -197,7 +192,7 @@ public final class RecipeRequirement<C> {
                 @Override
                 public RequirementTransaction acquire() {
                     return process.acquireRequirement(RecipeRequirement.this,
-                        () -> prepared == null ? process.withSynchronousRequirements(callback) : prepared.acquire());
+                        () -> prepared == null ? process.withSynchronousRequirements(() -> effective.invoke(process, stage)) : prepared.acquire());
                 }
             };
         });

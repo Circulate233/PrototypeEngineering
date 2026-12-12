@@ -67,6 +67,20 @@ class ResearchOverviewDisplayTest {
     }
 
     @Test
+    void changingResourceIdentityAtTheSameIndexReplacesItsPresentation() {
+        var before = current(1, 2);
+        var after = new ResearchOverviewPacket.Current(ID, 1, 1, 2, 100, 2, false, "", null, List.of(),
+            List.of(new ResearchOverviewPacket.ResourceProgress(ComputingResourceFixtures.QUBIT, 2, 3, 2, 100)));
+        var packet = new ResearchOverviewPacket(false, null, List.of(), null, null, true, after, null, before);
+        var bytes = Unpooled.buffer();
+        try {
+            assertEquals(after, roundTrip(packet, bytes).applyCurrent(before));
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test
     void changedNumericRowRoundTripsWithoutResendingDefinitionQueueOrState() {
         var display = new ResearchOverviewDisplay(registry());
         var client = new ResearchOverviewClientView();

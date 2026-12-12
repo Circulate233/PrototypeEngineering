@@ -17,7 +17,6 @@ import com.circulation.prototype_eng.api.scheduler.planned.PlannedExecution;
 import com.circulation.prototype_eng.api.storage.ResourceBatch;
 import com.circulation.prototype_eng.scheduler.planned.PlannedRecipeCoordinator;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
-import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -34,8 +33,8 @@ final class MachineRecipeExecution implements PlannedExecution {
     private static final int SCAN_WORK_PER_ADVANCE = 512;
     private final Thread owner = Thread.currentThread();
     private final PlannedTaskExecutor tasks;
-    private final ObjectArrayList<Entry> entries = new ObjectArrayList<>();
-    private final ObjectArrayList<ObjectArrayList<Entry>> callbackGroups = new ObjectArrayList<>();
+    private final ObjectArrayList<Entry> entries;
+    private final ObjectArrayList<Entry> callbackGroups = new ObjectArrayList<>();
     private final PlannedDeadline forwardDeadline;
     private final Runnable refresh;
     private final BooleanSupplier tickCurrent;
@@ -57,32 +56,40 @@ final class MachineRecipeExecution implements PlannedExecution {
         this.forwardDeadline = forwardDeadline;
         this.refresh = refresh;
         this.tickCurrent = tickCurrent;
-        boolean needsGroups = false;
-        for (int index21 = 0; index21 < candidates.size(); index21++) {
-            var candidate = candidates.get(index21);
+        entries = new ObjectArrayList<>(candidates.size());
+        TaskScheduler.UnionFind union = null;
+        Object2IntOpenHashMap<Object> owners = null;
+        for (int index = 0; index < candidates.size(); index++) {
+            var candidate = candidates.get(index);
             entries.add(new Entry(candidate));
-            needsGroups |= candidate.policy != null && candidate.policy.workAsync();
-        }
-        if (!needsGroups) return;
-        var union = new TaskScheduler.UnionFind(entries.size());
-        var owners = new Object2IntOpenHashMap<>();
-        owners.defaultReturnValue(-1);
-        for (int index = 0; index < entries.size(); index++)
-            for (var key : entries.get(index).candidate.affinities) {
+            if (candidate.policy == null || !candidate.policy.workAsync() || candidate.affinities.isEmpty()) continue;
+            if (owners == null) {
+                owners = new Object2IntOpenHashMap<>(candidates.size());
+                owners.defaultReturnValue(-1);
+            }
+            for (var key : candidate.affinities) {
                 int previous = owners.putIfAbsent(key, index);
-                if (previous >= 0) union.union(index, previous);
+                if (previous >= 0) {
+                    if (union == null) union = new TaskScheduler.UnionFind(candidates.size());
+                    union.union(index, previous);
+                }
             }
-        var groups = new Int2ObjectLinkedOpenHashMap<ObjectArrayList<Entry>>();
-        for (int index = 0; index < entries.size(); index++)
-            groups.computeIfAbsent(union.find(index), _ -> new ObjectArrayList<>()).add(entries.get(index));
-        callbackGroups.addAll(groups.values());
-        for (int index4 = 0; index4 < callbackGroups.size(); index4++) {
-            var group = callbackGroups.get(index4);
-            String affinity = group.getFirst().affinity;
-            for (int index1 = 0; index1 < group.size(); index1++) {
-                var entry = group.get(index1);
-                entry.affinity = affinity;
+        }
+        // Link after all unions so a late bridge cannot reorder either component.
+        var tails = union == null ? null : new Entry[entries.size()];
+        for (int index = 0; index < entries.size(); index++) {
+            var entry = entries.get(index);
+            if (entry.candidate.policy == null || !entry.candidate.policy.workAsync()) continue;
+            int root = union == null ? index : union.find(index);
+            var previous = tails == null ? null : tails[root];
+            if (previous == null) {
+                callbackGroups.add(entry);
+                entry.affinity = "pe/controller/" + Integer.toUnsignedString(System.identityHashCode(entry.candidate.machine));
+            } else {
+                previous.next = entry;
+                entry.affinity = previous.affinity;
             }
+            if (tails != null) tails[root] = entry;
         }
     }
 
@@ -152,35 +159,33 @@ final class MachineRecipeExecution implements PlannedExecution {
                     if (!forwardAllowed()) {
                         continue;
                     }
-                    var hosts = new ObjectArrayList<MachineWorkSlots>(entries.size());
+                    ObjectArrayList<MachineWorkSlots> hosts = null;
                     boolean resumedWork = false;
+                    boolean policyPending = false;
                     for (int index19 = 0; index19 < entries.size(); index19++) {
                         var entry = entries.get(index19);
                         var handle = entry.handle;
                         if (handle != null && !handle.finished()) {
                             var deferred = handle.deferredRecipeWork();
                             if (deferred != null) {
-                                if (entry.workedHosts.contains(deferred)) {
+                                if (entry.worked(deferred)) {
                                     handle.finishDeferredRecipeWork(deferred);
                                     resumedWork = true;
                                 } else if (entry.candidate.policy == null) {
+                                    if (hosts == null) hosts = new ObjectArrayList<>(entries.size());
                                     if (entry.candidate.machine instanceof CrossRecipeController) {
-                                        hosts.addAll(entry.candidate.machine.recipeHosts());
-                                        entry.workedHosts.addAll(entry.candidate.machine.recipeHosts());
+                                        var related = entry.candidate.machine.recipeHosts();
+                                        hosts.addAll(related);
+                                        entry.recordHosts(related);
                                     } else hosts.add(deferred);
-                                } else if (entry.policyWork == null) entry.policyWork = new PolicyWork(entry, deferred);
+                                } else {
+                                    if (entry.policyWork == null) entry.policyWork = new PolicyWork(entry, deferred);
+                                    policyPending = true;
+                                }
                             }
                         }
                     }
-                    if (hosts.isEmpty()) {
-                        boolean policyPending = false;
-                        for (int index6 = 0; index6 < entries.size(); index6++) {
-                            var entry = entries.get(index6);
-                            if (entry.policyWork != null) {
-                                policyPending = true;
-                                break;
-                            }
-                        }
+                    if (hosts == null || hosts.isEmpty()) {
                         if (policyPending || resumedWork) continue;
                         releaseMachines();
                         break;
@@ -267,7 +272,6 @@ final class MachineRecipeExecution implements PlannedExecution {
 
     private void advanceCursors() {
         var delegated = workerClaims;
-        var jobs = new ObjectArrayList<PlannedTaskExecutor.Job<Boolean>>(entries.size());
         Throwable failure = null;
         try {
             for (int index18 = 0; index18 < entries.size(); index18++) {
@@ -288,31 +292,30 @@ final class MachineRecipeExecution implements PlannedExecution {
                 entry.dispatchWorker = dispatchAction;
                 entry.worker = handle.delegateWorker(dispatchAction);
             }
-            for (int index14 = 0; index14 < callbackGroups.size(); index14++) {
-                var group = callbackGroups.get(index14);
-                boolean ready = false;
-                for (int index3 = 0; index3 < group.size(); index3++) {
-                    var entry = group.get(index3);
-                    if (entry.worker != null) {
-                        ready = true;
-                        break;
-                    }
-                }
-                if (ready) jobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> {
-                    for (int index2 = 0; index2 < group.size(); index2++) {
-                        var entry = group.get(index2);
-                        if (entry.worker != null && workerAllowed(entry)) entry.worker.run();
-                    }
-                    return true;
-                }));
-            }
-            if (!jobs.isEmpty()) tasks.runPrepare(jobs, forwardDeadline, batch -> workerBatch = batch);
+            if (!delegated.isEmpty()) dispatchCallbackGroups();
         } catch (RuntimeException | Error observed) {
             failure = observed;
         } finally {
             failure = reclaimWorkers(delegated, failure);
         }
         if (failure != null) record(failure);
+    }
+
+    private void dispatchCallbackGroups() {
+        var jobs = new ObjectArrayList<PlannedTaskExecutor.Job<Boolean>>(Math.min(workerClaims.size(), callbackGroups.size()));
+        for (int i = 0; i < callbackGroups.size(); i++) {
+            var first = callbackGroups.get(i);
+            while (first != null && first.worker == null) first = first.next;
+            if (first == null) continue;
+            var ready = first;
+            jobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> {
+                for (var entry = ready; entry != null; entry = entry.next) {
+                    if (entry.worker != null && workerAllowed(entry)) entry.worker.run();
+                }
+                return true;
+            }));
+        }
+        tasks.runPrepare(jobs, forwardDeadline, batch -> workerBatch = batch);
     }
 
     @Nullable
@@ -394,7 +397,7 @@ final class MachineRecipeExecution implements PlannedExecution {
     @SuppressWarnings("DataFlowIssue")
     private boolean settlePolicyWork(PlannedDeadline cleanupDeadline) {
         var delegated = workerClaims;
-        var jobs = new ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>>(entries.size());
+        ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = null;
         Throwable failure = null;
         try {
             for (int index17 = 0; index17 < entries.size(); index17++) {
@@ -406,13 +409,14 @@ final class MachineRecipeExecution implements PlannedExecution {
                     delegated.add(entry);
                     var action = handle.delegateWorker(() -> work.advance(cleanupDeadline));
                     entry.worker = action;
+                    if (jobs == null) jobs = new ObjectArrayList<>(entries.size());
                     jobs.add(new PlannedTaskExecutor.SourceJob<>(entry.affinity, new PlannedTaskExecutor.Job<>(null, () -> {
                         action.run();
                         return work.complete;
                     })));
                 } else handle.cleanup(() -> work.advance(cleanupDeadline));
             }
-            if (!jobs.isEmpty()) tasks.runOnSourceLanes(jobs, cleanupDeadline, batch -> workerBatch = batch);
+            if (jobs != null) tasks.runOnSourceLanes(jobs, cleanupDeadline, batch -> workerBatch = batch);
         } catch (RuntimeException | Error observed) {
             failure = observed;
         } finally {
@@ -426,7 +430,7 @@ final class MachineRecipeExecution implements PlannedExecution {
             if (work == null) continue;
             var handle = entry.handle;
             if (work.complete) {
-                entry.workedHosts.addAll(work.hosts);
+                entry.recordHosts(work.hosts);
                 if (work.failure != null) handle.recordFailure(work.failure);
                 if (work.stopReason != null) cancellation.cancel(work.stopReason);
                 handle.finishDeferredRecipeWork(work.host);
@@ -440,8 +444,8 @@ final class MachineRecipeExecution implements PlannedExecution {
      * No successor normal/work-slot callback runs while any exact scan handle still owns work.
      */
     private boolean settleScans(PlannedDeadline cleanupDeadline) {
-        var discoveries = new ObjectArrayList<ScanWork>(entries.size());
-        var jobs = new ObjectArrayList<PlannedTaskExecutor.Job<Boolean>>(entries.size());
+        ObjectArrayList<ScanWork> discoveries = null;
+        ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> jobs = null;
         while (true) {
             boolean settled = true;
             for (int index20 = 0; index20 < entries.size(); index20++) {
@@ -471,14 +475,18 @@ final class MachineRecipeExecution implements PlannedExecution {
                         continue;
                     }
                 }
+                if (jobs == null) {
+                    discoveries = new ObjectArrayList<>();
+                    jobs = new ObjectArrayList<>();
+                }
                 if (!advanceScan(entry, cleanupDeadline, discoveries, jobs)) settled = false;
             }
-            if (jobs.isEmpty()) return settled;
+            if (jobs == null || jobs.isEmpty()) return settled;
             try {
-                // Capture every owner's discovery first; waiting per machine serializes idle scans.
+                var submitted = discoveries;
                 tasks.runPrepare(jobs, forwardDeadline, barrier -> {
-                    for (int index = 0; index < discoveries.size(); index++) {
-                        var scan = discoveries.get(index);
+                    for (int index = 0; index < submitted.size(); index++) {
+                        var scan = submitted.get(index);
                         scan.barrier = barrier;
                         scan.receiptCursor = index;
                     }
@@ -808,7 +816,9 @@ final class MachineRecipeExecution implements PlannedExecution {
 
     private static final class Entry {
         private final Candidate candidate;
-        private final ReferenceOpenHashSet<MachineWorkSlots> workedHosts = new ReferenceOpenHashSet<>();
+        private @Nullable MachineWorkSlots firstHost;
+        private @Nullable ReferenceOpenHashSet<MachineWorkSlots> otherHosts;
+        private @Nullable Entry next;
         private String affinity;
         @Nullable
         private MachineLifecycle.ScheduledExecution handle;
@@ -828,8 +838,21 @@ final class MachineRecipeExecution implements PlannedExecution {
 
         private Entry(Candidate candidate) {
             this.candidate = candidate;
-            affinity = candidate.policy != null && candidate.policy.workAsync()
-                ? "pe/controller/" + Integer.toUnsignedString(System.identityHashCode(candidate.machine)) : "";
+        }
+
+        private boolean worked(MachineWorkSlots host) {
+            return host == firstHost || otherHosts != null && otherHosts.contains(host);
+        }
+
+        private void recordHosts(List<MachineWorkSlots> hosts) {
+            for (int i = 0; i < hosts.size(); i++) {
+                var host = hosts.get(i);
+                if (firstHost == null) firstHost = host;
+                else if (host != firstHost) {
+                    if (otherHosts == null) otherHosts = new ReferenceOpenHashSet<>(hosts.size());
+                    otherHosts.add(host);
+                }
+            }
         }
     }
 

@@ -160,7 +160,9 @@ class MachineDataSyncTest {
                 var decoded = new SPacketUpdateTileEntity();
                 decoded.readPacketData(buffer);
                 var ordinary = decoded.getNbtCompound().getCompoundTag("Data");
-                var received = ControllerRenderChunks.Part.decode(ControllerDisplayData.decode(ordinary.getCompoundTag("Display")), ordinary.getCompoundTag("Payload"));
+                var payload = ordinary.getCompoundTag("Payload");
+                if (i == 0) assertTrue(payload.getByteArray("Gzip").length > 0);
+                var received = ControllerRenderChunks.Part.decode(ControllerDisplayData.decode(ordinary.getCompoundTag("Display")), payload);
                 var complete = assembler.receiveData(received);
                 if (i > 0) {
                     assertNull(complete);
@@ -176,9 +178,11 @@ class MachineDataSyncTest {
         assertNull(assembler.receiveData(next.getLast()));
         assertFalse(assembler.current(display, parts.getFirst().catalog()));
         assertNull(assembler.receiveData(parts.getFirst()));
-        var conflictTag = next.getLast().encode().copy();
-        var corrupt = conflictTag.getByteArray("Bytes");
+        var conflictTag = next.getLast().encode();
+        var corrupt = next.getLast().bytes().clone();
         corrupt[corrupt.length - 1] ^= 1;
+        conflictTag.removeTag("Gzip");
+        conflictTag.setByteArray("Bytes", corrupt);
         var conflict = ControllerRenderChunks.Part.decode(nextDisplay, conflictTag);
         assertThrows(IllegalArgumentException.class, () -> assembler.receiveData(conflict));
         for (var part : next) assertNull(assembler.receiveData(part));

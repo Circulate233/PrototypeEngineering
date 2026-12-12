@@ -85,10 +85,11 @@ public final class ControllerRenderSync {
         var position = tile.getPos();
         var entry = world.getPlayerChunkMap().getEntry(position.getX() >> 4, position.getZ() >> 4);
         if (entry == null) return;
-        var elements = entry.getWatchingPlayers();
-        for (int index2 = 0; index2 < elements.size(); index2++) {
-            var player = elements.get(index2);
-            send(world, tile, parts, player, player.connection, start, ordinary, null);
+        var players = entry.getWatchingPlayers();
+        var packets = players.size() > 1 ? new SPacketUpdateTileEntity[parts.size() - start] : null;
+        for (int index = 0; index < players.size(); index++) {
+            var player = players.get(index);
+            send(world, tile, parts, player, player.connection, start, ordinary, null, packets);
         }
     }
 
@@ -112,22 +113,27 @@ public final class ControllerRenderSync {
                 var parts = tile.serverRenderParts();
                 var dataParts = tile.serverDataParts();
                 var replayDisplay = tile.refreshDataReplayAtBoundary();
-                send(world, tile, parts, player, connection, 0, false, null);
-                if (replayDisplay != null) send(world, tile, dataParts, player, connection, 0, true, replayDisplay);
+                send(world, tile, parts, player, connection, 0, false, null, null);
+                if (replayDisplay != null) send(world, tile, dataParts, player, connection, 0, true, replayDisplay, null);
             }
         });
     }
 
     private static void send(WorldServer world, MachineControllerBlockEntity tile, List<ControllerRenderChunks.Part> parts,
                              EntityPlayerMP player, NetHandlerPlayServer connection, int first, boolean ordinary,
-                             @Nullable ControllerDisplayData replayDisplay) {
+                             @Nullable ControllerDisplayData replayDisplay, SPacketUpdateTileEntity @Nullable [] packets) {
         var canonicalDisplay = ordinary ? tile.serverDataDisplay() : null;
         if (ordinary && canonicalDisplay == null) return;
         var dataDisplay = replayDisplay == null ? canonicalDisplay : replayDisplay;
         if (!currentWatcher(world, tile, player, connection) || currentParts(tile, ordinary) != parts) return;
         var pos = tile.getPos();
         for (int index = first; index < parts.size(); index++) {
-            connection.sendPacket(new SPacketUpdateTileEntity(pos, 0, tag(tile, parts.get(index), ordinary, dataDisplay)));
+            var packet = packets == null ? null : packets[index - first];
+            if (packet == null) {
+                packet = new SPacketUpdateTileEntity(pos, 0, tag(tile, parts.get(index), ordinary, dataDisplay));
+                if (packets != null) packets[index - first] = packet;
+            }
+            connection.sendPacket(packet);
         }
     }
 

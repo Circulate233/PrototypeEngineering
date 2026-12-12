@@ -22,6 +22,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlannedCancellationTest {
     @Test
+    void closingOldHandlesDoesNotDetachNewCallbacksOrReorderSurvivors() {
+        var token = new PlannedCancellationToken();
+        var seen = new ObjectArrayList<String>();
+        var first = token.onCancel(_ -> seen.add("first"));
+        try (var _ = token.onCancel(_ -> seen.add("kept"))) {
+            var middle = token.onCancel(_ -> seen.add("middle"));
+            var tail = token.onCancel(_ -> seen.add("tail"));
+            middle.close();
+            first.close();
+            tail.close();
+            try (var _ = token.onCancel(_ -> seen.add("last"))) {
+                first.close();
+                middle.close();
+                tail.close();
+                assertTrue(token.cancel(Reason.OWNER_CHANGED));
+                assertEquals(List.of("kept", "last"), seen);
+            }
+        }
+    }
+
+    @Test
     void independentHandlesAndConcurrentRegistrationRemovalNotifyAtMostOnce() throws Exception {
         var token = new PlannedCancellationToken();
         var notifications = new ObjectArrayList<Reason>();

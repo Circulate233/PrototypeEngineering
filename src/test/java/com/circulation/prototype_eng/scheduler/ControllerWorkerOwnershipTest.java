@@ -181,6 +181,47 @@ class ControllerWorkerOwnershipTest {
     }
 
     @Test
+    void aLateBridgeJoinsTwoCallbackGroupsWithoutReorderingTheirMachines() {
+        var owner = Thread.currentThread();
+        try (var scheduler = new TaskScheduler(owner, 2, 1);
+             var workers = Executors.newFixedThreadPool(2);
+             var sourceLane = Executors.newSingleThreadExecutor()) {
+            var first = new Fixture(scheduler, "left");
+            var second = new Fixture(scheduler, "right");
+            var bridge = new Fixture(scheduler, "bridge");
+            var order = new ConcurrentLinkedQueue<String>();
+            var threads = new ConcurrentLinkedQueue<Thread>();
+            first.onPre = () -> {
+                threads.add(Thread.currentThread());
+                order.add("left");
+            };
+            second.onPre = () -> {
+                threads.add(Thread.currentThread());
+                order.add("right");
+            };
+            bridge.onPre = () -> {
+                threads.add(Thread.currentThread());
+                order.add("bridge");
+            };
+            try {
+                var deadline = PlannedDeadline.after(Duration.ofSeconds(5));
+                var execution = new MachineRecipeExecution(new PlannedTaskExecutor(workers, new ExecutorService[]{sourceLane}),
+                    List.of(first.candidate(Set.of("left")), second.candidate(Set.of("right")), bridge.candidate(Set.of("left", "right"))),
+                    deadline, () -> {
+                }, () -> true);
+                assertTrue(execution.advance(deadline));
+                assertEquals(List.of("left", "right", "bridge"), List.copyOf(order));
+                assertEquals(1, Set.copyOf(threads).size());
+                assertNotSame(owner, threads.element());
+            } finally {
+                bridge.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                second.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                first.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+            }
+        }
+    }
+
+    @Test
     void independentAffinityGroupsActuallyOverlapTheirAsyncMachineCallbacks() {
         var owner = Thread.currentThread();
         var entered = new CountDownLatch(2);
