@@ -22,9 +22,8 @@ import net.minecraftforge.items.IItemHandlerModifiable;
 import net.minecraftforge.items.wrapper.PlayerInvWrapper;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Pays one block's material from player inventory, then from the builder's bound network.
- */
+import static com.circulation.prototype_eng.structure.StructureMaterials.matchesItem;
+
 final class ConstructionPayment {
     static final ConstructionPayment FREE = new ConstructionPayment(null, null, 0, null, ObjectLists.emptyList(), null);
     private final @Nullable GenericStack resource;
@@ -33,6 +32,7 @@ final class ConstructionPayment {
     private final @Nullable ItemTake item;
     private final ObjectList<FluidEdit> fluids;
     private final @Nullable Sources sources;
+    private final Quote quote = new Quote(this, 0);
     private long networkTaken;
     private ItemStack itemTaken = ItemStack.EMPTY;
     private int edited;
@@ -56,15 +56,6 @@ final class ConstructionPayment {
             && ItemStack.areItemStacksEqual(edit.inventory.getStackInSlot(edit.slot), edit.before);
     }
 
-    private static boolean matchesUnit(AEItemKey key, ItemStack stack) {
-        if (stack.getCount() != 1) return false;
-        // AE normalizes empty tags. An extracted unit otherwise already has the canonical count.
-        var tag = stack.getTagCompound();
-        if (tag != null && tag.isEmpty()) return key.matches(stack);
-        var expected = key.getReadOnlyStack();
-        return expected.getItemDamage() == stack.getItemDamage() && ItemStack.areItemStacksEqual(expected, stack);
-    }
-
     boolean commit() {
         if (resource == null || sources == null) return true;
         if (!fluidsCurrent(sources)) return false;
@@ -77,7 +68,7 @@ final class ConstructionPayment {
         if (item != null) {
             if (!(resource.what() instanceof AEItemKey key) || !sources.current(item.inventory)) return false;
             itemTaken = item.inventory.extractItem(item.slot, 1, false);
-            return matchesUnit(key, itemTaken);
+            return itemTaken.getCount() == 1 && matchesItem(key, itemTaken);
         }
         if (!fluidsCurrent(sources)) return false;
         for (int index = 0; index < fluids.size(); index++) {
@@ -99,6 +90,11 @@ final class ConstructionPayment {
 
     void finish() {
         if (sources == null) return;
+        if (item != null && networkAmount == 0) {
+            itemTaken = ItemStack.EMPTY;
+            sources.completedItem = this;
+            return;
+        }
         var owner = sources.owner;
         for (int index = 0; index < fluids.size(); index++) {
             var edit = fluids.get(index);
@@ -143,6 +139,7 @@ final class ConstructionPayment {
         private final Reference2IntOpenHashMap<IItemHandler> origins = new Reference2IntOpenHashMap<>();
         private final ObjectArrayList<IItemHandler> inventories = new ObjectArrayList<>();
         private boolean enumerated;
+        private @Nullable ConstructionPayment completedItem;
 
         Sources(EntityPlayer owner) {
             this.owner = owner;
@@ -152,21 +149,14 @@ final class ConstructionPayment {
         }
 
         private static boolean canTake(IItemHandler handler, int slot, AEItemKey key) {
-            if (!key.matches(handler.getStackInSlot(slot))) return false;
+            if (!matchesItem(key, handler.getStackInSlot(slot))) return false;
             var take = handler.extractItem(slot, 1, true);
-            return matchesUnit(key, take);
+            return take.getCount() == 1 && matchesItem(key, take);
         }
 
         private boolean valid(ItemTake take, AEItemKey key) {
             var inventory = take.inventory;
-            if (inventory == direct) {
-                var stack = direct.getStackInSlot(take.slot);
-                var expected = key.getReadOnlyStack();
-                // A cached slot is only a candidate. Commit still checks the actual extracted unit.
-                if (!stack.hasTagCompound() && !expected.hasTagCompound() && ItemStack.areItemsEqual(expected, stack)
-                    && expected.getItemDamage() == stack.getItemDamage() && expected.areCapsCompatible(stack)) return true;
-                return key.matches(stack);
-            }
+            if (inventory == direct) return matchesItem(key, direct.getStackInSlot(take.slot));
             return current(inventory) && take.slot < inventory.getSlots() && canTake(inventory, take.slot, key);
         }
 
@@ -206,10 +196,10 @@ final class ConstructionPayment {
             int slot = 0;
             for (; slot < main.size(); slot++) {
                 var stack = main.get(slot);
-                if (!stack.isEmpty() && key.matches(stack)) return remember(key, direct, slot);
+                if (!stack.isEmpty() && matchesItem(key, stack)) return remember(key, direct, slot);
             }
             for (; slot < direct.getSlots(); slot++) {
-                if (key.matches(direct.getStackInSlot(slot))) return remember(key, direct, slot);
+                if (matchesItem(key, direct.getStackInSlot(slot))) return remember(key, direct, slot);
             }
             var handlers = inventories();
             for (int index = 1; index < handlers.size(); index++) {
@@ -232,6 +222,12 @@ final class ConstructionPayment {
         Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
             if (resource.what() instanceof AEItemKey key) {
                 var item = find(key);
+                // Only a finished local payment can be reused. Outstanding quotes own their refunds.
+                var prior = completedItem;
+                if (prior != null && prior.item == item && resource.amount() == 1) {
+                    completedItem = null;
+                    return prior.quote;
+                }
                 return quote(resource, me, item == null ? 0 : 1, item, ObjectLists.emptyList());
             }
             var fluids = new ObjectArrayList<FluidEdit>();
@@ -287,7 +283,7 @@ final class ConstructionPayment {
             if (available < 0 || available > remaining)
                 throw new IllegalStateException("Invalid construction network simulation");
             if (available != remaining) return new Quote(null, remaining - available);
-            return new Quote(new ConstructionPayment(resource, me, remaining, item, fluids, this), 0);
+            return new ConstructionPayment(resource, me, remaining, item, fluids, this).quote;
         }
     }
 

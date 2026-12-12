@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.structure.tool;
 
-import ae2.api.stacks.AEItemKey;
 import ae2.items.misc.GenericResourcePackageItem;
 import ae2.util.Platform;
 import com.circulation.prototype_eng.Tags;
@@ -94,7 +93,7 @@ public final class BuilderDropRecovery implements AutoCloseable {
             return inserted == 0 ? stack : inserted == resource.amount() ? ItemStack.EMPTY
                 : GenericResourcePackageItem.wrap(resource.what(), resource.amount() - inserted);
         }
-        stack.shrink((int) ae.insert(AEItemKey.of(stack), stack.getCount()));
+        stack.shrink((int) ae.insertItem(stack));
         return stack;
     }
 

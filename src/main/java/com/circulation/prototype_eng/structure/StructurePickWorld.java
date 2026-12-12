@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.structure;
 
 import ae2.api.stacks.AEFluidKey;
+import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -35,6 +36,7 @@ public final class StructurePickWorld extends World implements AutoCloseable {
     private final Function<BlockPos, @Nullable String> stateNbt;
     private final BlockPos2ObjectMap<TileEntity> tiles = new BlockPos2ObjectMap<>();
     private final Long2ObjectOpenHashMap<Chunk> chunks = new Long2ObjectOpenHashMap<>();
+    private @Nullable GenericStack lastMaterial;
     private @Nullable BlockPos pickedPosition;
     private @Nullable IBlockState pickedState;
     private @Nullable String pickedNbt;
@@ -61,11 +63,27 @@ public final class StructurePickWorld extends World implements AutoCloseable {
             return GenericStack.wrapInItemStack(AEFluidKey.of(fluid), Fluid.BUCKET_VOLUME);
         }
         if (state.getMaterial().isLiquid()) return ItemStack.EMPTY;
+        return pickBlock(state, position, player, tileNbt);
+    }
+
+    @Nullable GenericStack pickMaterial(IBlockState state, BlockPos position, EntityPlayer player, @Nullable String tileNbt) {
+        // The pick hook may depend on the position or the neighboring tiles.
+        var stack = pickBlock(state, position, player, tileNbt);
+        var previous = lastMaterial;
+        if (previous != null && previous.what() instanceof AEItemKey item && StructureMaterials.matchesItem(item, stack))
+            return previous;
+        var key = AEItemKey.of(stack);
+        if (key == null) return null;
+        lastMaterial = new GenericStack(key, 1);
+        return lastMaterial;
+    }
+
+    private ItemStack pickBlock(IBlockState state, BlockPos position, EntityPlayer player, @Nullable String tileNbt) {
         pickedPosition = position.toImmutable();
         pickedState = state;
         pickedNbt = tileNbt;
         try {
-            var hit = new RayTraceResult(new Vec3d(position).add(.5, .5, .5), EnumFacing.UP, position);
+            var hit = new RayTraceResult(new Vec3d(position.getX() + .5, position.getY() + .5, position.getZ() + .5), EnumFacing.UP, position);
             var stack = state.getBlock().getPickBlock(state, hit, this, position, player);
             if (!stack.isEmpty() && stack.getCount() != 1) {
                 stack = stack.copy();
@@ -161,6 +179,7 @@ public final class StructurePickWorld extends World implements AutoCloseable {
     @Override
     public void close() {
         chunks.clear();
+        if (tiles.isEmpty()) return;
         Throwable failure = null;
         for (var entries = tiles.fastIterator(); entries.hasNext(); ) {
             var tile = entries.next().getValue();

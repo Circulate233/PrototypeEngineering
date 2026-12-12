@@ -27,6 +27,7 @@ import ae2.util.inv.InternalInventoryHost;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.container.ContainerStructureTool;
 import com.circulation.prototype_eng.item.BuilderInstrumentItem;
+import com.circulation.prototype_eng.structure.StructureMaterials;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -37,6 +38,7 @@ import net.minecraftforge.common.DimensionManager;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * A session binds the original builder in a player inventory slot. The locator must identify that slot.
@@ -49,6 +51,7 @@ public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentIte
     private final PlayerSource source;
     private final AppEngInternalInventory singularity = new AppEngInternalInventory(this, 1, 1);
     private @Nullable IGridNode node;
+    private @Nullable AEItemKey lastDrop;
     private @Nullable NBTBase upgradeData;
     private @Nullable NBTBase singularityData;
     private boolean quantumCard;
@@ -188,6 +191,15 @@ public final class ConstructionMEAccess extends ItemGuiHost<BuilderInstrumentIte
         var current = connect();
         if (current == null) return 0;
         return current.grid().getStorageService().getInventory().extract(key, amount, action, source);
+    }
+
+    long insertItem(ItemStack stack) {
+        var key = lastDrop;
+        if (key == null || !StructureMaterials.matchesItem(key, stack)) {
+            key = Objects.requireNonNull(AEItemKey.of(stack));
+            lastDrop = key;
+        }
+        return insert(key, stack.getCount());
     }
 
     long insert(AEKey key, long amount) {

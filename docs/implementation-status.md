@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-12 结构取物与回收分配
+
+构建器逐格执行原生中键取物，按实际返回物品复用最近一次相同的材料及 AEKey，预检完成后释放取物世界。ME 回收按当前物品数量逐次插入，连续同种物品复用同一会话内的键。玩家库存使用已完成的本地单件扣料记录前重新校验来源，执行中的扣料各自持有退款物品。详见[逐格取物与拆卸回收](defensive-programming-audit.md#2026-12-12-逐格取物与拆卸回收)。
+
+Java 25 离线 `spotlessApply build spotlessCheck` 通过，351 组共 2,168 项，失败、错误、跳过均为 0。施工专项 12 组 62 项在三个独立 JVM 中均通过，新增测试覆盖相同方块在不同高度返回不同 NBT 和两笔扣料交错完成与退款。独立模拟 500 组 ME 部分接收，核对不同物品元数据、空标签、自定义名称和背包余量。未启动游戏客户端或服务端。
+
+本机 IDEA MCP 对 7 个改动 Java 文件逐个执行 `get_file_problems(errorsOnly:false)`，错误、警告、弱警告均为 0，`build_project` 成功。记录见本机 `build/perf8-build.log`、`build/perf8-repeat-1.log` 至 `build/perf8-repeat-3.log`、`build/perf8-idea-inspections.log`、`build/perf8-idea-build.log` 和 `build/perf8/after/partial.log`。
+
 ## 2026-12-12 生存施工与材料预检
 
 纯物品预检按需求扫描一次库存，嵌套容器仍模拟提取，ME 只补本地缺额。含流体的任务按顺序模拟容器变化。背包扣料使用 AE 的只读样本核对单件结果，空标签仍由 AE 归一化。施工任务按方块选项复用旋转后的状态，逐格选择按坐标和朝向判定。展开表、排序队列、模拟库存和候选列表在对应阶段结束后解除引用。拆卸复用任务内的掉落收集器，每次回收后清空实体引用并恢复外层收集器。见[生存施工与预检对照](defensive-programming-audit.md#2026-12-12-生存施工与预检对照)。

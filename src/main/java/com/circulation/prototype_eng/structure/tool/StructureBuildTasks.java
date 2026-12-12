@@ -864,6 +864,7 @@ public final class StructureBuildTasks {
             var target = ordered.poll();
             if (target == null) {
                 ordered = null;
+                task.pickWorld = null;
                 if (invalid > 0 || unavailable)
                     task.owner.sendMessage(StructureToolText.BuildInstrumentReqUnknown.text());
                 int blocked = task.errors + task.unloaded - invalid;

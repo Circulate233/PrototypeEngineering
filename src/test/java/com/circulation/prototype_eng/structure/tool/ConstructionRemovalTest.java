@@ -2,6 +2,8 @@ package com.circulation.prototype_eng.structure.tool;
 
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.structure.StructureMaterials;
+import com.circulation.prototype_eng.structure.StructurePickWorld;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -16,6 +18,7 @@ import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityFlowerPot;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.world.GameType;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
@@ -42,6 +45,48 @@ class ConstructionRemovalTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
+    }
+
+    @Test
+    void adjacentPicksCanReturnDifferentItemsForTheSameBlockState() {
+        var world = new TestWorld();
+        var block = new Block(Material.ROCK) {
+            @Override
+            public @NotNull ItemStack getPickBlock(@NotNull IBlockState state, @NotNull RayTraceResult target,
+                                                   @NotNull World world, @NotNull BlockPos pos, @NotNull EntityPlayer player) {
+                return new ItemStack(Blocks.STONE, 4).setStackDisplayName("layer" + pos.getY());
+            }
+        };
+        var state = block.getDefaultState();
+        try (var picks = new StructurePickWorld(world, world::getBlockState)) {
+            var lower = Objects.requireNonNull(StructureMaterials.resource(picks, state, BlockPos.ORIGIN, world.player, null));
+            var adjacent = Objects.requireNonNull(StructureMaterials.resource(picks, state, BlockPos.ORIGIN.east(), world.player, null));
+            var upper = Objects.requireNonNull(StructureMaterials.resource(picks, state, BlockPos.ORIGIN.up(), world.player, null));
+            assertEquals(lower, adjacent);
+            assertEquals(AEItemKey.of(new ItemStack(Blocks.STONE).setStackDisplayName("layer0")), lower.what());
+            assertEquals(AEItemKey.of(new ItemStack(Blocks.STONE).setStackDisplayName("layer1")), upper.what());
+            assertEquals(1, upper.amount());
+        }
+    }
+
+    @Test
+    void overlappingPaymentsRefundOnlyTheirOwnItemsAfterAnEarlierCommit() {
+        var player = new TestWorld().player;
+        var sources = new ConstructionPayment.Sources(player);
+        var stack = new ItemStack(Blocks.STONE, 5);
+        player.inventory.setInventorySlotContents(0, stack);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(stack)), 1);
+        var first = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(first.commit());
+        first.finish();
+
+        var outer = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(outer.commit());
+        var inner = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(inner.commit());
+        inner.finish();
+        outer.refund(player);
+        assertEquals(3, player.inventory.getStackInSlot(0).getCount());
     }
 
     @Test
