@@ -391,7 +391,7 @@ public final class StructureBuildTasks {
         if (!creative && !fluid && !canHarvest(task, pos, state, harvestedWith)) return Removal.BLOCKED;
         var event = new BlockEvent.BreakEvent(world, pos, state, player);
         event.setExpToDrop(creative || fluid
-            || block.canSilkHarvest(world, pos, state, player) && EnchantmentHelper.getEnchantmentLevel(Enchantments.SILK_TOUCH, harvestedWith) > 0
+            || EnchantmentHelper.getEnchantmentLevel(Enchantments.SILK_TOUCH, harvestedWith) > 0 && block.canSilkHarvest(world, pos, state, player)
             ? 0 : block.getExpDrop(state, world, pos, EnchantmentHelper.getEnchantmentLevel(Enchantments.FORTUNE, harvestedWith)));
         if (MinecraftForge.EVENT_BUS.post(event) || !task.authorized(pos, chunk, state))
             return Removal.BLOCKED;

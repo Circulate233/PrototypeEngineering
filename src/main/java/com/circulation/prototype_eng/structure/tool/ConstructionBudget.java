@@ -16,8 +16,15 @@ final class ConstructionBudget {
 
     <T> void run(long tickStart, long budgetNanos, List<T> runnable, Work<T> work) {
         int count = runnable.size();
-        if (count == 0) {
+        long deadline = tickStart + budgetNanos;
+        if (count <= 1) {
             nextStart = 0;
+            if (count == 0) return;
+            var task = runnable.getFirst();
+            var slice = new Slice(nanoTime, deadline);
+            while (slice.available()) {
+                if (!work.run(task, slice)) return;
+            }
             return;
         }
         int index = nextStart % count;
@@ -27,7 +34,6 @@ final class ConstructionBudget {
             eligible.add(index);
             if (++index == count) index = 0;
         }
-        long deadline = tickStart + budgetNanos;
         while (count > 0) {
             long now = nanoTime.getAsLong();
             long remaining = deadline - now;

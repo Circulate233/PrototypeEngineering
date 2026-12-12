@@ -259,13 +259,47 @@ class ConstructionLightingBatchTest {
         assertFalse(batch.hasPending());
     }
 
+    @Test
+    void nativeCallbacksCanScheduleMoreWorkInTheChunkBeingFlushed() {
+        var batch = new ConstructionLightingBatch();
+        var first = new BlockPos(-12, 73, 35);
+        var second = first.up();
+        var air = Blocks.AIR.getDefaultState();
+        var stone = Blocks.STONE.getDefaultState();
+        var world = new TestWorld() {
+            @Override
+            public boolean checkLightFor(@NotNull EnumSkyBlock type, @NotNull BlockPos pos) {
+                if (type == EnumSkyBlock.SKY && pos.equals(first))
+                    write((TestChunk) getChunk(pos), batch, second, stone);
+                return super.checkLightFor(type, pos);
+            }
+
+            @Override
+            public void markAndNotifyBlock(@NotNull BlockPos pos, @Nullable Chunk chunk, @NotNull IBlockState before,
+                                           @NotNull IBlockState after, int flags) {
+                super.markAndNotifyBlock(pos, chunk, before, after, flags);
+                if (pos.equals(first)) batch.notify(getChunk(pos), second, air, stone);
+            }
+        };
+        var chunk = new TestChunk(world);
+        write(chunk, batch, first, stone);
+        batch.notify(chunk, first, air, stone);
+        batch.flushLighting();
+        batch.flushNotifications();
+
+        assertEquals(List.of(new LightCheck(EnumSkyBlock.SKY, first), new LightCheck(EnumSkyBlock.BLOCK, first),
+            new LightCheck(EnumSkyBlock.SKY, second), new LightCheck(EnumSkyBlock.BLOCK, second)), world.checks);
+        assertEquals(List.of(new Change(first, air, stone), new Change(second, air, stone)), world.notifications);
+        assertFalse(batch.hasPending());
+    }
+
     private record LightCheck(EnumSkyBlock type, BlockPos pos) {
     }
 
     private record Change(BlockPos pos, IBlockState before, IBlockState after) {
     }
 
-    private static final class TestWorld extends World {
+    private static class TestWorld extends World {
         final List<LightCheck> checks = new ArrayList<>();
         final List<Change> notifications = new ArrayList<>();
         private final TestChunks chunks = new TestChunks();

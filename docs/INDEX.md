@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-12 结构放置和拆卸复用最近区块的光照与通知记录，单任务直接使用整批截止时间。见[同预算对照](defensive-programming-audit.md#2026-12-12-同区块放置与拆卸)和[验证记录](implementation-status.md#2026-12-12-同区块放置与拆卸)。下一步在整合包中测量生存拆卸、邻居回调与光照传播的耗时。
+
 - 2026-12-12 ZS 对可选线程的回调强制填写 `async`，Java 需求按阶段声明线程。见[回调签名](recipe-execution-policy.md#zs-回调线程)和[验证记录](implementation-status.md#2026-12-12-回调线程参数与需求声明)。更新脚本时同时核对回调内的世界操作和事务线程。
 
 - 2026-12-12 ZS 用单个布尔参数指定回调线程，Java 与 ZS 支持排队提交和等待式主线程调用。见[ZS 回调线程](recipe-execution-policy.md#zs-回调线程)、[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)和[验证记录](implementation-status.md#2026-12-12-zs-回调线程与主线程任务)。下一步在整合包里测量并发机器大量提交任务时的主线程耗时。

@@ -23,13 +23,16 @@ final class ConstructionProgress {
     private static final class Pending {
         private int first;
         private int limit;
-        private final IntArrayFIFOQueue tail = new IntArrayFIFOQueue(1);
+        private IntArrayFIFOQueue tail;
 
         void enqueue(int index) {
-            if (tail.isEmpty() && (first == limit || index == limit)) {
+            if ((tail == null || tail.isEmpty()) && (first == limit || index == limit)) {
                 if (first == limit) first = index;
                 limit = index + 1;
-            } else tail.enqueue(index);
+            } else {
+                if (tail == null) tail = new IntArrayFIFOQueue();
+                tail.enqueue(index);
+            }
         }
 
         int firstInt() {
@@ -42,11 +45,11 @@ final class ConstructionProgress {
         }
 
         boolean isEmpty() {
-            return first == limit && tail.isEmpty();
+            return first == limit && (tail == null || tail.isEmpty());
         }
 
         int size() {
-            return limit - first + tail.size();
+            return limit - first + (tail == null ? 0 : tail.size());
         }
     }
 
@@ -79,9 +82,10 @@ final class ConstructionProgress {
             waiting = false;
         }
         if (waiting || unvisited == 0) return false;
+        boolean skipCleared = phase != Phase.CLEAR_FLUIDS && !cleared.isEmpty();
         while (unvisited > 0 && available.getAsBoolean()) {
             int index = queue.firstInt();
-            if (phase != Phase.CLEAR_FLUIDS && cleared.get(index)) {
+            if (skipCleared && cleared.get(index)) {
                 queue.dequeueInt();
                 cleared.clear(index);
             } else {

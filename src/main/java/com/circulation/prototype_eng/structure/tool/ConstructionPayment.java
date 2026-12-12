@@ -188,8 +188,9 @@ final class ConstructionPayment {
             return anchor >= 0 && direct.getStackInSlot(anchor).getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null) == handler;
         }
 
-        private @Nullable ItemTake find(AEItemKey key) {
-            var previous = verified.get(key);
+        private @Nullable ItemTake find(GenericStack resource, AEItemKey key) {
+            var last = completedItem;
+            var previous = last != null && last.resource == resource ? last.item : verified.get(key);
             if (previous != null && valid(previous, key)) return previous;
             // PlayerInvWrapper exposes the main inventory first. Its simulated extraction just copies the stack.
             var main = owner.inventory.mainInventory;
@@ -221,8 +222,8 @@ final class ConstructionPayment {
 
         Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
             if (resource.what() instanceof AEItemKey key) {
-                var item = find(key);
-                // Only a finished local payment can be reused. Outstanding quotes own their refunds.
+                var item = find(resource, key);
+                // Nested inventories can call back into payment preparation during simulated extraction.
                 var prior = completedItem;
                 if (prior != null && prior.item == item && resource.amount() == 1) {
                     completedItem = null;
