@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.astralsorcery;
 
+import ae2.api.config.Actionable;
 import ae2.block.AEBaseBlockItem;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
@@ -46,6 +47,7 @@ import java.io.File;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,6 +89,35 @@ class StarlightHatchTest {
             assertEquals(block.getRegistryName(), item.getRegistryName());
             assertEquals(block.getTranslationKey(), item.getTranslationKey(new ItemStack(item)));
         }
+    }
+
+    @Test
+    void workerBalanceChangesArePublishedOnceOnTheOwnerAndAgainOnUnload(@TempDir Path save) {
+        var owner = Thread.currentThread();
+        class ObservedTile extends TileEntity {
+            private int saves;
+
+            @Override
+            public void markDirty() {
+                assertSame(owner, Thread.currentThread());
+                saves++;
+            }
+        }
+        var tile = new ObservedTile();
+        tile.setWorld(new NetworkWorld(save));
+        var port = new StarlightPort(tile, true);
+        assertEquals(0, port.transfer(1, false));
+        CompletableFuture.runAsync(() -> {
+            port.buffer().receiveEnergy(20, Actionable.MODULATE);
+            port.buffer().receiveEnergy(10, Actionable.MODULATE);
+        }).join();
+        assertEquals(0, tile.saves);
+        port.flushChanges();
+        port.flushChanges();
+        assertEquals(1, tile.saves);
+        assertEquals(30, port.transfer(40, false));
+        port.unload();
+        assertEquals(2, tile.saves);
     }
 
     @Test

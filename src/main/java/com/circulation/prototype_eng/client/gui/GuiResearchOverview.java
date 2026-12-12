@@ -35,7 +35,6 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
@@ -60,7 +59,6 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -296,7 +294,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (mouseY >= bodyTop && mouseY <= bodyBottom) GuiResearchOverview.this.tooltip(x, y, width, height, lines);
         }
     };
-    private List<Entry> knownEntries;
+    private long knownLayoutInputs = -1;
     private List<Database> knownDatabases;
     private @Nullable ResearchOverviewLayout knownLayout;
     private @Nullable Entry knownSelected;
@@ -310,6 +308,8 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     private int footerInfoHeight;
     private double panX = 340, panY = 120, zoom = 1, screenW, screenH, pixelScale, renderScale, leftTop = 62, leftBottom;
     private double detailScroll, detailHeight, bodyTop, bodyBottom, footerTop;
+    private double[] detailEnds = new double[0];
+    private double canvasLeft, canvasTop, canvasRight, canvasBottom;
     private double pressX, pressY, lastX, lastY, nodeStartX, nodeStartY, dragX, dragY;
     private long pressedAt, toastUntil;
     private @Nullable ResourceLocation pressedNode, dragging;
@@ -335,13 +335,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private static long MinecraftTime() {
         return Minecraft.getSystemTime();
-    }
-
-    private static boolean unchangedPage(@Nullable ResearchOverviewLayout layout, ResearchOverviewLayout.Page next) {
-        if (layout == null) return false;
-        for (var previous : layout.pages())
-            if (previous.id().equals(next.id())) return previous.page().equals(next.page());
-        return false;
     }
 
     private static int clipBannerStripe(double[] points, int count, double edge, boolean after, double[] output) {
@@ -413,8 +406,18 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         fill(x + 1, y + 1, (w - 2) * Math.clamp(fraction, 0, 1), h - 2, color);
     }
 
-    private static void line(double x1, double y1, double x2, double y2, int color) {
-        fill(Math.min(x1, x2) - 1, Math.min(y1, y2) - 1, Math.abs(x2 - x1) + 2, Math.abs(y2 - y1) + 2, color);
+    private void line(BufferBuilder buffer, double x1, double y1, double x2, double y2, int color) {
+        double left = Math.min(x1, x2) - 1, top = Math.min(y1, y2) - 1;
+        double right = Math.max(x1, x2) + 1, bottom = Math.max(y1, y2) + 1;
+        if (right < canvasLeft || left > canvasRight || bottom < canvasTop || top > canvasBottom) return;
+        rectangle(buffer, left, top, right, bottom, color, 1);
+    }
+
+    private static void rectangle(BufferBuilder buffer, double left, double top, double right, double bottom, int color, float alpha) {
+        vertex(buffer, left, bottom, color, alpha);
+        vertex(buffer, right, bottom, color, alpha);
+        vertex(buffer, right, top, color, alpha);
+        vertex(buffer, left, top, color, alpha);
     }
 
     private static void fill(double x, double y, double w, double h, int color) {
@@ -428,10 +431,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
         var buffer = Tessellator.getInstance().getBuffer();
         buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        vertex(buffer, x, y + h, color, alpha);
-        vertex(buffer, x + w, y + h, color, alpha);
-        vertex(buffer, x + w, y, color, alpha);
-        vertex(buffer, x, y, color, alpha);
+        rectangle(buffer, x, y, x + w, y + h, color, alpha);
         Tessellator.getInstance().draw();
         GlStateManager.enableTexture2D();
         GlStateManager.color(1, 1, 1, 1);
@@ -463,6 +463,12 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         GlStateManager.disableTexture2D();
         var buffer = Tessellator.getInstance().getBuffer();
         buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        ring(buffer, cx, cy, radius, thickness, color, progressColor, fraction);
+        Tessellator.getInstance().draw();
+        GlStateManager.enableTexture2D();
+    }
+
+    private static void ring(BufferBuilder buffer, double cx, double cy, double radius, double thickness, int color, int progressColor, double fraction) {
         for (int i = 0; i < 64; i++) {
             double a = -Math.PI / 2 + i * Math.PI / 32, b = a + Math.PI / 32, inner = radius - thickness;
             int segment = progressColor != 0 && i < fraction * 64 ? progressColor : color;
@@ -471,8 +477,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             vertex(buffer, cx + Math.cos(b) * radius, cy + Math.sin(b) * radius, segment, 1);
             vertex(buffer, cx + Math.cos(a) * radius, cy + Math.sin(a) * radius, segment, 1);
         }
-        Tessellator.getInstance().draw();
-        GlStateManager.enableTexture2D();
     }
 
     private static void texture(ResourceLocation resource, double x, double y, double w, double h, double u, double v, double sw, double sh, int tw, int th) {
@@ -498,7 +502,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         renderScale = pixelScale / new ScaledResolution(mc).getScaleFactor();
         screenW = mc.displayWidth / pixelScale;
         screenH = mc.displayHeight / pixelScale;
-        knownEntries = null;
+        knownLayoutInputs = -1;
         knownDatabases = null;
         pickerRules.clear();
         if (container.databaseMode())
@@ -527,10 +531,6 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
     }
 
-    private int target(Entry entry) {
-        return (int) Math.min(entry.maxLevel(), (long) entry.teamLevel() + 1);
-    }
-
     private int queueIndex(ResourceLocation id) {
         var queued = container.view.queued(id);
         return queued == null ? -1 : queued.position();
@@ -538,7 +538,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private double fraction(Entry entry) {
         var progress = entry.progress();
-        return progress == null || progress.targetLevel() != target(entry) || entry.teamLevel() >= entry.maxLevel()
+        return progress == null || progress.targetLevel() != entry.targetLevel() || entry.teamLevel() >= entry.maxLevel()
             ? 0 : Math.clamp((double) progress.elapsed() / entry.stage(progress.targetLevel()).duration(), 0, 1);
     }
 
@@ -547,7 +547,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private boolean missing(Entry entry) {
-        var requirements = entry.stage(target(entry)).prerequisites();
+        var requirements = entry.stage(entry.targetLevel()).prerequisites();
         for (int i = 0; i < requirements.size(); i++) {
             var required = requirements.get(i);
             var other = container.view.entry(required.id());
@@ -557,7 +557,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private boolean blocked(Entry entry) {
-        var requirements = entry.stage(target(entry)).mutex();
+        var requirements = entry.stage(entry.targetLevel()).mutex();
         for (int i = 0; i < requirements.size(); i++) {
             var required = requirements.get(i);
             var other = container.view.entry(required.id());
@@ -615,12 +615,12 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         var view = container.view;
         var baseline = derivedBaseline;
         var active = view.activeDatabase();
-        if (baseline.entries != view.entries() || baseline.queue != view.queue() || baseline.databases != view.databases()
+        if (baseline.entriesRevision != view.entriesRevision() || baseline.queue != view.queue() || baseline.databases != view.databases()
             || baseline.center != view.centerLevel() || baseline.station != view.stationLevel()
             || !Objects.equals(baseline.active, active) || baseline.manage != view.canManage()
             || baseline.pending != view.savePending() || baseline.databaseTier != view.databaseLevel()
             || baseline.queuedCount != view.queuedCount() || baseline.page != page) {
-            baseline.entries = view.entries();
+            baseline.entriesRevision = view.entriesRevision();
             baseline.queue = view.queue();
             baseline.databases = view.databases();
             baseline.center = view.centerLevel();
@@ -645,7 +645,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private boolean deviceShort(Entry entry) {
-        int tier = entry.stage(target(entry)).tier();
+        int tier = entry.stage(entry.targetLevel()).tier();
         if (entry.specialOnly() || entry.teamLevel() >= entry.maxLevel() || tier == 0) return false;
         return container.view.effectiveStationLevel() < tier;
     }
@@ -684,26 +684,13 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (reason != null) showToast(tr(reason));
         }
         receiveEditorResult();
-        var entries = container.view.entries();
-        boolean definitionsChanged = knownEntries == null || knownEntries.size() != entries.size();
-        if (knownEntries != entries) {
-            if (!definitionsChanged) for (int i = 0; i < entries.size(); i++) {
-                var before = knownEntries.get(i);
-                var after = entries.get(i);
-                if (!before.id().equals(after.id()) || target(before) != target(after)) {
-                    definitionsChanged = true;
-                    break;
-                }
-            }
-            knownEntries = entries;
-            detailDirty = true;
-        }
         var layout = container.view.layout();
-        if (layout != knownLayout || languageChanged || definitionsChanged) {
-            var previous = knownLayout;
+        long layoutInputs = container.view.layoutInputsRevision();
+        if (layout != knownLayout || languageChanged || knownLayoutInputs != layoutInputs) {
+            knownLayoutInputs = layoutInputs;
             knownLayout = layout;
             displays.clear();
-            rebuildPages(layout, previous);
+            rebuildPages(layout);
             detailDirty = true;
         }
         if (editorOperation != null && editorOperation.confirmed) applyEditorResult();
@@ -739,8 +726,9 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         var entry = selected == null ? null : container.view.entry(selected);
         updateDetail(entry);
         if (entry != knownSelected) {
+            if (entry == null || knownSelected == null || entry.definition() != knownSelected.definition()
+                || showsProgress(entry) != showsProgress(knownSelected)) detailDirty = true;
             knownSelected = entry;
-            detailDirty = true;
         }
         if (entry != null) {
             long generation = derivedBaseline.generation;
@@ -753,7 +741,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             detailDirty = false;
         }
         updateContentEditor();
-        if (held && Mouse.isButtonDown(0) && !moved && pressedNode != null && container.editorMode() && page != null && page.layout.manual()
+        if (held && Mouse.isButtonDown(0) && !moved && pressedNode != null && container.editorMode() && page != null && page.manual
             && editorOperation == null && MinecraftTime() - pressedAt >= 300) {
             dragging = pressedNode;
             dragX = nodeStartX;
@@ -781,7 +769,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
     }
 
-    private void rebuildPages(ResearchOverviewLayout layout, @Nullable ResearchOverviewLayout previousLayout) {
+    private void rebuildPages(ResearchOverviewLayout layout) {
         String previous = page == null ? null : page.id;
         var previousPages = new Object2ObjectOpenHashMap<>(pagesById);
         pages.clear();
@@ -794,31 +782,31 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             if (config.researches() != null) for (var id : config.researches())
                 if (container.view.entry(id) != null) members.add(id);
             if (members.isEmpty() && !container.editorMode()) continue;
-            var positions = new Object2ObjectOpenHashMap<String, ResearchPage.Position>();
             var previousPage = previousPages.get(pageId);
             boolean savedPage = editorOperation != null && editorOperation.confirmed && editorOperation.type == EditorOperationType.EXPORT;
             boolean preserveEdits = previousPage != null && previousPage.edited && !savedPage
-                && (layout == previousLayout || unchangedPage(previousLayout, configured) || addingResearchTo(pageId));
-            boolean manual = preserveEdits ? previousPage.layout.manual() : config.manual();
+                && (previousPage.config.equals(config) || addingResearchTo(pageId));
+            boolean manual = preserveEdits ? previousPage.manual : config.manual();
+            var view = new PageView(pageId, ClientResearchContents.pageName(pageId, config.title()), members, config, manual);
             if (manual) {
-                positions.putAll(config.positions());
-                if (preserveEdits && config.researches() != null) for (var id : config.researches()) {
-                    var position = previousPage.layout.positions().get(id.toString());
-                    if (position != null) positions.put(id.toString(), position);
-                }
                 long below = 0;
-                int lost = 0;
-                for (var position : positions.values()) below = Math.max(below, (long) position.y() + 80);
                 for (int i = 0; i < members.size(); i++) {
-                    var path = members.get(i).toString();
-                    if (!positions.containsKey(path)) {
-                        positions.put(path, new ResearchPage.Position(lost % 6 * 92, (int) Math.min(Integer.MAX_VALUE, below + lost / 6 * 40L)));
+                    var id = members.get(i);
+                    var position = preserveEdits ? previousPage.positions.get(id) : null;
+                    if (position == null) position = config.positions().get(id.toString());
+                    if (position == null) continue;
+                    view.positions.put(id, position);
+                    below = Math.max(below, (long) position.y() + 80);
+                }
+                int lost = 0;
+                for (int i = 0; i < members.size(); i++) {
+                    var id = members.get(i);
+                    if (!view.positions.containsKey(id)) {
+                        view.positions.put(id, new ResearchPage.Position(lost % 6 * 92, (int) Math.min(Integer.MAX_VALUE, below + lost / 6 * 40L)));
                         lost++;
                     }
                 }
-            } else autoLayout(members, positions);
-            var view = new PageView(pageId, ClientResearchContents.pageName(pageId, config.title()), members,
-                new ResearchPage(config.priority(), manual, config.title(), members, positions));
+            } else ResearchPageLayout.arrange(container.view, members, view.positions);
             view.edited = preserveEdits;
             if (preserveEdits && !config.manual()) view.automaticPositions = previousPage.automaticPositions;
             pages.add(view);
@@ -827,76 +815,13 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         }
         page = previous == null ? null : pagesById.get(previous);
         if (page == null && !pages.isEmpty()) switchPage(pages.getFirst());
-        if (selected != null && (page == null || !page.ids.contains(selected))) collapse();
-        if (pressedNode != null && (page == null || !page.ids.contains(pressedNode))) pressedNode = dragging = null;
+        if (selected != null && (page == null || !page.positions.containsKey(selected))) collapse();
+        if (pressedNode != null && (page == null || !page.positions.containsKey(pressedNode))) pressedNode = dragging = null;
         if (editorDialog != null && editorDialog.mode == EditorMode.RESEARCH) filterResearchChoices();
     }
 
     private boolean addingResearchTo(String pageId) {
         return editorOperation != null && editorOperation.type == EditorOperationType.ADD && pageId.equals(editorOperation.page);
-    }
-
-    private int depth(ResourceLocation id, List<ResourceLocation> members, Object2IntOpenHashMap<ResourceLocation> depths) {
-        if (depths.containsKey(id)) return depths.getInt(id);
-        depths.put(id, 0);
-        int result = 0;
-        var prerequisites = container.view.entry(id).stage(target(container.view.entry(id))).prerequisites();
-        for (int i = 0; i < prerequisites.size(); i++) {
-            var required = prerequisites.get(i).id();
-            if (members.contains(required) && container.view.entry(required) != null)
-                result = Math.max(result, depth(required, members, depths) + 1);
-        }
-        depths.put(id, result);
-        return result;
-    }
-
-    private void autoLayout(List<ResourceLocation> ids, Object2ObjectOpenHashMap<String, ResearchPage.Position> positions) {
-        var linked = new ObjectOpenHashSet<ResourceLocation>();
-        var depths = new Object2IntOpenHashMap<ResourceLocation>();
-        for (int i = 0; i < ids.size(); i++) {
-            var entry = container.view.entry(ids.get(i));
-            var requirements = entry.stage(target(entry)).prerequisites();
-            for (int j = 0; j < requirements.size(); j++)
-                if (ids.contains(requirements.get(j).id())) {
-                    linked.add(entry.id());
-                    linked.add(requirements.get(j).id());
-                }
-        }
-        int maxColumn = 0;
-        for (int i = 0; i < ids.size(); i++)
-            if (linked.contains(ids.get(i))) maxColumn = Math.max(maxColumn, depth(ids.get(i), ids, depths));
-        int maxRow = -2;
-        for (int column = 0; column <= maxColumn; column++) {
-            var candidates = new ObjectArrayList<ResourceLocation>();
-            for (int i = 0; i < ids.size(); i++)
-                if (linked.contains(ids.get(i)) && depths.getInt(ids.get(i)) == column) candidates.add(ids.get(i));
-            candidates.sort(Comparator.comparingInt(id -> preferredRow(container.view.entry(id), positions)));
-            var used = new IntOpenHashSet();
-            for (int i = 0; i < candidates.size(); i++) {
-                int row = preferredRow(container.view.entry(candidates.get(i)), positions);
-                if (row == Integer.MAX_VALUE) row = 0;
-                while (used.contains(row)) row++;
-                used.add(row);
-                maxRow = Math.max(maxRow, row);
-                positions.put(candidates.get(i).toString(), new ResearchPage.Position(column * 92, row * 40));
-            }
-        }
-        int lone = 0;
-        for (int i = 0; i < ids.size(); i++)
-            if (!linked.contains(ids.get(i))) {
-                positions.put(ids.get(i).toString(), new ResearchPage.Position(lone % 6 * 92, (maxRow + 2 + lone / 6) * 40));
-                lone++;
-            }
-    }
-
-    private int preferredRow(Entry entry, Object2ObjectOpenHashMap<String, ResearchPage.Position> positions) {
-        int result = Integer.MAX_VALUE;
-        var required = entry.stage(target(entry)).prerequisites();
-        for (int i = 0; i < required.size(); i++) {
-            var position = positions.get(required.get(i).id().toString());
-            if (position != null) result = Math.min(result, position.y() / 40);
-        }
-        return result;
     }
 
     @Override
@@ -948,21 +873,41 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         GlStateManager.pushMatrix();
         GlStateManager.translate(panX, panY, 0);
         GlStateManager.scale(zoom, zoom, 1);
-        for (int i = 0; i < page.ids.size(); i++) drawLinks(container.view.entry(page.ids.get(i)));
-        nodeIcons.beginBatch();
+        canvasLeft = -panX / zoom;
+        canvasRight = (screenW - panX) / zoom;
+        canvasTop = -panY / zoom;
+        canvasBottom = (screenH - panY) / zoom;
         try {
-            for (int i = 0; i < page.ids.size(); i++)
-                if (!page.ids.get(i).equals(selected)) drawNode(container.view.entry(page.ids.get(i)), false);
-            if (selected != null && page.ids.contains(selected))
-                drawNode(container.view.entry(selected), true);
+            drawPageLinks();
+            nodeIcons.beginBatch();
+            try {
+                for (int i = 0; i < page.ids.size(); i++)
+                    if (!page.ids.get(i).equals(selected)) drawNode(container.view.entry(page.ids.get(i)), false);
+                if (selected != null && page.positions.containsKey(selected))
+                    drawNode(container.view.entry(selected), true);
+            } finally {
+                nodeIcons.endBatch();
+            }
         } finally {
-            nodeIcons.endBatch();
+            GlStateManager.popMatrix();
         }
-        GlStateManager.popMatrix();
+    }
+
+    private void drawPageLinks() {
+        GlStateManager.disableTexture2D();
+        var buffer = Tessellator.getInstance().getBuffer();
+        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+        try {
+            for (int i = 0; i < page.ids.size(); i++) drawLinks(buffer, container.view.entry(page.ids.get(i)));
+        } finally {
+            Tessellator.getInstance().draw();
+            GlStateManager.enableTexture2D();
+            GlStateManager.color(1, 1, 1, 1);
+        }
     }
 
     private ResearchPage.Position position(ResourceLocation id) {
-        return pagesByResearch.get(id).layout.positions().get(id.toString());
+        return page.positions.get(id);
     }
 
     private double nodeX(ResourceLocation id) {
@@ -973,39 +918,43 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         return id.equals(dragging) ? dragY : position(id).y() * S;
     }
 
-    private void drawLinks(Entry entry) {
+    private void drawLinks(BufferBuilder buffer, Entry entry) {
+        var required = entry.stage(entry.targetLevel()).prerequisites();
+        if (required.isEmpty()) return;
         double tx = nodeX(entry.id()), ty = nodeY(entry.id()), cy = ty + NODE / 2D;
-        var required = entry.stage(target(entry)).prerequisites();
         for (int i = 0; i < required.size(); i++) {
             var requirement = required.get(i);
             var source = container.view.entry(requirement.id());
             int color = source != null && source.teamLevel() >= requirement.level() ? DARK : 0xc4c7d3;
-            if (!page.ids.contains(requirement.id())) {
-                for (int k = 0; k < 24; k += 7) fill(tx - 24 + k, cy - 1, 4, 2, color);
-                ring(tx - 28, cy, 4, 2, color, 0, 1);
+            if (!page.positions.containsKey(requirement.id())) {
+                if (tx + 1 < canvasLeft || tx - 32 > canvasRight || cy + 4 < canvasTop || cy - 4 > canvasBottom) continue;
+                for (int k = 0; k < 24; k += 7) rectangle(buffer, tx - 24 + k, cy - 1, tx - 20 + k, cy + 1, color, 1);
+                ring(buffer, tx - 28, cy, 4, 2, color, 0, 1);
                 continue;
             }
             if (source == null) continue;
             double sx = nodeX(source.id()), sy = nodeY(source.id()), edge = sx + (showsProgress(source) ? WIDE : NODE), bend = tx - 14;
             if (edge + 8 <= bend) {
-                line(edge, sy + NODE / 2D, bend, sy + NODE / 2D, color);
-                line(bend, sy + NODE / 2D, bend, cy, color);
+                line(buffer, edge, sy + NODE / 2D, bend, sy + NODE / 2D, color);
+                line(buffer, bend, sy + NODE / 2D, bend, cy, color);
             } else {
                 double routeY = sy + NODE + 6 <= ty ? (sy + NODE + ty) / 2 : ty + NODE + 6 <= sy ? (ty + NODE + sy) / 2 : Math.max(sy, ty) + NODE + 10;
-                line(edge, sy + NODE / 2D, edge + 8, sy + NODE / 2D, color);
-                line(edge + 8, sy + NODE / 2D, edge + 8, routeY, color);
-                line(edge + 8, routeY, bend, routeY, color);
-                line(bend, routeY, bend, cy, color);
+                line(buffer, edge, sy + NODE / 2D, edge + 8, sy + NODE / 2D, color);
+                line(buffer, edge + 8, sy + NODE / 2D, edge + 8, routeY, color);
+                line(buffer, edge + 8, routeY, bend, routeY, color);
+                line(buffer, bend, routeY, bend, cy, color);
             }
-            line(bend, cy, tx, cy, color);
+            line(buffer, bend, cy, tx, cy, color);
         }
     }
 
     private void drawNode(Entry entry, boolean expanded) {
         double x = nodeX(entry.id()), y = nodeY(entry.id()) - (expanded ? 4 : 0);
-        double w = expanded ? EXP_W : showsProgress(entry) ? WIDE : NODE, h = expanded ? EXP_H : NODE;
-        if (panX + (x + w) * zoom < 0 || panX + x * zoom > screenW
-            || panY + (y + h) * zoom < 0 || panY + y * zoom > screenH) return;
+        double h = expanded ? EXP_H : NODE;
+        if (x > canvasRight || y + h < canvasTop || y > canvasBottom || x + (expanded ? EXP_W : WIDE) < canvasLeft) return;
+        boolean progress = showsProgress(entry);
+        double w = expanded ? EXP_W : progress ? WIDE : NODE;
+        if (x + w < canvasLeft) return;
         var state = status(entry);
         boolean hovering = inside(panX + x * zoom, panY + y * zoom, w * zoom, h * zoom) && !overChrome();
         boolean dim = state == Status.LOCKED;
@@ -1021,20 +970,23 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         box(x, y, w, h, brighten ? brighter(state.background) : state.background, brighten ? brighter(state.border) : state.border, 2);
         double iconX = x + (expanded ? 10 : 8), iconY = y + (h - 28) / 2;
         var researchIcon = nodeIcon(entry.id());
-        if (researchIcon != null && (dim || blocked(entry) || brighten || drag))
-            nodeIcons.draw(mc, researchIcon, (float) iconX, (float) iconY, 28, (dim ? 0.35F : blocked(entry) ? 0.6F : 1) * (drag ? 0.9F : 1),
-                dim ? 1 : 0, brighten ? 1.07F : 1);
-        else icon(entry.id(), iconX, iconY, 28);
+        if (researchIcon != null) {
+            boolean blocked = !dim && blocked(entry);
+            if (dim || blocked || brighten || drag)
+                nodeIcons.draw(mc, researchIcon, (float) iconX, (float) iconY, 28, (dim ? 0.35F : blocked ? 0.6F : 1) * (drag ? 0.9F : 1),
+                    dim ? 1 : 0, brighten ? 1.07F : 1);
+            else drawIcon(researchIcon, iconX, iconY, 28);
+        }
         String name = display(entry.id()).title;
         if (expanded) {
-            double infoY = y + (showsProgress(entry) ? 6.5 : 10);
+            double infoY = y + (progress ? 6.5 : 10);
             label(name, x + 45, infoY, w - 55, 13, TEXT);
             String line = container.databaseMode() ? tr(NodePickedLevel, entry.teamLevel())
                 : entry.maxLevel() > 1 && (state == Status.CONTINUE || state == Status.AVAILABLE || state == Status.QUEUED || state == Status.QUEUED_PARTIAL)
                 ? "Lv." + entry.teamLevel() + " / " + maxText(entry) : statusText(entry);
             label(line, x + 45, infoY + 18, w - 55, 11, SOFT);
-            if (showsProgress(entry)) bar(x + 45, infoY + 35, w - 55, 4, fraction(entry), DARK);
-        } else if (showsProgress(entry))
+            if (progress) bar(x + 45, infoY + 35, w - 55, 4, fraction(entry), DARK);
+        } else if (progress)
             label(percentage(fraction(entry)), x + 43, y + 14, w - 51, 13, brighten ? brighter(TEXT) : TEXT);
         if (!expanded && entry.maxLevel() > 1 && (!container.databaseMode() || entry.selectable())) {
             String badge = container.databaseMode() ? "Lv." + entry.teamLevel() : entry.maxLevel() == Integer.MAX_VALUE ? Integer.toString(entry.teamLevel()) : entry.teamLevel() + "/" + entry.maxLevel();
@@ -1043,21 +995,22 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         if (!container.databaseMode()) {
             int queue = queueIndex(entry.id());
             if (queue >= 0) {
-                fill(x + 2, y + 2, textWidth(Integer.toString(queue + 1), 10) + 6, 12, DARK);
-                label(Integer.toString(queue + 1), x + 5, y + 2, 8, 10, LIGHT);
+                String position = Integer.toString(queue + 1);
+                fill(x + 2, y + 2, textWidth(position, 10) + 6, 12, DARK);
+                label(position, x + 5, y + 2, 8, 10, LIGHT);
             }
             if (entry.downloadedLevel() >= entry.teamLevel() && entry.downloadedLevel() > 0)
                 box(x + w - 11, y + 3, 8, 8, MARK, DARK);
             if (state.key == Locked || state.key == Blocked || state.key == Special || state.key == DeviceShort)
                 box(x + 3, y + h - 11, 8, 8, state.key == Blocked ? BAD : state.key == Special ? WAIT : MUTED, DARK);
         }
-        if (inside(panX + x * zoom, panY + y * zoom, w * zoom, h * zoom) && !overChrome()) {
+        if (hovering) {
             hoverText.clear();
             hoverText.add(name + (entry.maxLevel() > 1 ? " Lv." + entry.teamLevel() + " / " + maxText(entry) : ""));
             if (entry.id().equals(selected) && knownDetailContent != null && !knownDetailContent.summary().isEmpty())
                 hoverText.add(knownDetailContent.summary());
             hoverText.add(container.databaseMode() ? pickerReason(entry) : statusText(entry));
-            if (missing(entry)) appendRequirements(hoverText, entry.stage(target(entry)).prerequisites(), true);
+            if (missing(entry)) appendRequirements(hoverText, entry.stage(entry.targetLevel()).prerequisites(), true);
             hoverText.addAll(deviceReasons(entry));
             if (!entry.specialOnly() && !container.databaseMode()) hoverText.add(downloadReason(entry));
         }
@@ -1119,9 +1072,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             aligned(name, x + 287, y + 11, nameWidth, 11, SOFT);
             fill(x + 7, y + 32, 282, 1, LINE);
             keyValue(tr(DatabaseTierLabel), Integer.toString(container.view.databaseLevel()), x + 9, y + 38, 278, 12, TEXT);
-            int count = 0;
-            for (int i = 0; i < knownEntries.size(); i++) if (knownEntries.get(i).selectable()) count++;
-            keyValue(tr(SelectableCount), Integer.toString(count), x + 9, y + 56, 278, 12, TEXT);
+            keyValue(tr(SelectableCount), Integer.toString(container.view.selectableCount()), x + 9, y + 56, 278, 12, TEXT);
             for (int i = 0; i < pickerRules.size(); i++)
                 label(pickerRules.get(i), x + 9, y + 78 + i * 16, 278, 11, SOFT);
             leftBottom = y + height;
@@ -1254,13 +1205,13 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             return;
         }
         if (container.editorMode() && page != null) {
-            String label = tr(page.layout.manual() ? ManualLayout : Automatic);
+            String label = tr(page.manual ? ManualLayout : Automatic);
             double buttonWidth = textWidth(tr(Export), 12) + 28, labelWidth = textWidth(label, 12) + 16;
             action(right - buttonWidth - 6 - labelWidth, y, labelWidth, label, editorOperation == null, this::toggleLayout,
-                List.of(tr(page.layout.manual() ? SwitchAutomatic : SwitchManual)));
+                List.of(tr(page.manual ? SwitchAutomatic : SwitchManual)));
             action(right - buttonWidth, y, buttonWidth, tr(Export), editorOperation == null, this::export, List.of(tr(ExportAllHint)));
             y += 30;
-            String hint = tr(page.layout.manual() ? DragResearchHint : SwitchManualHint);
+            String hint = tr(page.manual ? DragResearchHint : SwitchManualHint);
             double hintWidth = textWidth(hint, 11);
             label(hint, right - hintWidth, y, hintWidth, 11, SOFT);
             y += 22;
@@ -1350,9 +1301,9 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             return;
         }
         if (showsProgress(entry))
-            detail.add(new DetailRow(Kind.PROGRESS, tr(DetailProgress, target(entry)), percentage(fraction(entry)), null, fraction(entry), 24, 0));
+            detail.add(new DetailRow(Kind.PROGRESS, tr(DetailProgress, entry.targetLevel()), "", null, 0, 24, 0));
         heading(tr(ResearchInfo), "");
-        int target = target(entry);
+        int target = entry.targetLevel();
         var stage = entry.stage(target);
         if (!entry.specialOnly())
             info(tr(TeamLevel), entry.teamLevel() == 0 ? tr(Incomplete) : tr(ResearchTierLevel, entry.teamLevel(), entry.stage(entry.teamLevel()).tier()));
@@ -1366,7 +1317,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         if (container.editorMode()) {
             info(tr(ResearchId), entry.id().toString());
             var pos = position(entry.id());
-            info(tr(Coordinates), "(" + pos.x() + ", " + pos.y() + ")" + (page.layout.manual() ? "" : tr(AutomaticCoordinates)));
+            info(tr(Coordinates), "(" + pos.x() + ", " + pos.y() + ")" + (page.manual ? "" : tr(AutomaticCoordinates)));
         }
         if (entry.teamLevel() < entry.maxLevel() && !entry.specialOnly()) {
             heading(tr(StartConditions), "Lv." + target);
@@ -1456,6 +1407,11 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             }
             first = end - 1;
         }
+        if (detailEnds.length < detail.size()) detailEnds = new double[detail.size()];
+        for (int i = 0; i < detail.size(); i++) {
+            detailHeight += detail.get(i).height;
+            detailEnds[i] = detailHeight;
+        }
     }
 
     private void required(String label, String value, boolean missing) {
@@ -1488,7 +1444,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             for (int rewardIndex = 0; rewardIndex < rewards.size(); rewardIndex++) {
                 int level = rewards.get(rewardIndex).level();
                 hasRewards |= !rewards.get(rewardIndex).groups().isEmpty();
-                if (level <= entry.teamLevel() || !entry.specialOnly() && entry.teamLevel() < entry.maxLevel() && level == target(entry))
+                if (level <= entry.teamLevel() || !entry.specialOnly() && entry.teamLevel() < entry.maxLevel() && level == entry.targetLevel())
                     levels.add(level);
             }
         }
@@ -1567,15 +1523,15 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         if (detailReady) computeFooter();
         else footerTop = screenH;
         bodyBottom = footerTop - 9;
-        detailHeight = 0;
-        for (int i = 0; i < detail.size(); i++) detailHeight += detail.get(i).height;
         detailScroll = Math.clamp(detailScroll, 0, Math.max(0, detailHeight - (bodyBottom - bodyTop)));
         materialSlots.clip(left + 11, bodyTop, DETAIL_CONTENT_WIDTH, Math.max(0, bodyBottom - bodyTop));
         clip.draw((float) (left + 11), (float) bodyTop, DETAIL_CONTENT_WIDTH, (float) Math.max(0, bodyBottom - bodyTop), () -> {
-            double y = bodyTop - detailScroll;
-            for (int i = 0; i < detail.size(); i++) {
+            int found = Arrays.binarySearch(detailEnds, 0, detail.size(), detailScroll);
+            int first = found < 0 ? -found - 1 : found + 1;
+            double y = bodyTop - detailScroll + (first == 0 ? 0 : detailEnds[first - 1]);
+            for (int i = first; i < detail.size() && y < bodyBottom; i++) {
                 var row = detail.get(i);
-                if (y + row.height > bodyTop && y < bodyBottom) drawDetailRow(entry, row, left + 11, y);
+                drawDetailRow(entry, row, left + 11, y);
                 y += row.height;
             }
         });
@@ -1617,8 +1573,9 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
                 truncatedTooltip(row.label, x + 16, y, w - 22 - valueWidth, 12);
             }
             case PROGRESS -> {
-                keyValue(row.label, row.value, x, y, w);
-                bar(x, y + 18, w, 6, row.fraction, DARK);
+                double progress = fraction(entry);
+                keyValue(row.label, percentage(progress), x, y, w);
+                bar(x, y + 18, w, 6, progress, DARK);
             }
             case SLOTS -> drawSlots(row.items, x, y, w);
             case REWARD -> drawRewardCard(entry, row.reward, x, y, w);
@@ -1818,7 +1775,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             String reason = entry.specialOnly() ? database == null ? tr(NoDatabase) : database.level(entry.id()) >= entry.maxLevel() ? tr(MaxLevel)
                 : database.level(entry.id()) == 0 && database.remaining() == 0 ? tr(CapacityFull) : tr(EditorSpecialHint)
                 : entry.teamLevel() >= entry.maxLevel() ? tr(MaxLevel) : tr(EditorHint);
-            action(x, y, half, tr(entry.specialOnly() ? WriteDatabase : Start), available, () -> container.complete(entry.id(), target(entry)), List.of(reason));
+            action(x, y, half, tr(entry.specialOnly() ? WriteDatabase : Start), available, () -> container.complete(entry.id(), entry.targetLevel()), List.of(reason));
             action(x + half + 6, y, half, tr(Download), entry.canDownload(), () -> container.download(entry.id(), entry.teamLevel()), List.of(downloadReason(entry)));
             label(tr(entry.specialOnly() ? EditorSpecialHint : EditorHint), x, y + 29, w, 12, WAIT);
             return;
@@ -1835,7 +1792,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
                 long entryId = queued.entryId();
                 action(x, y, half, tr(Remove), container.view.canManage(), () -> container.manage(entryId, ResearchStationView.Action.REMOVE), List.of(tr(RemoveHint)));
             } else
-                action(x, y, half, tr(fraction(entry) > 0 ? Continue : Start), entry.canStart(), () -> container.start(entry.id(), target(entry)), startReasons(entry));
+                action(x, y, half, tr(fraction(entry) > 0 ? Continue : Start), entry.canStart(), () -> container.start(entry.id(), entry.targetLevel()), startReasons(entry));
             action(x + half + 6, y, half, tr(Download), entry.canDownload(), () -> container.download(entry.id(), entry.teamLevel()), List.of(downloadReason(entry)));
         }
         boolean forget = !entry.specialOnly() && entry.deliveryPolicy() != ResearchDownloadDeliveryPolicy.ITEM_ONLY;
@@ -1855,16 +1812,13 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private void forgetPreview(Entry entry) {
         int k = forgetLevels.getInt(entry.id()), keep = Math.min(entry.personalLevel(), k - 1);
-        var before = new Object2IntOpenHashMap<ResourceLocation>();
-        var after = new Object2IntOpenHashMap<ResourceLocation>();
-        for (int i = 0; i < knownEntries.size(); i++)
-            before.put(knownEntries.get(i).id(), knownEntries.get(i).teamLevel());
-        for (int i = 0; i < knownEntries.size(); i++) effectiveAfter(knownEntries.get(i), entry.id(), keep, after);
+        var knownEntries = container.view.entries();
+        var after = container.view.levelsAfterForgetting(entry.id(), keep);
         footerInfo.add(tr(ForgetLevels, entry.personalLevel(), keep, entry.teamLevel(), after.getInt(entry.id())));
         for (int i = 0; i < knownEntries.size(); i++) {
             var other = knownEntries.get(i);
-            if (!other.id().equals(entry.id()) && after.getInt(other.id()) < before.getInt(other.id()))
-                footerInfo.add(tr(ForgetDependent, display(other.id()).title, before.getInt(other.id()), after.getInt(other.id())));
+            if (!other.id().equals(entry.id()) && after.getInt(other.id()) < other.teamLevel())
+                footerInfo.add(tr(ForgetDependent, display(other.id()).title, other.teamLevel(), after.getInt(other.id())));
         }
         var queue = container.view.queue();
         for (int i = 0; i < queue.size(); i++) {
@@ -1883,35 +1837,10 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         footerInfo.add(tr(ForgetKeep));
     }
 
-    private int effectiveAfter(Entry entry, ResourceLocation forgotten, int keep, Object2IntOpenHashMap<ResourceLocation> levels) {
-        if (levels.containsKey(entry.id())) return levels.getInt(entry.id());
-        levels.put(entry.id(), 0);
-        int recorded = Math.max(entry.otherMemberLevel(), entry.personalLevel());
-        int raw = entry.specialOnly() ? 0 : Math.max(entry.otherMemberLevel(), entry.id().equals(forgotten) ? keep : entry.personalLevel());
-        // A still-readable legacy team level can exceed all personal levels.
-        if (entry.teamLevel() > recorded) raw = Math.max(raw, entry.teamLevel());
-        while (raw > 0) {
-            boolean met = true;
-            var requirements = entry.stage(raw).prerequisites();
-            for (int i = 0; i < requirements.size(); i++) {
-                var requirement = requirements.get(i);
-                var other = container.view.entry(requirement.id());
-                if (other == null || effectiveAfter(other, forgotten, keep, levels) < requirement.level()) {
-                    met = false;
-                    break;
-                }
-            }
-            if (met) break;
-            raw = entry.stage(raw).firstLevel() - 1;
-        }
-        levels.put(entry.id(), raw);
-        return raw;
-    }
-
     private List<String> deviceReasons(Entry entry) {
         var display = derived(entry);
         if (display.deviceReasons != null) return display.deviceReasons;
-        int tier = entry.stage(target(entry)).tier();
+        int tier = entry.stage(entry.targetLevel()).tier();
         if (entry.specialOnly() || entry.teamLevel() >= entry.maxLevel() || tier == 0) {
             display.deviceReasons = List.of();
             return display.deviceReasons;
@@ -1929,8 +1858,8 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         var result = new ObjectArrayList<String>();
         if (entry.specialOnly()) result.add(tr(SpecialStart));
         if (entry.teamLevel() >= entry.maxLevel()) result.add(tr(MaxLevel));
-        if (missing(entry)) appendRequirements(result, entry.stage(target(entry)).prerequisites(), true);
-        if (blocked(entry)) appendRequirements(result, entry.stage(target(entry)).mutex(), false);
+        if (missing(entry)) appendRequirements(result, entry.stage(entry.targetLevel()).prerequisites(), true);
+        if (blocked(entry)) appendRequirements(result, entry.stage(entry.targetLevel()).mutex(), false);
         result.addAll(deviceReasons(entry));
         if (!container.view.canManage()) result.add(tr(Denied));
         if (container.view.savePending()) result.add(tr(SavePending));
@@ -2019,7 +1948,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private @Nullable ResourceLocation nodeAt(double x, double y) {
         if (page == null || overChrome()) return null;
-        if (selected != null && page.ids.contains(selected) && containsNode(selected, x, y)) return selected;
+        if (selected != null && page.positions.containsKey(selected) && containsNode(selected, x, y)) return selected;
         for (int i = page.ids.size() - 1; i >= 0; i--) {
             var id = page.ids.get(i);
             if (containsNode(id, x, y)) return id;
@@ -2149,8 +2078,8 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         } else if (dragging != null) {
             var id = dragging;
             dragging = null;
-            if (page != null && page.layout.manual() && page.ids.contains(id) && container.view.entry(id) != null) {
-                page.layout.move(id.toString(), (int) Math.round(dragX / S), (int) Math.round(dragY / S));
+            if (page != null && page.manual && page.positions.containsKey(id) && container.view.entry(id) != null) {
+                page.positions.put(id, new ResearchPage.Position((int) Math.round(dragX / S), (int) Math.round(dragY / S)));
                 page.edited = true;
                 detailDirty = true;
             }
@@ -2311,8 +2240,10 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         String query = dialog.first.getText().toLowerCase(Locale.ROOT);
         dialog.filtered.clear();
         var selectedPage = pagesById.get(dialog.page);
-        if (selectedPage != null) for (var entry : container.view.entries()) {
-            if (selectedPage.ids.contains(entry.id())) continue;
+        var entries = container.view.entries();
+        if (selectedPage != null) for (int i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+            if (pagesByResearch.get(entry.id()) == selectedPage) continue;
             if (query.isEmpty() || entry.id().toString().toLowerCase(Locale.ROOT).contains(query)
                 || display(entry.id()).title.toLowerCase(Locale.ROOT).contains(query))
                 dialog.filtered.add(entry.id());
@@ -2472,7 +2403,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
                 case RESEARCH -> {
                     var target = pagesById.get(dialog.page);
                     beginEditorOperation(EditorOperationType.ADD, dialog.page, dialog).token =
-                        container.addResearch(dialog.page, dialog.research, dialog.worldX, dialog.worldY, target.layout.manual(), target.automaticPositions);
+                        container.addResearch(dialog.page, dialog.research, dialog.worldX, dialog.worldY, target.manual, target.automaticPositions);
                 }
                 case CONTENT -> {
                     if (dialog.language < 0) {
@@ -2544,7 +2475,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             }
             case ADD -> {
                 var updated = pagesById.get(pending.page);
-                if (updated == null || !updated.ids.contains(pending.research)) return;
+                if (updated == null || !updated.positions.containsKey(pending.research)) return;
                 closeEditorDialog();
                 showToast(tr(ResearchAdded));
             }
@@ -2654,18 +2585,15 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private void toggleLayout() {
         if (page == null || editorOperation != null) return;
-        boolean manual = !page.layout.manual();
-        var positions = new Object2ObjectOpenHashMap<>(page.layout.positions());
+        boolean manual = !page.manual;
         if (manual) {
-            boolean savedManual = false;
-            for (var saved : knownLayout.pages()) if (saved.id().equals(page.id)) savedManual = saved.page().manual();
-            page.automaticPositions = savedManual ? Map.of() : Map.copyOf(positions);
+            page.automaticPositions = page.config.manual() ? Map.of() : page.serializedPositions();
         } else {
-            positions.clear();
-            autoLayout(page.ids, positions);
+            page.positions.clear();
+            ResearchPageLayout.arrange(container.view, page.ids, page.positions);
             page.automaticPositions = Map.of();
         }
-        page.layout = new ResearchPage(page.layout.priority(), manual, page.layout.title(), page.layout.researches(), positions);
+        page.manual = manual;
         page.edited = true;
         detailDirty = true;
         pressedNode = dragging = null;
@@ -2676,7 +2604,8 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
         if (editorOperation != null) return;
         try {
             var layouts = new Object2ObjectOpenHashMap<String, ResearchPage>();
-            for (var item : pages) layouts.put(item.id, item.layout);
+            for (var item : pages)
+                layouts.put(item.id, new ResearchPage(item.config.priority(), item.manual, item.config.title(), item.ids, item.serializedPositions()));
             beginEditorOperation(EditorOperationType.EXPORT, null, null).token = container.savePages(layouts);
         } catch (RuntimeException failure) {
             editorOperation = null;
@@ -2692,7 +2621,10 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
 
     private void icon(ResourceLocation id, double x, double y, double size) {
         var icon = nodeIcon(id);
-        if (icon == null) return;
+        if (icon != null) drawIcon(icon, x, y, size);
+    }
+
+    private void drawIcon(ResearchIcon icon, double x, double y, double size) {
         GlStateManager.pushMatrix();
         GlStateManager.translate(x, y, 0);
         GlStateManager.scale(size / 16, size / 16, 1);
@@ -2889,15 +2821,24 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     private static final class PageView {
         private final String id, name;
         private final List<ResourceLocation> ids;
-        private ResearchPage layout;
+        private final ResearchPage config;
+        private final Object2ObjectOpenHashMap<ResourceLocation, ResearchPage.Position> positions;
         private Map<String, ResearchPage.Position> automaticPositions = Map.of();
-        private boolean edited;
+        private boolean manual, edited;
 
-        private PageView(String id, String name, List<ResourceLocation> ids, ResearchPage layout) {
+        private PageView(String id, String name, List<ResourceLocation> ids, ResearchPage config, boolean manual) {
             this.id = id;
             this.name = name;
             this.ids = ids;
-            this.layout = layout;
+            this.config = config;
+            this.manual = manual;
+            positions = new Object2ObjectOpenHashMap<>(ids.size());
+        }
+
+        private Object2ObjectOpenHashMap<String, ResearchPage.Position> serializedPositions() {
+            var result = new Object2ObjectOpenHashMap<String, ResearchPage.Position>(positions.size());
+            positions.forEach((key, value) -> result.put(key.toString(), value));
+            return result;
         }
     }
 
@@ -2915,7 +2856,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private static final class DerivedBaseline {
-        private List<Entry> entries;
+        private long entriesRevision = -1;
         private List<Queue> queue;
         private List<Database> databases;
         private UUID active;

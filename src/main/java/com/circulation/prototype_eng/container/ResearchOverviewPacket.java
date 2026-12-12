@@ -489,6 +489,10 @@ public final class ResearchOverviewPacket implements PacketWritable {
             return definition.maxLevel();
         }
 
+        public int targetLevel() {
+            return (int) Math.min(maxLevel(), (long) teamLevel() + 1);
+        }
+
         public boolean specialOnly() {
             return definition.specialOnly();
         }

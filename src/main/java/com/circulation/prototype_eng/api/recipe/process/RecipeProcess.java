@@ -987,7 +987,6 @@ public final class RecipeProcess {
     }
 
     /**
-     * PM's START -> TICK -> END loop, including the completion check before and after TICK.
      * Blocked retries the same stage; Failure is terminal. Call once per scheduled machine tick.
      * Component callbacks run pre/tick before processing and post afterwards, including blockage.
      */
@@ -998,7 +997,7 @@ public final class RecipeProcess {
         }
         try {
             Stage stage;
-            while ((stage = session.nextStage()) != null) {
+            while ((stage = session.leaseStage()) != null) {
                 try {
                     stage.acquire();
                 } catch (RuntimeException | Error failure) {
@@ -1016,8 +1015,7 @@ public final class RecipeProcess {
             session.recordFailure(failure);
             throw failure;
         } finally {
-            // PM's ordinary body always exits through post, even with uncertain cleanup.
-            // The live session still pins persistence until its remaining stage is confirmed.
+            // Post runs even when the session must still block persistence for unfinished cleanup.
             session.finishSynchronousBody();
         }
     }
@@ -1708,6 +1706,14 @@ public final class RecipeProcess {
          */
         @Nullable
         public Stage nextStage() {
+            var stage = leaseStage();
+            // Prepared work may yield between leasing the stage and reading its speed.
+            if (stage != null && stage.phase == RecipeStage.TICK)
+                stage.speedCapture = process.attributes.beginValueCapture(StandardMachineAttributes.PROCESS_SPEED, 1);
+            return stage;
+        }
+
+        private @Nullable Stage leaseStage() {
             requireOwner();
             if (current != null) {
                 throw new IllegalStateException("Current recipe stage is still leased");
@@ -1863,10 +1869,6 @@ public final class RecipeProcess {
                     new State(Lifecycle.COMPLETED, before.progress(), before.successfulTicks(), ProcessResult.SUCCESS,
                         true, before.highestProgress());
             };
-            tick = null;
-            if (phase == RecipeStage.TICK) {
-                speedCapture = process.attributes.beginValueCapture(StandardMachineAttributes.PROCESS_SPEED, 1);
-            }
             acquisition = RecipeStageExecutor.prepare(process, phase, new RequirementTransaction() {
                 @Override
                 public ProcessResult result() {

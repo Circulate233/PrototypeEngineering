@@ -30,6 +30,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * PM's capture/worker/apply flow, with current-world validation and public hatch discovery.
@@ -57,6 +58,7 @@ public final class StructureRefresh {
     private StructurePlan cachedPlan;
     private @Nullable StructureReadPlan observedReads;
     private @Nullable StructureConfiguration observedConfiguration;
+    private @Nullable Consumer<@Nullable StructureReadPlan> readPlanListener;
 
     public StructureRefresh(MachineLifecycle lifecycle, MachineStructureHost host) {
         this(lifecycle, host, () -> true);
@@ -133,7 +135,14 @@ public final class StructureRefresh {
 
     public boolean affected(BlockPos position) {
         host.requireServerThread();
-        return observedReads != null && observedConfiguration == host.structureConfiguration() && observedReads.affects(position);
+        return observedReads != null && observedReads.affects(position) && observedConfiguration == host.structureConfiguration();
+    }
+
+    /** Owner-only subscription to the full declaration, including unloaded and optional positions. */
+    public void readPlanListener(@Nullable Consumer<@Nullable StructureReadPlan> listener) {
+        host.requireServerThread();
+        readPlanListener = listener;
+        if (listener != null && observedReads != null) listener.accept(observedReads);
     }
 
     /**
@@ -357,6 +366,7 @@ public final class StructureRefresh {
                 if (preparationOwner == owner && configurationCurrent(configuration)) {
                     observedReads = plan.reads();
                     observedConfiguration = configuration;
+                    if (readPlanListener != null) readPlanListener.accept(observedReads);
                 }
                 if (reusable && plan.planReusable() && preparationOwner == owner && lifecycle.state() == MachineLifecycle.State.LOADED
                     && !lifecycle.retired() && configurationCurrent(configuration)
@@ -375,8 +385,11 @@ public final class StructureRefresh {
         cachedConfiguration = null;
         cachedController = null;
         cachedPlan = null;
-        observedReads = null;
-        observedConfiguration = null;
+        if (observedReads != null) {
+            observedReads = null;
+            observedConfiguration = null;
+            if (readPlanListener != null) readPlanListener.accept(null);
+        }
     }
 
     /**

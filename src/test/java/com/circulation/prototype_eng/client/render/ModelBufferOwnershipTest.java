@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -64,7 +65,7 @@ class ModelBufferOwnershipTest {
             var request = request(assets, new GeckoRenderRequest.Owner(), GeckoModelBaker.BakeMode.ANIMATED_ONLY, List.of(), 0);
             var old = Objects.requireNonNull(gpu.tryMap(request, MachineRenderPass.DEFAULT, 112));
             old.writerView().put(new int[28]);
-            gpu.retire(request.owner());
+            gpu.retire(request.baseKey());
             assertEquals(0, gpu.deletes.get(1));
             assertEquals(0, gpu.unmaps.get(1));
             var newer = Objects.requireNonNull(gpu.tryMap(request, MachineRenderPass.DEFAULT, 112));
@@ -237,28 +238,76 @@ class ModelBufferOwnershipTest {
     }
 
     @Test
-    void uncachedCpuResultsUseTheSynchronousMergedPathAndClientArrayFallback() {
+    void mergingLargeGeometryKeepsWholeQuadsInOrderWithoutConsumingTheSource() {
         var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
-        var gpu = new CpuUploader(client);
-        gpu.vbo = false;
-        var direct = new DirectVertexBufferPool();
-        var releases = new AtomicInteger();
-        var results = new ArrayList<BuiltModelBuffers>();
-        var leases = new ArrayList<BuiltModelBuffers.Lease>();
-        for (int i = 0; i < 3; i++) {
-            var bytes = direct.borrow(112);
-            bytes.limit(112);
-            var result = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), Map.of(MachineRenderPass.DEFAULT, bytes), Map.of(),
-                new ModelBufferPool(), direct, client, releases::incrementAndGet);
-            results.add(result);
-            leases.add(Objects.requireNonNull(result.borrow()));
+        int side = 128;
+        int rowVertices = side * 6 * 4;
+        int stride = ReusableModelVboUploader.STRIDE;
+        try (var gpu = new CpuUploader(client) {
+            int vertex;
+
+            @Override
+            protected void drawClient(ByteBuffer bytes, int vertices) {
+                super.drawClient(bytes, vertices);
+                assertEquals(0, vertices % 4);
+                assertEquals(vertices * stride, bytes.remaining());
+                for (int index = 0; index < vertices; index++)
+                    assertEquals(vertex++ % rowVertices, bytes.getInt(index * stride));
+            }
+        }; var direct = new DirectVertexBufferPool(); var builders = new ModelBufferPool()) {
+            gpu.vbo = false;
+            int offset = Integer.BYTES;
+            var row = direct.borrow(offset + rowVertices * stride);
+            row.limit(offset + rowVertices * stride);
+            row.position(offset);
+            for (int index = 0; index < rowVertices; index++) row.putInt(offset + index * stride, index);
+            var result = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), Map.of(MachineRenderPass.DEFAULT, row), Map.of(),
+                builders, direct, client, () -> {});
+            try (var lease = Objects.requireNonNull(result.borrow())) {
+                gpu.drawMultiple(Collections.nCopies(side, lease), MachineRenderPass.DEFAULT);
+                assertEquals(offset, row.position());
+                assertEquals(side * rowVertices, gpu.vertex);
+            } finally {
+                result.retire();
+            }
         }
-        gpu.drawMultiple(leases, MachineRenderPass.DEFAULT);
-        assertEquals(List.of(12), gpu.draws);
-        results.forEach(BuiltModelBuffers::retire);
-        leases.forEach(BuiltModelBuffers.Lease::close);
-        assertEquals(3, releases.get());
-        gpu.close();
-        direct.close();
+    }
+
+    @Test
+    void mixedCpuBatchesKeepDrawOrderAcrossResidentBuffersAndScratchResizing() throws Exception {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var pass = MachineRenderPass.DEFAULT;
+        var releases = new AtomicInteger();
+        int quad = 4 * ReusableModelVboUploader.STRIDE;
+        try (var assets = new ModelAssets(client, resources("{\"animations\":{}}"), root);
+             var gpu = new CpuUploader(client); var direct = new DirectVertexBufferPool(); var builders = new ModelBufferPool()) {
+            gpu.vbo = false;
+            var request = request(assets, new GeckoRenderRequest.Owner(), GeckoModelBaker.BakeMode.ANIMATED_ONLY, List.of(), 0);
+            var ticket = Objects.requireNonNull(gpu.tryMap(request, pass, 2 * quad));
+            var draw = Objects.requireNonNull(gpu.finish(ticket, 2 * quad, true));
+            var resident = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), Map.of(), Map.of(pass, draw),
+                builders, direct, client, releases::incrementAndGet);
+            var leases = new ArrayList<BuiltModelBuffers.Lease>();
+            for (int quads = 1; quads <= 3; quads++) {
+                int size = quads * quad;
+                var bytes = direct.borrow(size);
+                bytes.limit(size);
+                var result = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), Map.of(pass, bytes), Map.of(),
+                    builders, direct, client, releases::incrementAndGet);
+                leases.add(Objects.requireNonNull(result.borrow()));
+                result.retire();
+            }
+            try (var mapped = Objects.requireNonNull(resident.borrow())) {
+                var mixed = List.of(leases.getFirst(), mapped, leases.get(1), leases.getLast());
+                gpu.drawMultiple(mixed, pass);
+                gpu.drawMultiple(leases, pass);
+                gpu.drawMultiple(mixed, pass);
+                assertEquals(List.of(4, 8, 20, 24, 4, 8, 20), gpu.draws);
+            } finally {
+                resident.retire();
+                leases.forEach(BuiltModelBuffers.Lease::close);
+            }
+            assertEquals(leases.size() + 1, releases.get());
+        }
     }
 }

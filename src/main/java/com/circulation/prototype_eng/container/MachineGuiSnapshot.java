@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
+import com.circulation.prototype_eng.api.machine.workslot.WorkSlot;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
@@ -14,10 +15,12 @@ import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.ITextComponent;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -67,82 +70,125 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     }
 
     public static MachineGuiSnapshot capture(MachineInstance machine, int requestedOffset, int rows) {
-        machine.requirePersistenceBoundary();
-        if (rows < 1 || rows > MAX_ROWS) {
-            throw new IllegalArgumentException("Invalid visible row count");
-        }
-        var hosts = new ObjectArrayList<MachineWorkSlots>();
-        boolean crossRecipe = machine instanceof CrossRecipeController;
-        int total = 0;
-        int running = 0;
-        int threads = 0;
-        long usedParallelism = 0;
-        var overall = WorkSlotStatus.IDLE;
-        var elements6 = machine.components().orderedBindings();
-        for (int index6 = 0; index6 < elements6.size(); index6++) {
-            var binding = elements6.get(index6);
-            if (binding.component() instanceof MachineWorkSlots slots) {
-                slots.requireQuiescent();
-                if (slots.owner() != machine) {
-                    throw new IllegalArgumentException("Foreign work-slot host");
-                }
-                hosts.add(slots);
-                if (!crossRecipe) threads = Math.addExact(threads, slots.capacity());
+        return new Capture(false).read(machine, requestedOffset, rows);
+    }
 
-                var elements = slots.slots();
-                for (int index = 0; index < elements.size(); index++) {
-                    var slot = elements.get(index);
-                    overall = combine(overall, slot.status());
-                    if (!crossRecipe || slot.process() != null) total = Math.incrementExact(total);
-                    if (slot.process() != null) {
-                        running = Math.incrementExact(running);
-                        usedParallelism = Math.addExact(usedParallelism, RecipeParallelism.effective(slot.process()));
+    /** Per open container. Only display values survive the scheduler boundary. */
+    static final class Capture {
+        private final WorkSlot[] visible = new WorkSlot[MAX_ROWS];
+        private final int[] parallelism = new int[MAX_ROWS];
+        private final CachedRow @Nullable [] cache;
+        private List<Entry> entries = List.of();
+
+        Capture() {
+            this(true);
+        }
+
+        private Capture(boolean reusable) {
+            cache = reusable ? new CachedRow[MAX_ROWS] : null;
+        }
+
+        void clear() {
+            if (cache != null) Arrays.fill(cache, null);
+            entries = List.of();
+        }
+
+        MachineGuiSnapshot read(MachineInstance machine, int requestedOffset, int rows) {
+            machine.requirePersistenceBoundary();
+            if (rows < 1 || rows > MAX_ROWS) throw new IllegalArgumentException("Invalid visible row count");
+            boolean crossRecipe = machine instanceof CrossRecipeController;
+            int target = Math.max(0, requestedOffset);
+            int total = 0;
+            int running = 0;
+            int threads = 0;
+            long usedParallelism = 0;
+            var overall = WorkSlotStatus.IDLE;
+            try {
+                var bindings = machine.components().orderedBindings();
+                for (int i = 0; i < bindings.size(); i++) {
+                    if (!(bindings.get(i).component() instanceof MachineWorkSlots host)) continue;
+                    host.requireQuiescent();
+                    if (host.owner() != machine) throw new IllegalArgumentException("Foreign work-slot host");
+                    if (!crossRecipe) threads = Math.addExact(threads, host.capacity());
+                    var slots = host.slots();
+                    for (int j = 0; j < slots.size(); j++) {
+                        var slot = slots.get(j);
+                        overall = combine(overall, slot.status());
+                        var process = slot.process();
+                        if (crossRecipe && process == null) continue;
+                        int amount = 0;
+                        if (process != null) {
+                            amount = RecipeParallelism.effective(process);
+                            running = Math.incrementExact(running);
+                            usedParallelism = Math.addExact(usedParallelism, amount);
+                        }
+                        // Keep the last full page if the roster shrank past the requested offset.
+                        if (total - target < rows) {
+                            int index = total % rows;
+                            visible[index] = slot;
+                            parallelism[index] = amount;
+                        }
+                        total = Math.incrementExact(total);
                     }
                 }
-
+                int start = Math.clamp(total - rows, 0, target);
+                entries = page(start, rows, Math.min(rows, total - start));
+                var lifecycle = machine.lifecycle();
+                var type = machine.type();
+                return new MachineGuiSnapshot(lifecycle == null || lifecycle.formed(), machine.active(), total, start, entries, overall,
+                    new Details(crossRecipe, lifecycle == null ? machine.active() : lifecycle.processingAllowed(), running, threads,
+                        usedParallelism, Math.max(0L, (long) Math.floor(machine.attributes().value(StandardMachineAttributes.PROCESS_PARALLELISM, 1))),
+                        machine.executionMode(), type == null ? "" : type.structureId().toString(), machine.executionPolicy(),
+                        lifecycle == null ? null : lifecycle.structureMismatchPosition()));
+            } finally {
+                Arrays.fill(visible, null);
             }
         }
-        int start = Math.clamp(requestedOffset, 0, Math.max(0, total - rows));
-        var result = new ObjectArrayList<Entry>(Math.min(rows, total - start));
-        int visibleIndex = 0;
-        for (int index3 = 0; index3 < hosts.size(); index3++) {
-            var host = hosts.get(index3);
 
-            var elements2 = host.slots();
-            for (int index2 = 0; index2 < elements2.size(); index2++) {
-                var slot = elements2.get(index2);
-                var process = slot.process();
-                if (crossRecipe && process == null) continue;
-                if (visibleIndex++ < start) continue;
-                if (result.size() == rows) break;
-                int percent = process == null ? 0 : process.durationTicks() == 0 ? 100
-                    : Math.clamp((int) (process.state().progress() / process.durationTicks() * 100), 0, 100);
-                var reason = switch (slot.result()) {
-                    case ProcessResult.Blocked blocked -> blocked.reason();
-                    case ProcessResult.Failure failure -> failure.reason();
-                    case ProcessResult.Success ignored -> "";
-                };
-                var arguments = switch (slot.result()) {
-                    case ProcessResult.Blocked blocked -> blocked.arguments();
-                    case ProcessResult.Failure failure -> failure.arguments();
-                    case ProcessResult.Success ignored -> List.<String>of();
-                };
-                result.add(new Entry(slot.name(), process == null ? "" : process.recipe().id().toString(), slot.status(), percent, reason, arguments,
-                    process == null ? 0 : RecipeParallelism.effective(process),
-                    slot.result() == ProcessResult.SUCCESS ? "" : ITextComponent.Serializer.componentToJson(slot.result().message())));
+        private List<Entry> page(int start, int rows, int count) {
+            if (cache != null && count < entries.size()) Arrays.fill(cache, count, entries.size(), null);
+            if (count == 0) return List.of();
+            ObjectArrayList<Entry> changed = entries.size() == count ? null : new ObjectArrayList<>(count);
+            for (int row = 0; row < count; row++) {
+                int index = (start + row) % rows;
+                Entry entry = captureRow(row, visible[index], parallelism[index]);
+                if (changed == null) {
+                    if (entries.get(row) == entry) continue;
+                    changed = new ObjectArrayList<>(count);
+                    for (int i = 0; i < row; i++) changed.add(entries.get(i));
+                }
+                changed.add(entry);
             }
-
-            if (result.size() == rows) {
-                break;
-            }
+            return changed == null ? entries : changed;
         }
-        var lifecycle = machine.lifecycle();
-        var type = machine.type();
-        return new MachineGuiSnapshot(lifecycle == null || lifecycle.formed(), machine.active(), total, start, result, overall,
-            new Details(crossRecipe, lifecycle == null ? machine.active() : lifecycle.processingAllowed(), running, crossRecipe ? 0 : threads,
-                usedParallelism, Math.max(0L, (long) Math.floor(machine.attributes().value(StandardMachineAttributes.PROCESS_PARALLELISM, 1))),
-                machine.executionMode(), type == null ? "" : type.structureId().toString(), machine.executionPolicy(),
-                lifecycle == null ? null : lifecycle.structureMismatchPosition()));
+
+        private Entry captureRow(int row, WorkSlot slot, int amount) {
+            var process = slot.process();
+            var recipe = process == null ? null : process.recipe().id();
+            int duration = process == null ? 0 : process.durationTicks();
+            int percent = process == null ? 0 : duration == 0 ? 100
+                : Math.clamp((int) (process.state().progress() / duration * 100), 0, 100);
+            var status = slot.status();
+            var result = slot.result();
+            var old = cache == null ? null : cache[row];
+            boolean sameRecipe = old != null && Objects.equals(old.recipe, recipe);
+            boolean sameResult = old != null && old.result.equals(result);
+            if (sameRecipe && sameResult && old.entry.percent == percent && old.entry.parallelism == amount
+                && old.entry.status == status && old.entry.name.equals(slot.name())) return old.entry;
+            String id = sameRecipe ? old.entry.recipe : recipe == null ? "" : recipe.toString();
+            String message = sameResult ? old.entry.messageJson : result == ProcessResult.SUCCESS ? ""
+                : ITextComponent.Serializer.componentToJson(result.message());
+            var entry = switch (result) {
+                case ProcessResult.Success ignored -> new Entry(slot.name(), id, status, percent, "", List.of(), amount);
+                case ProcessResult.Blocked blocked -> new Entry(slot.name(), id, status, percent, blocked.reason(), blocked.arguments(), amount, message);
+                case ProcessResult.Failure failure -> new Entry(slot.name(), id, status, percent, failure.reason(), failure.arguments(), amount, message);
+            };
+            if (cache != null) cache[row] = new CachedRow(recipe, result, entry);
+            return entry;
+        }
+
+        private record CachedRow(@Nullable ResourceLocation recipe, ProcessResult result, Entry entry) {
+        }
     }
 
     private static WorkSlotStatus combine(WorkSlotStatus first, WorkSlotStatus second) {
@@ -162,6 +208,7 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
         if (count > MAX_ROWS) {
             throw new IllegalArgumentException("Too many machine GUI rows");
         }
+        if (count == 0) return List.of();
         var entries = new ObjectArrayList<Entry>(count);
         for (int i = 0; i < count; i++) {
             String name = packet.readString(MAX_TEXT);
@@ -176,7 +223,7 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             if (size > MAX_ARGUMENTS) {
                 throw new IllegalArgumentException("Too many reason arguments");
             }
-            var arguments = new ObjectArrayList<String>(size);
+            List<String> arguments = size == 0 ? List.of() : new ObjectArrayList<>(size);
             for (int j = 0; j < size; j++) {
                 arguments.add(packet.readString(MAX_TEXT));
             }
@@ -277,11 +324,14 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             if (percent < 0 || percent > 100 || parallelism < 0) {
                 throw new IllegalArgumentException("Invalid recipe progress");
             }
-            var copy = new ObjectArrayList<String>(Math.min(MAX_ARGUMENTS, arguments.size()));
-            for (int i = 0; i < Math.min(MAX_ARGUMENTS, arguments.size()); i++) {
-                copy.add(bounded(arguments.get(i)));
+            int size = Math.min(MAX_ARGUMENTS, arguments.size());
+            if (size == 0) {
+                arguments = List.of();
+            } else {
+                var copy = new ObjectArrayList<String>(size);
+                for (int i = 0; i < size; i++) copy.add(bounded(arguments.get(i)));
+                arguments = copy;
             }
-            arguments = copy;
         }
 
         public @Nullable ITextComponent message() {

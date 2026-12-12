@@ -6,8 +6,10 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
 import com.circulation.prototype_eng.api.structure.ReloadableStructureHost;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
+import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.machine.ControllerStructureUpdates;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import net.minecraft.util.math.BlockPos;
@@ -27,8 +29,11 @@ public final class StructureReloadCoordinator {
     private final TaskScheduler scheduler;
     private final MachineTypeRegistry registry;
     private final Supplier<StructureCatalog> readCandidate;
-    private final Reference2ObjectLinkedOpenHashMap<ControllerStructureUpdates, Registration> registrations = new Reference2ObjectLinkedOpenHashMap<>();
+    private final Reference2ObjectLinkedOpenHashMap<MachineLifecycle, Registration> registrations = new Reference2ObjectLinkedOpenHashMap<>();
     private final Reference2ObjectLinkedOpenHashMap<MachineLifecycle, Loaded> loadedHosts = new Reference2ObjectLinkedOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<Watch> watches = new Long2ObjectOpenHashMap<>();
+    private final int[] levelCounts = new int[29];
+    private int activeLevels;
     private Publication publication;
     private boolean applying;
     private boolean closed;
@@ -58,40 +63,49 @@ public final class StructureReloadCoordinator {
         requireOwner();
         if (closed || applying || updates.scheduler() != scheduler || !updates.loaded())
             throw new IllegalStateException("Structure registration requires this live idle owner");
-        if (registrations.containsKey(updates))
+        var lifecycle = updates.lifecycle();
+        var previous = registrations.get(lifecycle);
+        if (previous != null && previous.updates == updates)
             throw new IllegalArgumentException("Structure updates already registered");
-        if (registered(updates.lifecycle()))
+        if (previous != null && previous.updates.loaded())
             throw new IllegalArgumentException("This exact lifecycle already owns structure updates");
-        // Reject unsupported hosts before they could silently miss later replacement.
         updates.requireReloadable();
+        if (previous != null) previous.close();
         var registration = new Registration(this, updates);
-        registrations.put(updates, registration);
+        registrations.put(lifecycle, registration);
+        updates.readPlanListener(registration::watch);
         return registration;
     }
 
     public void worldChanged(World world, BlockPos position) {
         requireOwner();
-        for (var updates : registrations.keySet()) updates.worldChanged(world, position);
+        int x = position.getX() >> 4;
+        int z = position.getZ() >> 4;
+        for (int levels = activeLevels; levels != 0; levels &= levels - 1) {
+            int level = Integer.numberOfTrailingZeros(levels);
+            var first = watches.get(cell(level, x >> level, z >> level));
+            for (var watch = first; watch != null; watch = watch.next) {
+                if (watch.attached) watch.updates.worldChanged(world, position);
+            }
+        }
     }
 
-    @SuppressWarnings("resource") // Removal retires the exact handle; close delegates back to this operation.
+    // Signed chunk coordinates take 28 bits each, leaving a byte for the grid level.
+    private static long cell(int level, int x, int z) {
+        return (long) level << 56 | (x & 0xfffffffL) << 28 | (z & 0xfffffffL);
+    }
+
     public void unregister(ControllerStructureUpdates updates) {
         requireOwner();
-        var registration = registrations.remove(updates);
-        if (registration != null) registration.active = false;
+        var registration = registrations.get(updates.lifecycle());
+        if (registration != null && registration.updates == updates) registration.close();
     }
 
     public void unloaded(MachineLifecycle lifecycle) {
         requireOwner();
-        loadedHosts.remove(lifecycle);
-        capturedLoaded = null;
-        for (var entries = registrations.reference2ObjectEntrySet().fastIterator(); entries.hasNext(); ) {
-            var entry = entries.next();
-            if (entry.getKey().lifecycle() == lifecycle) {
-                entry.getValue().active = false;
-                entries.remove();
-            }
-        }
+        if (loadedHosts.remove(lifecycle) != null) capturedLoaded = null;
+        var registration = registrations.get(lifecycle);
+        if (registration != null) registration.close();
     }
 
     /**
@@ -133,12 +147,10 @@ public final class StructureReloadCoordinator {
                 var updates = new ControllerStructureUpdates(loaded.machine, loaded.host, scheduler,
                     () -> loaded.host.structureLifecycleCurrent(lifecycle), () -> {
                 });
-                // Native server construction attaches through the session. Detached logical owners
-                // use this same enrollment implementation without a Minecraft server fixture.
-                if (!registrations.containsKey(updates)) register(updates);
+                // Construction joins the live server session; standalone coordinators register here.
+                if (!registered(lifecycle)) register(updates);
                 loaded.automatic = updates;
             }
-            if (loaded.automatic != null && updates(lifecycle) != loaded.automatic) loaded.automatic = null;
         }
     }
 
@@ -181,17 +193,13 @@ public final class StructureReloadCoordinator {
     }
 
     public boolean registered(MachineLifecycle lifecycle) {
-        requireOwner();
-        for (var updates : registrations.keySet())
-            if (updates.lifecycle() == lifecycle && updates.loaded()) return true;
-        return false;
+        return updates(lifecycle) != null;
     }
 
     public @Nullable ControllerStructureUpdates updates(MachineLifecycle lifecycle) {
         requireOwner();
-        for (var updates : registrations.keySet())
-            if (updates.lifecycle() == lifecycle && updates.loaded()) return updates;
-        return null;
+        var registration = registrations.get(lifecycle);
+        return registration != null && registration.updates.loaded() ? registration.updates : null;
     }
 
     /**
@@ -286,7 +294,7 @@ public final class StructureReloadCoordinator {
 
     private boolean current(Prepared prepared) {
         var registration = prepared.registration;
-        return registration.active && registrations.get(registration.updates) == registration && registration.updates.loaded();
+        return registration.active && registration.updates.loaded();
     }
 
     public Publication publication() {
@@ -298,8 +306,7 @@ public final class StructureReloadCoordinator {
         requireOwner();
         if (applying) throw new IllegalStateException("Cannot close a structure owner during publication callbacks");
         closed = true;
-        for (var registration : registrations.values()) registration.active = false;
-        registrations.clear();
+        while (!registrations.isEmpty()) registrations.get(registrations.firstKey()).close();
         loadedHosts.clear();
         capturedLoaded = null;
     }
@@ -333,20 +340,77 @@ public final class StructureReloadCoordinator {
     public record Publication(StructureCatalog catalog, StructureCatalogView view) {
     }
 
+    /** One per occupied cell, linked both by cell and by registration for constant-time detach. */
+    private static final class Watch {
+        private final ControllerStructureUpdates updates;
+        private final long key;
+        private final Watch sibling;
+        private Watch previous;
+        private Watch next;
+        private boolean attached = true;
+
+        private Watch(ControllerStructureUpdates updates, long key, Watch sibling) {
+            this.updates = updates;
+            this.key = key;
+            this.sibling = sibling;
+        }
+    }
+
     public static final class Registration implements AutoCloseable {
         private final StructureReloadCoordinator owner;
         private final ControllerStructureUpdates updates;
         private boolean active = true;
+        private Watch first;
+        private int level;
 
         private Registration(StructureReloadCoordinator owner, ControllerStructureUpdates updates) {
             this.owner = owner;
             this.updates = updates;
         }
 
+        private void watch(@Nullable StructureReadPlan plan) {
+            unwatch();
+            if (plan == null || plan.areas().isEmpty()) return;
+            // One cell is wider than the larger span, so a plan touches at most two cells per axis.
+            int span = Math.max(plan.maxChunkX() - plan.minChunkX(), plan.maxChunkZ() - plan.minChunkZ());
+            level = Integer.SIZE - Integer.numberOfLeadingZeros(span);
+            owner.activeLevels |= 1 << level;
+            owner.levelCounts[level]++;
+            for (int x = plan.minChunkX() >> level; x <= plan.maxChunkX() >> level; x++) {
+                for (int z = plan.minChunkZ() >> level; z <= plan.maxChunkZ() >> level; z++) {
+                    long key = cell(level, x, z);
+                    first = new Watch(updates, key, first);
+                    first.next = owner.watches.put(key, first);
+                    if (first.next != null) first.next.previous = first;
+                }
+            }
+        }
+
+        private void unwatch() {
+            if (first == null) return;
+            if (--owner.levelCounts[level] == 0) owner.activeLevels &= ~(1 << level);
+            while (first != null) {
+                // Keep next readable if an owner callback unregisters during notification.
+                first.attached = false;
+                if (first.previous != null) first.previous.next = first.next;
+                else if (first.next == null) owner.watches.remove(first.key);
+                else owner.watches.put(first.key, first.next);
+                if (first.next != null) first.next.previous = first.previous;
+                first = first.sibling;
+            }
+        }
+
         @Override
         public void close() {
             owner.requireOwner();
-            if (active && owner.registrations.get(updates) == this) owner.unregister(updates);
+            if (!active) return;
+            active = false;
+            var lifecycle = updates.lifecycle();
+            owner.registrations.remove(lifecycle, this);
+            unwatch();
+            updates.readPlanListener(null);
+            var loaded = owner.loadedHosts.get(lifecycle);
+            if (loaded != null && loaded.automatic == updates) loaded.automatic = null;
         }
     }
 }

@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.structure.StructureCheckPolicy;
 import com.circulation.prototype_eng.api.structure.StructureConfiguration;
 import com.circulation.prototype_eng.api.structure.StructureOperation;
 import com.circulation.prototype_eng.api.structure.StructurePredicateResult;
+import com.circulation.prototype_eng.api.structure.StructureReadPlan;
 import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
@@ -23,6 +24,7 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -100,7 +102,7 @@ public class ControllerStructureUpdates {
 
     public void requestCheck(BlockPos position) {
         host.requireServerThread();
-        if (current == null && dismantling == 0 && refresh.affected(position)) {
+        if (checked && current == null && dismantling == 0 && refresh.affected(position)) {
             checked = false;
             nextCheckAt = lastTick;
         }
@@ -109,6 +111,11 @@ public class ControllerStructureUpdates {
     public void worldChanged(World world, BlockPos position) {
         host.requireServerThread();
         if (host.world() == world) requestCheck(position);
+    }
+
+    /** The session coordinator owns this listener from registration through detach. */
+    public final void readPlanListener(@Nullable Consumer<@Nullable StructureReadPlan> listener) {
+        refresh.readPlanListener(listener);
     }
 
     public void tick(long now) {

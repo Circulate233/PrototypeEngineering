@@ -14,6 +14,7 @@ import com.circulation.prototype_eng.api.scheduler.ControllerExecutionPolicy;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentString;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -52,21 +53,27 @@ class MachineGuiSnapshotTest {
         var process = new RecipeProcess(machine, new MachineRecipe(id("work"), 4, List.of()), 1);
         assertTrue(second.start(process));
         second.tickProcesses();
-        var page = MachineGuiSnapshot.capture(machine, 2, 4);
+        var display = new MachineGuiSnapshot.Capture();
+        var page = display.read(machine, 2, 4);
         assertEquals(List.of("first2", "second0", "second1", "second2"), page.entries().stream().map(MachineGuiSnapshot.Entry::name).toList());
         assertEquals(25, page.entries().get(1).percent());
         assertEquals(1, page.details().running());
         assertEquals(10, page.details().threadLimit());
         second.tickProcesses();
         assertEquals(25, page.entries().get(1).percent());
-        assertEquals(50, MachineGuiSnapshot.capture(machine, 2, 4).entries().get(1).percent());
-        assertEquals(6, MachineGuiSnapshot.capture(machine, Integer.MAX_VALUE, 4).offset());
+        assertEquals(50, display.read(machine, 2, 4).entries().get(1).percent());
+        var last = display.read(machine, Integer.MAX_VALUE, 4);
+        assertEquals(6, last.offset());
+        assertEquals(List.of("second3", "second4", "second5", "second6"), last.entries().stream().map(MachineGuiSnapshot.Entry::name).toList());
         var secondType = machine.components().orderedBindings().stream()
                                 .filter(binding -> binding.component() == second).findFirst().orElseThrow().type();
         machine.components().remove(secondType);
-        var shrunk = MachineGuiSnapshot.capture(machine, 6, 4);
+        var shrunk = display.read(machine, 6, 4);
         assertEquals(0, shrunk.offset());
         assertEquals(first.slots().size(), shrunk.entries().size());
+        assertEquals("first0", shrunk.entries().getFirst().name());
+        assertEquals(25, page.entries().get(1).percent());
+        assertEquals("second3", last.entries().getFirst().name());
     }
 
     @Test
@@ -103,6 +110,30 @@ class MachineGuiSnapshotTest {
         assertEquals(1, shrunk.totalSlots());
         assertEquals(0, shrunk.offset());
         assertEquals(id("second").toString(), shrunk.entries().getFirst().recipe());
+    }
+
+    @Test
+    void sameSlotDisplaysReplacementRecipeAndItsNewFailureEvenAtIdenticalProgress() {
+        var machine = new MachineInstance();
+        var host = install(machine, "main", 1);
+        var display = new MachineGuiSnapshot.Capture();
+        var first = new RecipeProcess(machine, new MachineRecipe(id("first"), 4, List.of()), 1);
+        var second = new RecipeProcess(machine, new MachineRecipe(id("second"), 4, List.of()), 2);
+        assertTrue(host.start(first));
+        var original = display.read(machine, 0, 1);
+        assertTrue(host.cancel(first));
+        assertTrue(host.start(second));
+        var replacement = display.read(machine, 0, 1);
+        assertEquals(id("first").toString(), original.entries().getFirst().recipe());
+        assertEquals(id("second").toString(), replacement.entries().getFirst().recipe());
+        assertTrue(host.cancel(second, new ProcessResult.Failure(new TextComponentString("no water"))));
+        var failed = display.read(machine, 0, 1);
+        var third = new RecipeProcess(machine, new MachineRecipe(id("third"), 4, List.of()), 3);
+        assertTrue(host.start(third));
+        assertTrue(host.cancel(third, new ProcessResult.Failure(new TextComponentString("no power"))));
+        var next = display.read(machine, 0, 1);
+        assertEquals("no water", Objects.requireNonNull(failed.entries().getFirst().message()).getUnformattedText());
+        assertEquals("no power", Objects.requireNonNull(next.entries().getFirst().message()).getUnformattedText());
     }
 
     @Test

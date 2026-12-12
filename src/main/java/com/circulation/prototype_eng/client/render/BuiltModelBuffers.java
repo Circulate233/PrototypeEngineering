@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.client.render;
 
 import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -20,7 +19,7 @@ public final class BuiltModelBuffers {
     private final Map<MachineRenderPass, BufferBuilder> builders;
     private final Map<MachineRenderPass, ByteBuffer> packed;
     private final Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> gpu;
-    private final Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> uploads = new Object2ObjectOpenHashMap<>();
+    private ReusableModelVboUploader.GpuDraw[] uploads;
     private final ModelBufferPool buffers;
     private final DirectVertexBufferPool direct;
     private final ModelClientThread client;
@@ -131,16 +130,19 @@ public final class BuiltModelBuffers {
             } catch (RuntimeException | Error exception) {
                 failure = append(failure, exception);
             }
-        // All readers have exited before disposal, so no later upload can be added.
-        try {
+        // Only GL uploads require a client wakeup. Readers have all exited before disposal.
+        var pending = uploads;
+        if (pending != null) try {
             client.execute(() -> {
                 Throwable uploadFailure = null;
-                for (var draw : uploads.values())
+                for (var draw : pending) {
+                    if (draw == null) continue;
                     try {
                         draw.close();
                     } catch (RuntimeException | Error exception) {
                         uploadFailure = append(uploadFailure, exception);
                     }
+                }
                 rethrow(uploadFailure);
             });
         } catch (RuntimeException | Error exception) {
@@ -193,17 +195,18 @@ public final class BuiltModelBuffers {
 
     @Nullable ReusableModelVboUploader.GpuDraw uploaded(MachineRenderPass pass) {
         client.requireOwner();
-        return uploads.get(pass);
+        return uploads == null ? null : uploads[pass.ordinal()];
     }
 
     boolean hasUploaded(MachineRenderPass pass) {
         client.requireOwner();
-        return uploads.containsKey(pass);
+        return uploads != null && uploads[pass.ordinal()] != null;
     }
 
     void uploaded(MachineRenderPass pass, ReusableModelVboUploader.GpuDraw draw) {
         client.requireOwner();
-        uploads.put(pass, draw);
+        if (uploads == null) uploads = new ReusableModelVboUploader.GpuDraw[MachineRenderPass.VALUES.length];
+        uploads[pass.ordinal()] = draw;
     }
 
     public static final class Lease implements AutoCloseable {

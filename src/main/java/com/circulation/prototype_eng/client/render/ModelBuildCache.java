@@ -91,14 +91,15 @@ public class ModelBuildCache implements AutoCloseable {
                 executor.submit(task);
             } catch (RuntimeException | Error failure) {
                 parts.remove(key, slot);
+                if (parts.isEmpty()) owners.remove(request.owner());
                 throw failure;
             }
         }
         if (slot.next != null && slot.next.done()) {
             var next = slot.next;
             slot.next = null;
-            if (next.failure() != null) {
-                var failure = next.failure();
+            var failure = next.failure();
+            if (failure != null) {
                 next.retire();
                 throwFailure(failure);
             }
@@ -106,13 +107,15 @@ public class ModelBuildCache implements AutoCloseable {
             slot.current = next;
             old.retire();
         }
-        if (slot.current.failure() != null) {
-            var failure = slot.current.failure();
-            retire(slot);
+        if (!slot.current.done()) return null;
+        var buildFailure = slot.current.failure();
+        if (buildFailure != null) {
             parts.remove(key);
-            throwFailure(failure);
+            if (parts.isEmpty()) owners.remove(request.owner());
+            retire(slot);
+            throwFailure(buildFailure);
         }
-        if (slot.current.done() && request.mode() == GeckoModelBaker.BakeMode.ANIMATED_ONLY &&
+        if (request.mode() == GeckoModelBaker.BakeMode.ANIMATED_ONLY &&
             !slot.current.request().sample().equals(request.sample()) && slot.next == null) {
             var task = createTask(request, slot.instance);
             slot.next = task;
@@ -134,7 +137,7 @@ public class ModelBuildCache implements AutoCloseable {
         return new GeckoModelBuildTask(request, instance, assets, builders, direct, client, uploader, mapped);
     }
 
-    private void retire(Slot slot) {
+    private static void retireTasks(Slot slot) {
         Throwable failure = null;
         try {
             slot.current.retire();
@@ -145,6 +148,16 @@ public class ModelBuildCache implements AutoCloseable {
             if (slot.next != null) slot.next.retire();
         } catch (RuntimeException | Error exception) {
             failure = BuiltModelBuffers.append(failure, exception);
+        }
+        BuiltModelBuffers.rethrow(failure);
+    }
+
+    private void retire(Slot slot) {
+        Throwable failure = null;
+        try {
+            retireTasks(slot);
+        } catch (RuntimeException | Error exception) {
+            failure = exception;
         }
         try {
             uploader.retire(slot.current.request().baseKey());
@@ -157,15 +170,14 @@ public class ModelBuildCache implements AutoCloseable {
     public void retire(GeckoRenderRequest.Owner owner) {
         client.requireOwner();
         owner.retire();
-        var parts = owners.get(owner);
+        var parts = owners.remove(owner);
         Throwable failure = null;
         if (parts != null) for (var slot : parts.values())
             try {
-                retire(slot);
+                retireTasks(slot);
             } catch (RuntimeException | Error exception) {
                 failure = BuiltModelBuffers.append(failure, exception);
             }
-        owners.remove(owner);
         try {
             uploader.retire(owner);
         } catch (RuntimeException | Error exception) {
@@ -183,7 +195,7 @@ public class ModelBuildCache implements AutoCloseable {
         for (var parts : owners.values())
             for (var slot : parts.values())
                 try {
-                    retire(slot);
+                    retireTasks(slot);
                 } catch (RuntimeException | Error exception) {
                     failure = BuiltModelBuffers.append(failure, exception);
                 }

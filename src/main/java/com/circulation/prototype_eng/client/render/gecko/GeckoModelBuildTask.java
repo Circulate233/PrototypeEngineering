@@ -7,8 +7,6 @@ import com.circulation.prototype_eng.client.render.ModelAssets;
 import com.circulation.prototype_eng.client.render.ModelBufferPool;
 import com.circulation.prototype_eng.client.render.ModelClientThread;
 import com.circulation.prototype_eng.client.render.ReusableModelVboUploader;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -19,6 +17,7 @@ import software.bernie.geckolib3.geo.render.built.GeoModel;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,6 +25,11 @@ import java.util.Set;
  * A single publication state owns every successful or late result. Retiring an active task preserves its cleanup duty.
  */
 public class GeckoModelBuildTask implements Runnable {
+    private static final State PENDING = new State(Status.PENDING, null, null);
+    private static final State RUNNING = new State(Status.RUNNING, null, null);
+    private static final State RETIRED_RUNNING = new State(Status.RETIRED_RUNNING, null, null);
+    private static final State RETIRED = new State(Status.RETIRED, null, null);
+
     private final GeckoRenderRequest request;
     private final GeckoGeoModelInstances.Instance instance;
     private final ModelAssets assets;
@@ -34,7 +38,7 @@ public class GeckoModelBuildTask implements Runnable {
     private final ModelClientThread client;
     private final ReusableModelVboUploader uploader;
     private final boolean mapped;
-    private State state = new State(Status.PENDING, null, null);
+    private State state = PENDING;
 
     public GeckoModelBuildTask(GeckoRenderRequest request, GeckoGeoModelInstances.Instance instance, ModelAssets assets,
                                ModelBufferPool builders, DirectVertexBufferPool direct, ModelClientThread client,
@@ -90,7 +94,7 @@ public class GeckoModelBuildTask implements Runnable {
         synchronized (this) {
             if (state.status == Status.RETIRED || state.status == Status.RETIRED_RUNNING) return;
             previous = state.result;
-            state = new State(state.status == Status.RUNNING ? Status.RETIRED_RUNNING : Status.RETIRED, null, null);
+            state = state.status == Status.RUNNING ? RETIRED_RUNNING : RETIRED;
         }
         if (previous != null) previous.retire();
     }
@@ -100,10 +104,10 @@ public class GeckoModelBuildTask implements Runnable {
         synchronized (this) {
             if (state.status != Status.PENDING) return;
             if (request.owner().retired()) {
-                state = new State(Status.RETIRED, null, null);
+                state = RETIRED;
                 return;
             }
-            state = new State(Status.RUNNING, null, null);
+            state = RUNNING;
         }
         BuiltModelBuffers built = null;
         Throwable failure = null;
@@ -115,7 +119,7 @@ public class GeckoModelBuildTask implements Runnable {
         boolean discard;
         synchronized (this) {
             discard = state.status == Status.RETIRED_RUNNING || request.owner().retired();
-            state = discard ? new State(Status.RETIRED, null, null) : new State(failure == null ? Status.READY : Status.FAILED, built, failure);
+            state = discard ? RETIRED : new State(failure == null ? Status.READY : Status.FAILED, built, failure);
         }
         if (discard && built != null) built.retire();
         if (failure instanceof Error error) throw error;
@@ -144,34 +148,34 @@ public class GeckoModelBuildTask implements Runnable {
 
     private BuiltModelBuffers buildModel(GeoModel model, GeckoModelBaker baker, @Nullable GeckoAnimatedBoneIndex index,
                                          ModelAssets.TextureLease texture) {
-        Set<String> active = index == null ? Set.of() : index.animatedBonesFor(request.layers());
+        var active = instance.activeBones();
         Set<String> potential = index == null ? Set.of() : index.allAnimatedBones();
         int[] counts = baker.estimateRoutedFilteredVertexCounts(model, active, request.mode(), potential);
-        var byteCounts = new Object2IntOpenHashMap<MachineRenderPass>();
+        int[] byteCounts = new int[MachineRenderPass.VALUES.length];
         for (int i = 0; i < counts.length; i++) {
-            var pass = effective(GeckoModelBaker.pass(i));
+            int pass = effective(GeckoModelBaker.pass(i)).ordinal();
             int bytes = Math.multiplyExact(counts[i], ReusableModelVboUploader.STRIDE);
-            if (bytes > Integer.MAX_VALUE - byteCounts.getInt(pass))
-                throw new ArithmeticException("Model pass size overflow");
-            byteCounts.addTo(pass, bytes);
+            byteCounts[pass] = Math.addExact(byteCounts[pass], bytes);
         }
-        var builderOut = new Object2ObjectOpenHashMap<MachineRenderPass, BufferBuilder>();
-        var packedOut = new Object2ObjectOpenHashMap<MachineRenderPass, ByteBuffer>();
-        var gpuOut = new Object2ObjectOpenHashMap<MachineRenderPass, ReusableModelVboUploader.GpuDraw>();
-        var targets = new Object2ObjectOpenHashMap<MachineRenderPass, Target>();
-        var finished = new ReferenceOpenHashSet<BufferBuilder>();
+        boolean animated = request.mode() == GeckoModelBaker.BakeMode.ANIMATED_ONLY;
+        Map<MachineRenderPass, BufferBuilder> builderOut = animated ? Map.of() : new EnumMap<>(MachineRenderPass.class);
+        Map<MachineRenderPass, ByteBuffer> packedOut = animated ? new EnumMap<>(MachineRenderPass.class) : Map.of();
+        Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> gpuOut =
+            animated && mapped ? new EnumMap<>(MachineRenderPass.class) : Map.of();
+        Map<MachineRenderPass, Target> targets = animated ? new EnumMap<>(MachineRenderPass.class) : Map.of();
+        Set<BufferBuilder> finished = animated ? Set.of() : new ReferenceOpenHashSet<>(MachineRenderPass.VALUES.length);
         var bounds = new Bounds();
         boolean transferred = false;
         Throwable failure = null;
         BuiltModelBuffers result = null;
         try {
-            var matrix = GeckoBakerMath.MatrixStack.forRequest(request);
-            if (request.mode() == GeckoModelBaker.BakeMode.ANIMATED_ONLY) {
+            var matrix = instance.matrix();
+            if (animated) {
                 baker.bakeRoutedFilteredPacked(model, matrix, pass -> {
                     var chosen = effective(pass);
                     var target = targets.get(chosen);
                     if (target == null) {
-                        target = target(chosen, capacity(byteCounts.getInt(chosen)), bounds);
+                        target = target(chosen, capacity(byteCounts[chosen.ordinal()]), bounds);
                         try {
                             targets.put(chosen, target);
                         } catch (RuntimeException | Error acquisitionFailure) {
@@ -183,12 +187,12 @@ public class GeckoModelBuildTask implements Runnable {
                             throw acquisitionFailure;
                         }
                     }
-                    return target::write;
+                    return target;
                 }, active, request.mode(), potential);
                 for (var item : targets.entrySet()) item.getValue().finish(item.getKey(), packedOut, gpuOut);
             } else {
                 baker.bakeRoutedFiltered(model, matrix, pass -> builderOut.computeIfAbsent(effective(pass), chosen -> {
-                    var buffer = builders.borrow(capacity(byteCounts.getInt(chosen)));
+                    var buffer = builders.borrow(capacity(byteCounts[chosen.ordinal()]));
                     try {
                         buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX_COLOR_NORMAL);
                         return buffer;
@@ -313,7 +317,7 @@ public class GeckoModelBuildTask implements Runnable {
         }
     }
 
-    private final class Target {
+    private final class Target implements GeckoModelBaker.PackedVertexDataWriter {
         private final ReusableModelVboUploader.@Nullable Ticket ticket;
         private final @Nullable ByteBuffer bytes;
         private final IntBuffer writer;
@@ -327,7 +331,8 @@ public class GeckoModelBuildTask implements Runnable {
             this.bounds = bounds;
         }
 
-        void write(int[] source, int offset, int length) {
+        @Override
+        public void write(int[] source, int offset, int length) {
             writer.put(source, offset, length);
             for (int index = offset; index < offset + length; index += 7)
                 bounds.add(source[index], source[index + 1], source[index + 2]);

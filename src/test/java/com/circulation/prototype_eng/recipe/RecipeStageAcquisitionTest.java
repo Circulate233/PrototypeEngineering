@@ -9,6 +9,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementSystem;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementType;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.storage.ResourceBatch;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
@@ -335,6 +336,38 @@ class RecipeStageAcquisitionTest {
             List.of(first.reservations().getFirst(), second.reservations().getFirst()), List.of()));
         first.rollbackSynchronously();
         assertTrue(first.resolved());
+    }
+
+    @Test
+    void probeRollsBackEachPhysicalTokenOnceAndRejectsAnEarlierClaimOnTheSameStorage() {
+        var energy = energy(() -> {
+        });
+        var first = Objects.requireNonNull(energy.reserveExtractEnergy(energy.energySnapshot(), 10).reservation());
+        var previous = Objects.requireNonNull(ResourceBatch.tryAcquire(List.of(first), List.of()));
+        var stale = previous.sources().getFirst();
+        assertTrue(previous.rollback());
+        assertTrue(stale.resolve());
+        previous.finish();
+
+        var token = new TrackedToken(Objects.requireNonNull(energy.reserveExtractEnergy(energy.energySnapshot(), 25).reservation()));
+        var effect = new Effect(List.of(token, token));
+        var candidate = process(() -> effect);
+        var probe = RecipeStageExecutor.beginProbe(candidate, RecipeStage.START);
+        for (int i = 0; i < 100 && !probe.finished(); i++) {
+            var budget = new RecipeWorkBudget(1);
+            if (probe.resolvingSources()) {
+                var source = probe.sources().getFirst();
+                assertSame(stale.context(), source.context());
+                assertThrows(IllegalArgumentException.class, () -> probe.finishSourceResolution(stale, true));
+                probe.finishSourceResolution(source, source.resolveWithinBudget(budget));
+            }
+            probe.advance(budget, () -> true);
+        }
+        assertTrue(probe.finished());
+        assertEquals(1, token.rollbacks);
+        assertEquals(1, effect.rollbacks);
+        assertTrue(candidate.persistenceReady());
+        assertEquals(100, energy.energySnapshot().availableEnergy());
     }
 
     private static class Effect implements RequirementTransaction {

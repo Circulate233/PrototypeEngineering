@@ -23,6 +23,8 @@ import java.util.List;
  */
 public class ReusableModelVboUploader implements AutoCloseable {
     public static final int STRIDE = 28;
+    private static final int QUAD_BYTES = 4 * STRIDE;
+    private static final int MERGE_LIMIT = 8 * 1024 * 1024 / QUAD_BYTES * QUAD_BYTES;
     private final ModelClientThread client;
     private final Object2ObjectOpenHashMap<Key, Entry> mapped = new Object2ObjectOpenHashMap<>();
     private final ObjectArrayFIFOQueue<Upload> freeUploads = new ObjectArrayFIFOQueue<>();
@@ -163,39 +165,34 @@ public class ReusableModelVboUploader implements AutoCloseable {
         Throwable failure = null;
         for (var entries = mapped.object2ObjectEntrySet().fastIterator(); entries.hasNext(); ) {
             var item = entries.next();
-            if (item.getKey().base.owner() == owner) {
-                var target = item.getValue();
-                entries.remove();
-                target.retired = true;
-                for (var slot : target.slots)
-                    if (slot != null) try {
-                        deleteIfUnused(slot);
-                    } catch (RuntimeException | Error exception) {
-                        failure = BuiltModelBuffers.append(failure, exception);
-                    }
-            }
+            if (item.getKey().base.owner() != owner) continue;
+            var target = item.getValue();
+            entries.remove();
+            failure = retireEntry(target, failure);
         }
         BuiltModelBuffers.rethrow(failure);
     }
 
     public void retire(GeckoRenderRequest.BaseKey base) {
         client.requireOwner();
+        if (mapped.isEmpty()) return;
         Throwable failure = null;
-        for (var entries = mapped.object2ObjectEntrySet().fastIterator(); entries.hasNext(); ) {
-            var item = entries.next();
-            if (item.getKey().base.equals(base)) {
-                var target = item.getValue();
-                entries.remove();
-                target.retired = true;
-                for (var slot : target.slots)
-                    if (slot != null) try {
-                        deleteIfUnused(slot);
-                    } catch (RuntimeException | Error exception) {
-                        failure = BuiltModelBuffers.append(failure, exception);
-                    }
-            }
+        for (var pass : MachineRenderPass.VALUES) {
+            var entry = mapped.remove(new Key(base, pass));
+            if (entry != null) failure = retireEntry(entry, failure);
         }
         BuiltModelBuffers.rethrow(failure);
+    }
+
+    private @Nullable Throwable retireEntry(Entry entry, @Nullable Throwable failure) {
+        entry.retired = true;
+        for (var slot : entry.slots)
+            if (slot != null) try {
+                deleteIfUnused(slot);
+            } catch (RuntimeException | Error exception) {
+                failure = BuiltModelBuffers.append(failure, exception);
+            }
+        return failure;
     }
 
     private void release(Entry entry, Slot slot) {
@@ -260,68 +257,90 @@ public class ReusableModelVboUploader implements AutoCloseable {
     }
 
     /**
-     * Original synchronous multi-result path. Cached/GPU results retain individual VBOs; uncached CPU data merges in bounded chunks.
+     * Mixed CPU sources share one scratch buffer. Each submitted GL_QUADS batch ends on a quad boundary.
      */
     public void drawMultiple(List<BuiltModelBuffers.Lease> leases, MachineRenderPass pass) {
         client.requireOwner();
         if (closed || leases.isEmpty()) return;
+        if (leases.size() == 1) {
+            draw(leases.getFirst(), pass);
+            return;
+        }
         var first = leases.getFirst().buffers();
+        var texture = first.textureIdentity();
         int cached = 0;
+        long runBytes = 0;
+        long largestRun = 0;
         for (int index = 0; index < leases.size(); index++) {
-            var lease = leases.get(index);
-            var value = lease.buffers();
-            if (!first.origin().equals(value.origin()) || first.textureIdentity() != value.textureIdentity()) {
-                leases.forEach(item -> draw(item, pass));
+            var value = leases.get(index).buffers();
+            if (!first.origin().equals(value.origin()) || texture != value.textureIdentity()) {
+                drawSeparately(leases, pass);
                 return;
             }
-            if (value.gpu().containsKey(pass) || value.hasUploaded(pass)) cached++;
+            if (value.gpu().containsKey(pass)) {
+                cached++;
+                largestRun = Math.max(largestRun, runBytes);
+                runBytes = 0;
+                continue;
+            }
+            if (value.hasUploaded(pass)) cached++;
+            var source = cpuSource(value, pass);
+            if (source != null) runBytes += source.remaining();
         }
-        if (leases.size() == 1 || cached * 2 >= leases.size()) {
-            leases.forEach(item -> draw(item, pass));
+        largestRun = Math.max(largestRun, runBytes);
+        if (cached * 2 >= leases.size() || largestRun == 0) {
+            if (cached != 0) drawSeparately(leases, pass);
             return;
         }
         if (!first.bindTexture()) return;
-        if (mergeScratch == null)
-            mergeScratch = ByteBuffer.allocateDirect((8 * 1024 * 1024 / STRIDE) * STRIDE).order(ByteOrder.nativeOrder());
-        mergeScratch.clear();
-        for (int index2 = 0; index2 < leases.size(); index2++) {
-            var lease = leases.get(index2);
-            var value = lease.buffers();
+        int required = (int) (Math.min(largestRun + QUAD_BYTES - 1, MERGE_LIMIT) / QUAD_BYTES * QUAD_BYTES);
+        var scratch = mergeScratch;
+        if (scratch == null || scratch.capacity() < required) {
+            int capacity = scratch == null ? required : Math.clamp(scratch.capacity() * 2L, required, MERGE_LIMIT);
+            scratch = ByteBuffer.allocateDirect(capacity).order(ByteOrder.nativeOrder());
+            mergeScratch = scratch;
+        }
+        scratch.clear();
+        for (int index = 0; index < leases.size(); index++) {
+            var value = leases.get(index).buffers();
             var resident = value.gpu().get(pass);
             if (resident != null) {
-                if (mergeScratch.position() > 0) flushMerged(mergeScratch);
+                if (scratch.position() > 0) flushMerged(scratch);
                 resident.draw();
                 continue;
             }
-            ByteBuffer source;
-            var buffer = value.builders().get(pass);
-            if (buffer != null) source = buffer.getByteBuffer().duplicate();
-            else {
-                var packed = value.packed().get(pass);
-                if (packed == null) continue;
-                source = packed.duplicate();
-            }
-            while (source.hasRemaining()) {
-                int amount = Math.min(source.remaining(), mergeScratch.remaining());
-                var piece = source.duplicate();
-                piece.limit(piece.position() + amount);
-                mergeScratch.put(piece);
-                source.position(source.position() + amount);
-                if (!mergeScratch.hasRemaining()) flushMerged(mergeScratch);
+            var source = cpuSource(value, pass);
+            if (source == null) continue;
+            int offset = source.position();
+            while (offset < source.limit()) {
+                int amount = Math.min(source.limit() - offset, scratch.remaining());
+                scratch.put(scratch.position(), source, offset, amount);
+                scratch.position(scratch.position() + amount);
+                offset += amount;
+                if (!scratch.hasRemaining()) flushMerged(scratch);
             }
         }
-        if (mergeScratch.position() > 0) flushMerged(mergeScratch);
+        if (scratch.position() > 0) flushMerged(scratch);
+    }
+
+    private void drawSeparately(List<BuiltModelBuffers.Lease> leases, MachineRenderPass pass) {
+        for (int index = 0; index < leases.size(); index++) draw(leases.get(index), pass);
+    }
+
+    private static @Nullable ByteBuffer cpuSource(BuiltModelBuffers value, MachineRenderPass pass) {
+        var builder = value.builders().get(pass);
+        return builder == null ? value.packed().get(pass) : builder.getByteBuffer();
     }
 
     private void flushMerged(ByteBuffer bytes) {
         bytes.flip();
         int vertices = bytes.remaining() / STRIDE;
-        if (!useVbo()) drawClient(bytes.duplicate(), vertices);
+        if (!useVbo()) drawClient(bytes, vertices);
         else {
             int id = borrowUpload();
             int uploadedBytes = bytes.remaining();
             try {
-                uploadBuffer(id, bytes.duplicate());
+                uploadBuffer(id, bytes);
                 drawBuffer(id, vertices);
             } finally {
                 recycleUpload(id, uploadedBytes);
@@ -361,13 +380,7 @@ public class ReusableModelVboUploader implements AutoCloseable {
         for (var entries = mapped.object2ObjectEntrySet().fastIterator(); entries.hasNext(); ) {
             var entry = entries.next().getValue();
             entries.remove();
-            entry.retired = true;
-            for (var slot : entry.slots)
-                if (slot != null) try {
-                    deleteIfUnused(slot);
-                } catch (RuntimeException | Error exception) {
-                    failure = BuiltModelBuffers.append(failure, exception);
-                }
+            failure = retireEntry(entry, failure);
         }
         while (!freeUploads.isEmpty()) try {
             deleteBuffer(freeUploads.dequeue().id);

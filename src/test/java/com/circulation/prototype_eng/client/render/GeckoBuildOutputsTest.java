@@ -170,6 +170,49 @@ class GeckoBuildOutputsTest {
     }
 
     @Test
+    void abortedChildPassLeavesTheNextAnimationFrameIdenticalToAFreshBake() throws Exception {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var resources = resources(ANIMATIONS);
+        resources.put(GEO, """
+            {"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.rotated","texture_width":64,"texture_height":64},
+            "bones":[{"name":"root","pivot":[0,0,0],"cubes":[{"origin":[0,0,0],"size":[16,16,16],"uv":[0,0]}]},
+            {"name":"bloom_child","parent":"root","pivot":[0,16,0],"rotation":[0,0,45],"cubes":[{"origin":[0,16,0],"size":[16,16,16],"uv":[0,0]}]}]}]}
+            """);
+        var interrupted = new IllegalStateException("child mapping failed");
+        try (var builders = new ModelBufferPool(); var direct = new DirectVertexBufferPool();
+             var assets = new ModelAssets(client, resources, root); var gpu = new CpuUploader(client) {
+            @Override
+            public Ticket tryMap(GeckoRenderRequest request, MachineRenderPass pass, int capacity) {
+                if (pass == MachineRenderPass.BLOOM) throw interrupted;
+                return super.tryMap(request, pass, capacity);
+            }
+        }) {
+            assets.select(List.of(GEO, TEXTURE, ANIMATION));
+            var first = request(assets, new GeckoRenderRequest.Owner(), GeckoModelBaker.BakeMode.ANIMATED_ONLY, List.of("move"), 0);
+            var next = BModelFixtures.change(first, first.layers(), 1);
+            var instance = new GeckoGeoModelInstances.Instance(first, assets, new GeckoModelBaker());
+            var failed = new GeckoModelBuildTask(first, instance, assets, builders, direct, client, gpu, true);
+            var resumed = new GeckoModelBuildTask(next, instance, assets, builders, direct, client, gpu, false);
+            var fresh = task(next, assets, builders, direct, client, gpu, false);
+            try {
+                failed.run();
+                assertSame(interrupted, failed.failure());
+                resumed.run();
+                fresh.run();
+                assertNull(resumed.failure());
+                assertNull(fresh.failure());
+                try (var actual = Objects.requireNonNull(resumed.borrow()); var expected = Objects.requireNonNull(fresh.borrow())) {
+                    assertEquals(expected.buffers().packed(), actual.buffers().packed());
+                }
+            } finally {
+                failed.retire();
+                resumed.retire();
+                fresh.retire();
+            }
+        }
+    }
+
+    @Test
     void oneFailedMappedPassRejectsTheWholeTaskAndReleasesEverySuccessfulAndPendingPass() throws Exception {
         var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
         var resources = resources(ANIMATIONS);

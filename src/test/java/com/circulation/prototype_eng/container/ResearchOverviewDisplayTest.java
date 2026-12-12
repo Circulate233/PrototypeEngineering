@@ -89,6 +89,7 @@ class ResearchOverviewDisplayTest {
             assertEquals(2, client.current().elapsed());
             assertEquals(3, client.current().resources().getFirst().accumulated());
             assertEquals(2, client.entry(ID).progress().elapsed());
+            assertEquals(2, client.entries().getFirst().progress().elapsed());
             assertEquals(2, client.current().resources().getFirst().occupied());
             assertEquals(3, client.current().resources().getFirst().capacity());
             assertNull(display.capture(List.of(state(2, 3)), queue, List.of(), current(2, 3), env));
@@ -103,6 +104,37 @@ class ResearchOverviewDisplayTest {
             fullBytes.release();
             deltaBytes.release();
         }
+    }
+
+    @Test
+    void partialChangesAndContextResetsKeepPageOrderAndDatabaseChoicesConsistent() {
+        var client = new ResearchOverviewClientView();
+        var first = ResearchOverviewDisplay.definition(registry().require(ID), Set.of(ID), false);
+        var other = new ResourceLocation("overview_display", "other");
+        var second = new ResearchOverviewPacket.Definition(other, first.maxLevel(), false, first.deliveryPolicy(), first.stages());
+        var selectable = new ResearchOverviewPacket.State(other, 1, 1, 2, 0, "", false, false, false, true, 1, null,
+            List.of(), 0, ResearchOverviewPacket.Availability.EMPTY);
+        var stored = new ResearchOverviewPacket.State(other, 1, 1, 2, 1, "active", false, false, false, false, 1, null,
+            List.of(), 0, ResearchOverviewPacket.Availability.EMPTY);
+
+        client.receive(1, new ResearchOverviewPacket(true, List.of(first, second), List.of(selectable, state(1, 2)),
+            List.of(), List.of(), false, null, environment("first")));
+        assertEquals(1, client.selectableCount());
+        long layout = client.layoutInputsRevision();
+        client.receive(1, new ResearchOverviewPacket(false, null, List.of(stored), null, null, false, null, null));
+        assertEquals(0, client.selectableCount());
+        assertEquals(layout, client.layoutInputsRevision());
+        assertEquals(ID, client.entries().getFirst().id());
+        assertEquals(stored, client.entries().getLast().state());
+        assertEquals(stored, client.entry(other).state());
+
+        client.receive(2, new ResearchOverviewPacket(true, List.of(second), List.of(selectable),
+            List.of(), List.of(), false, null, environment("other")));
+        client.receive(1, new ResearchOverviewPacket(false, null, List.of(state(2, 3)), null, null, false, null, null));
+        assertNull(client.entry(ID));
+        assertEquals(1, client.entries().size());
+        assertEquals(other, client.entries().getFirst().id());
+        assertEquals(1, client.selectableCount());
     }
 
     @Test
@@ -126,6 +158,7 @@ class ResearchOverviewDisplayTest {
             client.receiveDetail(1, ID, 2, 5, reply);
             assertEquals(payload.json(), client.detail(ID).json());
             assertEquals(110, client.entry(ID).stage(2).resources().getFirst().totalAt(1, 2));
+            assertEquals(110, client.entries().getFirst().stage(2).resources().getFirst().totalAt(1, 2));
             client.receiveDetail(1, ID, 2, 4, null);
             assertSame(reply, client.detail(ID));
             assertEquals(5, client.detailRevision(ID));
@@ -148,6 +181,7 @@ class ResearchOverviewDisplayTest {
             client.expectDetail(null, 3);
             assertNull(client.detail(ID));
             assertTrue(client.entry(ID).stage(2).resources().isEmpty());
+            assertTrue(client.entries().getFirst().stage(2).resources().isEmpty());
         } finally {
             bytes.release();
         }

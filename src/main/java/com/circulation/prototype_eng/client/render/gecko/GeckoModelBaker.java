@@ -2,7 +2,6 @@ package com.circulation.prototype_eng.client.render.gecko;
 
 import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.minecraft.client.renderer.BufferBuilder;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib3.geo.render.built.GeoBone;
@@ -20,7 +19,8 @@ import java.util.function.Function;
 public class GeckoModelBaker {
     private static final int WHITE = GeckoBakerMath.packColor(1, 1, 1, 1);
     private final GeckoCubeQuadVertexCache cubes = new GeckoCubeQuadVertexCache();
-    private final Object2ObjectLinkedOpenHashMap<Estimate, int[]> estimates = new Object2ObjectLinkedOpenHashMap<>();
+    private @Nullable Estimate estimate;
+    private @Nullable Scratch animationScratch;
 
     private static boolean skipSubtree(BakeMode mode, boolean dynamic, boolean potential) {
         return mode == BakeMode.PERMANENT_STATIC_ONLY && potential || mode == BakeMode.TEMP_STATIC_ONLY && dynamic;
@@ -56,16 +56,15 @@ public class GeckoModelBaker {
      * Bone sets must remain unchanged while retained by the estimate cache.
      */
     public int[] estimateRoutedFilteredVertexCounts(GeoModel model, Set<String> active, BakeMode mode, Set<String> potential) {
-        var key = new Estimate(model, active, mode, potential);
-        var hit = estimates.getAndMoveToLast(key);
-        if (hit != null) return hit;
+        var cached = estimate;
+        if (cached != null && cached.model == model && cached.mode == mode
+            && cached.active.equals(active) && cached.potential.equals(potential)) return cached.counts;
         int[] out = new int[4];
         for (int index2 = 0; index2 < model.topLevelBones.size(); index2++) {
             var bone = model.topLevelBones.get(index2);
             estimate(bone, active, potential, mode, false, false, 0, out);
         }
-        if (estimates.size() == 64) estimates.removeFirst();
-        estimates.put(key, out);
+        estimate = new Estimate(model, active, mode, potential, out);
         return out;
     }
 
@@ -104,10 +103,16 @@ public class GeckoModelBaker {
     public void bakeRoutedFilteredPacked(GeoModel model, GeckoBakerMath.MatrixStack stack,
                                          Function<MachineRenderPass, PackedVertexDataWriter> outputs,
                                          Set<String> active, BakeMode mode, Set<String> potential) {
-        var scratch = new Scratch();
-        for (int index4 = 0; index4 < model.topLevelBones.size(); index4++) {
-            var root = model.topLevelBones.get(index4);
-            bake(root, stack, outputs, active, potential, mode, false, false, 0, scratch);
+        var scratch = animationScratch;
+        if (scratch == null) scratch = new Scratch();
+        else animationScratch = null;
+        try {
+            for (int index = 0; index < model.topLevelBones.size(); index++) {
+                var root = model.topLevelBones.get(index);
+                bake(root, stack, outputs, active, potential, mode, false, false, 0, scratch);
+            }
+        } finally {
+            if (mode == BakeMode.ANIMATED_ONLY) animationScratch = scratch;
         }
     }
 
@@ -185,7 +190,7 @@ public class GeckoModelBaker {
         void write(int[] data, int offset, int length);
     }
 
-    private record Estimate(GeoModel model, Set<String> active, BakeMode mode, Set<String> potential) {
+    private record Estimate(GeoModel model, Set<String> active, BakeMode mode, Set<String> potential, int[] counts) {
     }
 
     protected static final class Scratch {
@@ -202,7 +207,6 @@ public class GeckoModelBaker {
                 return data;
             }
             if (data.length == intCount) return data;
-            // Only genuinely mixed counts need a table; each exact size remains private to this bake.
             var sizes = otherSizes;
             if (sizes == null) {
                 sizes = new Int2ObjectOpenHashMap<>();

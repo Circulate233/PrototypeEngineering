@@ -140,6 +140,7 @@ public abstract class StarlightHatchTile extends AEBaseTile implements ServerTic
     public final void serverTick() {
         if (!networkAttached) attachToNetwork();
         tickStarlight(++ticks);
+        port.flushChanges();
     }
 
     private void attachToNetwork() {
@@ -241,7 +242,7 @@ public abstract class StarlightHatchTile extends AEBaseTile implements ServerTic
                     skyStrength = skyDensity;
                 }
             }
-            if (skyStrength > 0)
+            if (skyStrength > 0 && !port.transferBlocked())
                 port.transfer(Math.round(32 * skyStrength * (0.15 + 0.85 * sky.getCurrentDaytimeDistribution(world))), true);
         }
 

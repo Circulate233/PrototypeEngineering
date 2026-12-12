@@ -21,15 +21,37 @@ public final class StructureReadPlan {
 
     private final ObjectOpenHashSet<BlockPos> points;
     private final List<StructureBounds> ranges;
+    private final int minX, maxX, minZ, maxZ;
 
-    private StructureReadPlan(List<StructureBounds> areas, List<Read<?>> reads, ObjectOpenHashSet<BlockPos> points, List<StructureBounds> ranges) {
-        this.areas = areas;
-        this.reads = reads;
-        this.points = points;
-        this.ranges = ranges;
+    private StructureReadPlan(Builder builder) {
+        areas = builder.areas;
+        reads = builder.reads;
+        points = builder.points;
+        ranges = builder.ranges;
+        minX = builder.minX;
+        maxX = builder.maxX;
+        minZ = builder.minZ;
+        maxZ = builder.maxZ;
+    }
+
+    public int minChunkX() {
+        return minX >> 4;
+    }
+
+    public int maxChunkX() {
+        return maxX >> 4;
+    }
+
+    public int minChunkZ() {
+        return minZ >> 4;
+    }
+
+    public int maxChunkZ() {
+        return maxZ >> 4;
     }
 
     public boolean affects(BlockPos position) {
+        if (position.getX() < minX || position.getX() > maxX || position.getZ() < minZ || position.getZ() > maxZ) return false;
         if (points.contains(position)) return true;
         for (int i = 0; i < ranges.size(); i++) {
             var range = ranges.get(i);
@@ -66,12 +88,14 @@ public final class StructureReadPlan {
         private final ObjectOpenHashSet<Read<?>> uniqueReads = new ObjectOpenHashSet<>();
         private final ObjectArrayList<Read<?>> reads = new ObjectArrayList<>();
         private final Object2ObjectOpenHashMap<ResourceLocation, StructureQuery<?>> types = new Object2ObjectOpenHashMap<>(2);
+        private int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        private int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
 
         public Builder area(StructureBounds bounds) {
             if (bounds.min().equals(bounds.max())) {
-                if (points.add(bounds.min())) areas.add(bounds);
+                if (points.add(bounds.min())) include(bounds);
             } else if (uniqueRanges.add(bounds)) {
-                areas.add(bounds);
+                include(bounds);
                 ranges.add(bounds);
             }
             return this;
@@ -79,7 +103,15 @@ public final class StructureReadPlan {
 
         void point(BlockPos position) {
             var immutable = position.toImmutable();
-            if (points.add(immutable)) areas.add(StructureBounds.at(immutable));
+            if (points.add(immutable)) include(StructureBounds.at(immutable));
+        }
+
+        private void include(StructureBounds bounds) {
+            areas.add(bounds);
+            minX = Math.min(minX, bounds.min().getX());
+            maxX = Math.max(maxX, bounds.max().getX());
+            minZ = Math.min(minZ, bounds.min().getZ());
+            maxZ = Math.max(maxZ, bounds.max().getZ());
         }
 
         public <T> Builder read(BlockPos position, StructureQuery<T> query) {
@@ -99,7 +131,7 @@ public final class StructureReadPlan {
         }
 
         public StructureReadPlan build() {
-            return new StructureReadPlan(areas, reads, points, ranges);
+            return new StructureReadPlan(this);
         }
 
         /**

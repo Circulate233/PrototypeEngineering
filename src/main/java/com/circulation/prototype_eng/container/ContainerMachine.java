@@ -36,6 +36,8 @@ public final class ContainerMachine extends AEBaseContainer {
     private MachineGuiInfo guiInfo = MachineGuiInfo.EMPTY;
     private int requestedOffset;
     private int visibleRows = MachineGuiSnapshot.MAX_ROWS;
+    private final MachineGuiSnapshot.Capture display = new MachineGuiSnapshot.Capture();
+    private final Runnable displayRead = this::captureDisplay;
     private boolean captureQueued;
     private boolean infoCaptureFailed;
 
@@ -148,22 +150,28 @@ public final class ContainerMachine extends AEBaseContainer {
     public void broadcastChanges() {
         if (isServerSide() && !captureQueued && canInteractWith(getPlayer())) {
             captureQueued = true;
-            tile.readGuiAtBoundary(() -> {
-                try {
-                    if (getPlayer().openContainer != this || !canInteractWith(getPlayer())) return;
-                    refreshInventory();
-                    var machine = tile.machine();
-                    var lifecycle = machine == null ? null : machine.lifecycle();
-                    snapshot = machine == null || !machine.active() ? MachineGuiSnapshot.unavailable(tile.formed(), tile.type().structureId().toString(),
-                        lifecycle == null ? null : lifecycle.structureMismatchPosition())
-                        : MachineGuiSnapshot.capture(machine, requestedOffset, visibleRows);
-                    captureInfo(machine);
-                } finally {
-                    captureQueued = false;
-                }
-            });
+            tile.readGuiAtBoundary(displayRead);
         }
         super.broadcastChanges();
+    }
+
+    private void captureDisplay() {
+        try {
+            if (getPlayer().openContainer != this || !canInteractWith(getPlayer())) return;
+            refreshInventory();
+            var machine = tile.machine();
+            if (machine == null || !machine.active()) {
+                display.clear();
+                var lifecycle = machine == null ? null : machine.lifecycle();
+                snapshot = MachineGuiSnapshot.unavailable(tile.formed(), tile.type().structureId().toString(),
+                    lifecycle == null ? null : lifecycle.structureMismatchPosition());
+            } else {
+                snapshot = display.read(machine, requestedOffset, visibleRows);
+            }
+            captureInfo(machine);
+        } finally {
+            captureQueued = false;
+        }
     }
 
     private void captureInfo(@Nullable MachineInstance machine) {
@@ -174,7 +182,7 @@ public final class ContainerMachine extends AEBaseContainer {
         }
         var type = tile.type();
         try {
-            guiInfo = MachineGuiInfo.capture(type, machine, getPlayer());
+            guiInfo = MachineGuiInfo.capture(type, machine, getPlayer(), guiInfo);
             infoCaptureFailed = false;
         } catch (RuntimeException failure) {
             if (!infoCaptureFailed)

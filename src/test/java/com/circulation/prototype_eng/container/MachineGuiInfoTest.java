@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import io.netty.buffer.Unpooled;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentString;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import org.junit.jupiter.api.Test;
@@ -25,8 +26,9 @@ class MachineGuiInfoTest {
         var id = new ResourceLocation("test", "gui_transport");
         var machine = new MachineInstance();
         var counter = new AtomicInteger();
+        var first = new TextComponentString("first");
         var type = MachineType.builder(id, () -> "test.gui", id)
-            .onEvent(MachineGuiInfoEvent.class, event -> event.addLine("first"))
+            .onEvent(MachineGuiInfoEvent.class, event -> event.addLine(first))
             .onEvent(MachineGuiInfoEvent.class, event -> {
                 var text = new TextComponentTranslation("test.gui.counter", counter.get());
                 text.getStyle().setColor(TextFormatting.AQUA);
@@ -35,10 +37,13 @@ class MachineGuiInfoTest {
         assertFalse(MachineType.builder(id, () -> "test.gui", id).build().hasGuiInfoHandlers());
         assertTrue(type.hasGuiInfoHandlers());
         MachineGuiRegistry.registerInfo(id, event -> event.addLine("extension"));
-        var initial = MachineGuiInfo.capture(type, machine, null);
-        assertEquals(initial, MachineGuiInfo.capture(type, machine, null));
+        var initial = MachineGuiInfo.capture(type, machine, null, MachineGuiInfo.EMPTY);
+        assertEquals(initial, MachineGuiInfo.capture(type, machine, null, initial));
+        first.getStyle().setColor(TextFormatting.RED);
+        var recolored = MachineGuiInfo.capture(type, machine, null, initial);
+        assertNotEquals(initial, recolored);
         counter.incrementAndGet();
-        assertNotEquals(initial, MachineGuiInfo.capture(type, machine, null));
+        assertNotEquals(recolored, MachineGuiInfo.capture(type, machine, null, recolored));
 
         var buffer = Unpooled.buffer();
         try {

@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class StarlightPort implements StructureComponentProvider {
     public static final int POINTS_PER_BEAM_UNIT = 200;
@@ -25,7 +26,9 @@ public final class StarlightPort implements StructureComponentProvider {
     private final TileEntity tile;
     private final boolean output;
     private final List<Entry<?>> entries = List.of(new Entry<>(TYPE, "starlight", this));
+    private final AtomicBoolean dirty = new AtomicBoolean();
     private @Nullable Object2LongOpenHashMap<String> beams;
+    private volatile long blockedRevision = -1;
     private EnergyBuffer buffer = newBuffer();
     private String constellation = "";
 
@@ -35,11 +38,11 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     private EnergyBuffer newBuffer() {
-        return new EnergyBuffer(CAPACITY, this::markDirty);
+        return new EnergyBuffer(CAPACITY, () -> dirty.set(true));
     }
 
-    private void markDirty() {
-        if (tile.getWorld() != null && !tile.getWorld().isRemote) tile.markDirty();
+    void flushChanges() {
+        if (dirty.get() && dirty.getAndSet(false) && tile.getWorld() != null && !tile.getWorld().isRemote) tile.markDirty();
     }
 
     public TileEntity tile() {
@@ -66,11 +69,18 @@ public final class StarlightPort implements StructureComponentProvider {
         return buffer;
     }
 
+    boolean transferBlocked() {
+        return blockedRevision >= 0 && buffer.context().current(blockedRevision);
+    }
+
     long transfer(long amount, boolean insert) {
+        if (amount == 0 || amount > 0 && insert != output && transferBlocked()) return 0;
         var context = buffer.context();
         if (!context.tryOrdinaryLock()) return 0;
         try {
-            return insert ? buffer.receiveEnergy(amount, Actionable.MODULATE) : buffer.extractEnergy(amount, Actionable.MODULATE);
+            long moved = insert ? buffer.receiveEnergy(amount, Actionable.MODULATE) : buffer.extractEnergy(amount, Actionable.MODULATE);
+            if (insert != output && moved < amount) blockedRevision = context.revision();
+            return moved;
         } finally {
             context.unlock();
         }
@@ -81,7 +91,7 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     void observeBeam(String name) {
-        if (beams == null) beams = new Object2LongOpenHashMap<>();
+        if (beams == null) beams = new Object2LongOpenHashMap<>(1);
         beams.put(name, tile.getWorld().getTotalWorldTime());
         recordConstellation(name);
     }
@@ -103,11 +113,13 @@ public final class StarlightPort implements StructureComponentProvider {
     void unload() {
         beams = null;
         buffer.invalidate();
+        flushChanges();
     }
 
     void load() {
         if (buffer.isValid()) return;
         long amount = buffer.savedEnergy();
+        blockedRevision = -1;
         buffer = newBuffer();
         buffer.restore(amount);
     }

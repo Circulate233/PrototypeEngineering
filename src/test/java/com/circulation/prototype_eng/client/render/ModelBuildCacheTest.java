@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,7 +25,6 @@ import static com.circulation.prototype_eng.client.render.BModelFixtures.CpuUplo
 import static com.circulation.prototype_eng.client.render.BModelFixtures.change;
 import static com.circulation.prototype_eng.client.render.BModelFixtures.resources;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -105,8 +105,8 @@ class ModelBuildCacheTest {
             fixture.resume = new CountDownLatch(1);
             var request = fixture.request(GeckoModelBaker.BakeMode.ANIMATED_ONLY);
             assertNull(fixture.cache.request(request));
-            var task = fixture.executor.queued.removeFirst();
-            var worker = Thread.ofPlatform().start(task);
+            var completion = new FutureTask<Void>(fixture.executor.queued.removeFirst(), null);
+            Thread.ofPlatform().start(completion);
             try {
                 assertTrue(fixture.started.await(5, TimeUnit.SECONDS));
                 fixture.cache.retire(request.owner());
@@ -115,8 +115,7 @@ class ModelBuildCacheTest {
             } finally {
                 fixture.resume.countDown();
             }
-            worker.join(5000);
-            assertFalse(worker.isAlive());
+            completion.get(5, TimeUnit.SECONDS);
             assertEquals(1, fixture.releases.get());
         }
     }

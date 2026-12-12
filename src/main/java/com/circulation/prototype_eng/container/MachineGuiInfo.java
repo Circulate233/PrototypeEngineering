@@ -51,7 +51,7 @@ public final class MachineGuiInfo implements PacketWritable {
         }
     }
 
-    static MachineGuiInfo capture(MachineType type, MachineInstance machine, EntityPlayer viewer) {
+    static MachineGuiInfo capture(MachineType type, MachineInstance machine, EntityPlayer viewer, MachineGuiInfo previous) {
         var handlers = MachineGuiRegistry.infoHandlers(type.id());
         if (!type.hasGuiInfoHandlers() && handlers.isEmpty()) return EMPTY;
         machine.requirePersistenceBoundary();
@@ -63,7 +63,11 @@ public final class MachineGuiInfo implements PacketWritable {
         var payload = new PacketBuffer(Unpooled.buffer(256, MAX_BYTES));
         try {
             for (int i = 0; i < lines.size(); i++) TextComponents.writeToPacket(payload, lines.get(i));
-            byte[] encoded = new byte[payload.readableBytes()];
+            int length = payload.readableBytes();
+            int start = payload.arrayOffset() + payload.readerIndex();
+            if (length == previous.encoded.length && Arrays.equals(previous.encoded, 0, length, payload.array(), start, start + length))
+                return previous;
+            byte[] encoded = new byte[length];
             payload.readBytes(encoded);
             return new MachineGuiInfo(encoded);
         } finally {

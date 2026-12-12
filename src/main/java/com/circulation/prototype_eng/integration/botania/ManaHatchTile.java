@@ -51,6 +51,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private int clientMana;
     private int clientCapacity;
     private @Nullable BlockPos boundReceiver;
+    private long emptyOutputRevision = -1;
     private BufferedResourceHatch hatch;
     private SlottedResourceHatch access;
     private SlottedResourceStorage buffer;
@@ -86,6 +87,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private void installHatch(HatchMode mode, BufferedResourceHatch storage) {
         direction = mode;
         hatch = storage;
+        emptyOutputRevision = -1;
         buffer = Objects.requireNonNull(mode.hasInput() ? storage.input() : storage.output());
         access = mode == HatchMode.MIXED ? new SharedManaStorage(buffer) : storage;
     }
@@ -109,9 +111,13 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
         if (requested <= 0 || isInvalid() || world != null && world.isRemote && mode == Actionable.MODULATE) return 0;
         var storage = buffer;
         var context = storage.context();
+        if (!insert && context.current(emptyOutputRevision)) return 0;
         if (!context.tryOrdinaryLock()) return 0;
         try {
-            return Math.toIntExact(insert ? storage.insert(key, requested, mode) : storage.extract(key, requested, mode));
+            if (insert) return Math.toIntExact(storage.insert(key, requested, mode));
+            int available = Math.toIntExact(storage.extract(key, requested, mode));
+            if (available == 0) emptyOutputRevision = context.revision();
+            return available;
         } finally {
             context.unlock();
         }
@@ -241,15 +247,17 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     private void supplyReceivers() {
         int remaining = transferMana(Integer.MAX_VALUE, Actionable.SIMULATE, false);
         if (remaining == 0) return;
-        var bound = boundReceiver == null ? null : findReceiver(boundReceiver);
+        var target = boundReceiver;
+        var bound = target == null ? null : findReceiver(target);
         if (bound instanceof IManaReceiver receiver) {
-            remaining -= supplyReceiver(bound, boundReceiver, receiver, remaining);
+            remaining -= supplyReceiver(bound, target, receiver, remaining);
             if (remaining == 0) return;
         }
         var neighbor = BlockPos.PooledMutableBlockPos.retain();
         try {
             for (var face : EnumFacing.VALUES) {
                 neighbor.setPos(pos).move(face);
+                if (bound != null && neighbor.equals(target)) continue;
                 if (!world.isBlockLoaded(neighbor)) continue;
                 var tile = world.getTileEntity(neighbor);
                 if (tile != bound && tile instanceof IManaSpreader && tile instanceof IManaCollector collector && !tile.isInvalid()) {
@@ -281,7 +289,7 @@ public final class ManaHatchTile extends AEBaseTile implements ISparkAttachable,
     }
 
     private boolean flushStorageChanges() {
-        if (!(world instanceof WorldServer) || !dirty.getAndSet(false)) return false;
+        if (!(world instanceof WorldServer) || !dirty.get() || !dirty.getAndSet(false)) return false;
         markDirty();
         return true;
     }

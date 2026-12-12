@@ -21,11 +21,11 @@ import com.circulation.prototype_eng.localization.RecipeText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.AbstractList;
+import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
@@ -195,10 +195,9 @@ public final class RecipeStageExecutor {
         private final RecipeProcess process;
         private final Acquisition acquisition;
         private final RecipeStage stage;
-        private final ReferenceOpenHashSet<RecipePureComputation> prepared = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<RecipePureComputation> prepared;
         private final ObjectArrayList<ResourceReservation> foreignTokens = new ObjectArrayList<>();
-        private final ReferenceOpenHashSet<ResourceReservation> foreignTokenIdentities = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<ResourceBatch.Source> observedSourceIdentities = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<ResourceReservation> foreignTokenIdentities;
         @Nullable
         private RecipeProcess.Tick tick;
         @Nullable
@@ -226,7 +225,7 @@ public final class RecipeStageExecutor {
         private int sourceCursor;
         private boolean sawSourceAction;
         private int cleanupPhase;
-        private ReferenceOpenHashSet<ResourceBatch.Source> resolvedSources = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<ResourceBatch.Source> resolvedSources;
         private ProcessResult result = ProcessResult.SUCCESS;
         @Nullable
         private ResourceBatch batch;
@@ -258,7 +257,7 @@ public final class RecipeStageExecutor {
             if (!acquired || cancelling || acquisition.flatCleanupPending() || !acquisition.preparationPending())
                 return null;
             var computation = acquisition.computation();
-            return computation == null || prepared.contains(computation) ? null : computation;
+            return computation == null || prepared != null && prepared.contains(computation) ? null : computation;
         }
 
         /**
@@ -268,6 +267,7 @@ public final class RecipeStageExecutor {
             requireOwner();
             if (acquisition.computation() != expected)
                 throw new IllegalArgumentException("Different probe computation");
+            if (prepared == null) prepared = new ReferenceOpenHashSet<>(1);
             prepared.add(expected);
         }
 
@@ -295,10 +295,13 @@ public final class RecipeStageExecutor {
                 acquisition.cleanupCandidate().finishSourceResolution(expected, resolved);
                 return;
             }
-            if (activeSourceBatch() == null || !sourceActionsRequired || !sourceResolution || !observedSourceIdentities.contains(expected)) {
+            if (batch == null || !sourceActionsRequired || !sourceResolution || !expected.belongsTo(batch)) {
                 throw new IllegalArgumentException("Different source rollback obligation");
             }
-            if (resolved) resolvedSources.add(expected);
+            if (resolved) {
+                if (resolvedSources == null) resolvedSources = new ReferenceOpenHashSet<>(1);
+                resolvedSources.add(expected);
+            }
         }
 
         public boolean advance(RecipeWorkBudget budget, BooleanSupplier forwardAllowed) {
@@ -351,7 +354,7 @@ public final class RecipeStageExecutor {
                 }
                 if (acquisition.preparationPending()) {
                     var computation = acquisition.computation();
-                    if (computation != null && !prepared.contains(computation)) return false;
+                    if (computation != null && (prepared == null || !prepared.contains(computation))) return false;
                     if (budget.remaining() == 0) return false;
                     if (batch == null) acquisition.resumePreparedWithinBudget(budget);
                     else if (!batch.accessWithinBudget(() -> acquisition.resumePreparedWithinBudget(budget)))
@@ -393,7 +396,7 @@ public final class RecipeStageExecutor {
                         return false;
                     if (!candidateRewind) {
                         candidateRewind = true;
-                        resolvedSources = new ReferenceOpenHashSet<>();
+                        resolvedSources = null;
                         rewindPhase = 1;
                         beginSourceObservation(true);
                     }
@@ -480,6 +483,7 @@ public final class RecipeStageExecutor {
                     appendOwnedTokens.add(token);
                     if (!rollbackOnly && !token.supportsSequentialUse()) appendViolation = true;
                 } else {
+                    if (foreignTokenIdentities == null) foreignTokenIdentities = new ReferenceOpenHashSet<>(1);
                     if (foreignTokenIdentities.add(token)) foreignTokens.add(token);
                     appendViolation = true;
                 }
@@ -498,15 +502,14 @@ public final class RecipeStageExecutor {
         @SuppressWarnings("DataFlowIssue")
         private boolean observeSources(RecipeWorkBudget budget, boolean resolving) {
             if (sourceActionsRequired) beginSourceObservation(resolving);
-            var observing = activeSourceBatch();
+            var observing = batch;
             while (sourceCursor < observing.sources().size()) {
                 if (!budget.take()) return false;
                 var source = observing.sources().get(sourceCursor++);
-                observedSourceIdentities.add(source);
                 var state = source.state();
                 if (resolving) {
                     sawSourceAction |= state != ResourceBatch.SourceState.ROLLED_BACK && state != ResourceBatch.SourceState.COMPLETED
-                        && !resolvedSources.contains(source);
+                        && (resolvedSources == null || !resolvedSources.contains(source));
                 } else if (state == ResourceBatch.SourceState.RESERVED) {
                     sawSourceAction = true;
                 } else if (state != ResourceBatch.SourceState.APPLIED) {
@@ -541,8 +544,14 @@ public final class RecipeStageExecutor {
             }
             if (batch == null) {
                 if (batchAcquire == null) {
+                    // A flat probe with only the no-op transition owns no effects to undo.
+                    if (!cleaningForeign && acquisition.transactions.size() == 1
+                        && acquisition.transactions.getFirst() == RequirementTransaction.SUCCESS) {
+                        finished = true;
+                        return true;
+                    }
                     batchAcquire = cleaningForeign ? ResourceBatch.beginAcquire(foreignTokens, ObjectLists.emptyList())
-                        : ResourceBatch.beginAcquire(acquisition.originalTokens, acquisition.transactions);
+                        : ResourceBatch.beginAcquire(acquisition.originalTokens(), acquisition.transactions);
                     cleanupAcquire = true;
                 }
                 if (!batchAcquire.advance(budget)) return false;
@@ -561,7 +570,7 @@ public final class RecipeStageExecutor {
                 boolean settled = batch.decision() == ResourceBatch.Decision.OPEN
                     ? batch.rollbackWithinBudget(budget) : batch.resolveBusinessWithinBudget(budget);
                 if (!settled) return false;
-                resolvedSources = new ReferenceOpenHashSet<>();
+                resolvedSources = null;
                 beginSourceObservation(true);
                 cleanupPhase = 2;
             }
@@ -582,7 +591,7 @@ public final class RecipeStageExecutor {
 
                 batch = null;
                 cleanupPhase = 0;
-                resolvedSources = new ReferenceOpenHashSet<>();
+                resolvedSources = null;
                 beginSourceObservation(true);
                 return false;
             }
@@ -594,10 +603,6 @@ public final class RecipeStageExecutor {
             requireOwner();
             cancelling = true;
             result = RecipeText.Cancelled.blocked();
-        }
-
-        private @Nullable ResourceBatch activeSourceBatch() {
-            return batch;
         }
 
         @SuppressWarnings("ReturnOfInnerClass") // Returns the retained cursor bound to its exact original owner.
@@ -647,25 +652,14 @@ public final class RecipeStageExecutor {
         private final RecipeProcess process;
         private final RecipeStage stage;
         private final RequirementTransaction transition;
-        private final ObjectArrayList<RequirementTransaction> transactions = new ObjectArrayList<>();
+        private final ObjectArrayList<RequirementTransaction> transactions = new ObjectArrayList<>(2);
         private final ObjectArrayList<ResourceReservation> reservations = new ObjectArrayList<>();
         private final ObjectArrayList<ContinuationFrame> continuations = new ObjectArrayList<>();
-        private final Reference2ObjectOpenHashMap<ResourceReservation, SourceObservation> sourceIdentities = new Reference2ObjectOpenHashMap<>();
-        private final ObjectArrayList<BusinessObservation> business = new ObjectArrayList<>();
+        private Reference2ObjectOpenHashMap<ResourceReservation, SourceObservation> sourceIdentities;
+        private final ObjectArrayList<BusinessObservation> business = new ObjectArrayList<>(2);
         private final ObjectArrayList<SourceObservation> sources = new ObjectArrayList<>();
-        private final List<ResourceReservation> originalTokens = new AbstractList<>() {
-            @Override
-            public ResourceReservation get(int index) {
-                return sources.get(index).token;
-            }
-
-            @Override
-            public int size() {
-                return sources.size();
-            }
-        };
         private final ObjectArrayList<ResourceReservation> synchronousSources = new ObjectArrayList<>();
-        private final ReferenceLinkedOpenHashSet<FlatCandidate> cleanupCandidates = new ReferenceLinkedOpenHashSet<>();
+        private ArrayDeque<FlatCandidate> cleanupCandidates;
         @Nullable
         private ContinuationFrame rejectedAlternative;
         private int requirementCursor;
@@ -729,6 +723,22 @@ public final class RecipeStageExecutor {
             eventsStarted = eventsFinished = !RecipeEvents.present(process);
         }
 
+        private List<ResourceReservation> originalTokens() {
+            if (sources.size() == reservations.size()) return reservations;
+            // A duplicate token is still only one physical rollback obligation.
+            return new AbstractList<>() {
+                @Override
+                public ResourceReservation get(int index) {
+                    return sources.get(index).token;
+                }
+
+                @Override
+                public int size() {
+                    return sources.size();
+                }
+            };
+        }
+
         private static boolean applyReservedSources(ResourceBatch batch) {
             var sources = batch.sources();
             for (int index = 0; index < sources.size(); index++) {
@@ -740,7 +750,7 @@ public final class RecipeStageExecutor {
 
         public boolean rejectCleanupCandidatesWithinBudget(RecipeWorkBudget budget) {
             requireOwner();
-            if (cleanupRejectionComplete) return true;
+            if (cleanupCandidates == null || cleanupRejectionComplete) return true;
             if (rejectingCleanup == null) rejectingCleanup = cleanupCandidates.iterator();
             while (rejectingCleanup.hasNext()) {
                 if (!budget.take()) return false;
@@ -780,7 +790,8 @@ public final class RecipeStageExecutor {
             if (state != AcquisitionState.ACQUIRING || cleanupCancelled)
                 throw new IllegalStateException("Cleanup inventory requires its exact acquiring stage");
             var candidate = new FlatCandidate(transaction, true);
-            cleanupCandidates.add(candidate);
+            if (cleanupCandidates == null) cleanupCandidates = new ArrayDeque<>(1);
+            cleanupCandidates.addLast(candidate);
             cleanupRejectionComplete = false;
             return candidate;
         }
@@ -791,7 +802,7 @@ public final class RecipeStageExecutor {
 
         @SuppressWarnings("ReturnOfInnerClass") // Returns the retained cursor bound to its exact original owner.
         public @Nullable FlatCandidate cleanupCandidate() {
-            var next = cleanupCandidates.isEmpty() ? null : cleanupCandidates.first();
+            var next = cleanupCandidates == null ? null : cleanupCandidates.peekFirst();
             if (next != null && (next.rejected || cleanupCancelled) && !next.cleaned) return next;
             return flat != null && (flat.rejected || cleanupCancelled) && !flat.cleaned ? flat : null;
         }
@@ -1086,10 +1097,9 @@ public final class RecipeStageExecutor {
         }
 
         private void capture(RequirementTransaction transaction) {
-            if (transaction != RequirementTransaction.SUCCESS) {
-                transactions.add(transaction);
-                business.add(new BusinessObservation(transaction));
-            }
+            if (transaction == RequirementTransaction.SUCCESS) return;
+            transactions.add(transaction);
+            business.add(new BusinessObservation(transaction));
             capturing = transaction;
             inventoryComplete = false;
             try {
@@ -1114,6 +1124,7 @@ public final class RecipeStageExecutor {
                     if (!takeWork()) return false;
                     var token = capturingTokens.next();
                     reservations.add(token);
+                    if (sourceIdentities == null) sourceIdentities = new Reference2ObjectOpenHashMap<>(1);
                     var observation = sourceIdentities.get(token);
                     if (observation == null) {
                         observation = new SourceObservation(token);
@@ -1336,7 +1347,7 @@ public final class RecipeStageExecutor {
         public List<ResourceReservation> stepReservations() {
             requireSealed();
             if (sealedStepReservations == null)
-                sealedStepReservations = reservations.subList(stepSourceStart, reservations.size());
+                sealedStepReservations = stepSourceStart == 0 ? reservations : reservations.subList(stepSourceStart, reservations.size());
             return sealedStepReservations;
         }
 
@@ -1346,7 +1357,7 @@ public final class RecipeStageExecutor {
         public List<RequirementTransaction> stepTransactions() {
             requireSealed();
             if (sealedStepTransactions == null)
-                sealedStepTransactions = transactions.subList(stepBusinessStart, transactions.size());
+                sealedStepTransactions = stepBusinessStart == 0 ? transactions : transactions.subList(stepBusinessStart, transactions.size());
             return sealedStepTransactions;
         }
 
@@ -1842,13 +1853,11 @@ public final class RecipeStageExecutor {
             @Nullable
             private final FlatCandidate parent;
             private final ObjectArrayList<RequirementTransaction> business = new ObjectArrayList<>();
-            private final ReferenceOpenHashSet<RequirementTransaction> childIdentities = new ReferenceOpenHashSet<>();
-            private final ReferenceOpenHashSet<ResourceReservation> capturedTokenIdentities = new ReferenceOpenHashSet<>();
+            private final ReferenceOpenHashSet<RequirementTransaction> childIdentities = new ReferenceOpenHashSet<>(1);
+            private ReferenceOpenHashSet<ResourceReservation> capturedTokenIdentities;
             private final ObjectArrayList<ResourceReservation> tokens = new ObjectArrayList<>();
             private final ObjectArrayList<ResourceReservation> ownedTokens = new ObjectArrayList<>();
             private final ObjectArrayList<ResourceReservation> outsideTokens = new ObjectArrayList<>();
-            private final ReferenceOpenHashSet<ResourceReservation> tokenIdentities = new ReferenceOpenHashSet<>();
-            private final ReferenceOpenHashSet<ResourceBatch.Source> observedSources = new ReferenceOpenHashSet<>();
             private RequirementTransaction child;
             private boolean released;
             @Nullable
@@ -1869,7 +1878,7 @@ public final class RecipeStageExecutor {
             private boolean rejected;
             private boolean cleaned;
             private boolean cancelled;
-            private ReferenceOpenHashSet<ResourceBatch.Source> resolvedSources = new ReferenceOpenHashSet<>();
+            private ReferenceOpenHashSet<ResourceBatch.Source> resolvedSources;
             private int sourceCursor;
             private boolean sourceActionsRequired;
             private boolean sawSourceAction;
@@ -1916,6 +1925,7 @@ public final class RecipeStageExecutor {
                         inventoryUnknown = true;
                         throw failure;
                     }
+                    if (capturedTokenIdentities == null) capturedTokenIdentities = new ReferenceOpenHashSet<>(1);
                     if (capturedTokenIdentities.add(token)) tokens.add(token);
                 }
                 if (capturePhase == 1) {
@@ -1951,9 +1961,12 @@ public final class RecipeStageExecutor {
             }
 
             public void finishSourceResolution(ResourceBatch.Source source, boolean resolved) {
-                if (!sourceActionsRequired || !observedSources.contains(source))
+                if (!sourceActionsRequired || cleanupBatch == null || !source.belongsTo(cleanupBatch))
                     throw new IllegalArgumentException("Different prepared cleanup source");
-                if (resolved) resolvedSources.add(source);
+                if (resolved) {
+                    if (resolvedSources == null) resolvedSources = new ReferenceOpenHashSet<>(1);
+                    resolvedSources.add(source);
+                }
             }
 
             private void beginSourceObservation() {
@@ -1968,9 +1981,8 @@ public final class RecipeStageExecutor {
                 while (sourceCursor < cleanupBatch.sources().size()) {
                     if (!budget.take()) return false;
                     var source = cleanupBatch.sources().get(sourceCursor++);
-                    observedSources.add(source);
                     var state = source.state();
-                    sawSourceAction |= state != ResourceBatch.SourceState.ROLLED_BACK && state != ResourceBatch.SourceState.COMPLETED && !resolvedSources.contains(source);
+                    sawSourceAction |= state != ResourceBatch.SourceState.ROLLED_BACK && state != ResourceBatch.SourceState.COMPLETED && (resolvedSources == null || !resolvedSources.contains(source));
                 }
                 sourceActionsRequired = sawSourceAction;
                 return !sawSourceAction;
@@ -2028,10 +2040,15 @@ public final class RecipeStageExecutor {
 
             public void releaseCleaned() {
                 if (released) return;
-                if (!cleaned || (auxiliary ? cleanupCandidates.isEmpty() || cleanupCandidates.first() != this : flat != this))
-                    throw new IllegalStateException("Flat cleanup has not completed");
-                if (auxiliary) cleanupCandidates.removeFirst();
-                else flat = parent;
+                if (!cleaned) throw new IllegalStateException("Flat cleanup has not completed");
+                if (auxiliary) {
+                    if (cleanupCandidates == null || cleanupCandidates.peekFirst() != this)
+                        throw new IllegalStateException("Different cleanup candidate");
+                    cleanupCandidates.removeFirst();
+                } else {
+                    if (flat != this) throw new IllegalStateException("Different flat candidate");
+                    flat = parent;
+                }
                 released = true;
             }
 
@@ -2042,12 +2059,9 @@ public final class RecipeStageExecutor {
                 while (partitionCursor < tokens.size()) {
                     if (!budget.take()) return false;
                     var token = tokens.get(partitionCursor);
-                    if (!tokenIdentities.contains(token)) {
-                        if (flatParentBatch == null || flatParentBatch.ownsContext(token.context()))
-                            ownedTokens.add(token);
-                        else outsideTokens.add(token);
-                        tokenIdentities.add(token);
-                    }
+                    if (flatParentBatch == null || flatParentBatch.ownsContext(token.context()))
+                        ownedTokens.add(token);
+                    else outsideTokens.add(token);
                     partitionCursor++;
                 }
                 if (cleanupStep == 0) {
@@ -2070,7 +2084,7 @@ public final class RecipeStageExecutor {
                         : bound.decision() == ResourceBatch.Decision.OPEN ? bound.rollbackWithinBudget(budget)
                         : bound.resolveBusinessWithinBudget(budget);
                     if (!resolved) return false;
-                    resolvedSources = new ReferenceOpenHashSet<>();
+                    resolvedSources = null;
                     beginSourceObservation();
                     cleanupStep = 2;
                 }

@@ -22,17 +22,30 @@ import com.circulation.prototype_eng.api.structure.StructureConfiguration;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
 import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
+import com.circulation.prototype_eng.api.structure.StructurePredicate;
 import com.circulation.prototype_eng.api.structure.StructurePredicates;
 import com.circulation.prototype_eng.api.structure.StructureQuery;
+import com.circulation.prototype_eng.api.structure.StructureReadPlan;
+import com.circulation.prototype_eng.api.structure.StructureSnapshot;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.machine.ControllerStructureUpdates;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.structure.StructureRefresh;
 import com.circulation.prototype_eng.structure.TemplateStructure;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
+import net.minecraft.init.Bootstrap;
+import net.minecraft.profiler.Profiler;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameType;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProviderSurface;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.storage.SaveHandlerMP;
+import net.minecraft.world.storage.WorldInfo;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +85,93 @@ class StructureReloadTest {
 
     private static StructureCatalog catalog(TemplateStructure... shapes) {
         return new StructureCatalog(Arrays.stream(shapes).map(StructureDefinition::new).toList());
+    }
+
+    @Test
+    void worldChangesFollowOnlyTheCurrentOrientedPlanAndLiveRegistration() {
+        try (var fixture = new Fixture()) {
+            var world = fixture.observeWorld();
+            var initial = new BlockPos(1, 0, 0);
+            var west = new BlockPos(-17, 0, 0);
+            var east = new BlockPos(17, 0, 0);
+            fixture.coordinator.worldChanged(world, initial);
+            assertEquals(0, fixture.host.worldLookups);
+            fixture.check(0);
+            long initialWork = fixture.updates.totalWorkUnits();
+            fixture.coordinator.worldChanged(world, west);
+            assertEquals(0, fixture.host.worldLookups);
+            fixture.coordinator.worldChanged(new TestWorld(), initial);
+            fixture.coordinator.worldChanged(world, initial.up());
+            fixture.check(1);
+            assertEquals(initialWork, fixture.updates.totalWorkUnits());
+            fixture.coordinator.worldChanged(world, initial);
+            fixture.check(2);
+            assertTrue(fixture.updates.totalWorkUnits() > initialWork);
+
+            var replacement = shape("shape", west.getX(), () -> {
+            });
+            fixture.next.set(catalog(replacement));
+            fixture.coordinator.reload(fixture.result::set);
+            assertTrue(fixture.result.get().published());
+            int before = fixture.host.worldLookups;
+            fixture.coordinator.worldChanged(world, initial);
+            assertEquals(before, fixture.host.worldLookups);
+            fixture.check(3);
+            fixture.coordinator.worldChanged(world, west);
+            assertEquals(before + 1, fixture.host.worldLookups);
+            fixture.scheduler.runAtBoundary(() -> {
+                fixture.updates.invalidate();
+                fixture.host.configuration = new StructureConfiguration(fixture.next.get(), replacement, BlockOrientation.SOUTH_UP);
+            });
+            fixture.check(4);
+            before = fixture.host.worldLookups;
+            fixture.coordinator.worldChanged(world, west);
+            fixture.registration.close();
+            fixture.coordinator.worldChanged(world, east);
+            assertEquals(before, fixture.host.worldLookups);
+            try (var _ = fixture.coordinator.register(fixture.updates)) {
+                fixture.coordinator.worldChanged(world, east);
+                assertEquals(before + 1, fixture.host.worldLookups);
+                fixture.coordinator.unloaded(fixture.lifecycle);
+                fixture.coordinator.worldChanged(world, east);
+                assertEquals(before + 1, fixture.host.worldLookups);
+            }
+        }
+    }
+
+    @Test
+    void incompleteStructureWatchesRemoteValidatorAcrossBothCoordinateExtremes() {
+        try (var fixture = new Fixture()) {
+            var world = fixture.observeWorld();
+            var bounds = new StructureBounds(new BlockPos(Integer.MIN_VALUE, 10, Integer.MIN_VALUE),
+                new BlockPos(Integer.MAX_VALUE, 10, Integer.MAX_VALUE));
+            var validator = new StructurePredicate() {
+                @Override
+                public void collectReads(StructureReadPlan.Builder plan, BlockPos position) {
+                    plan.area(bounds);
+                }
+
+                @Override
+                public boolean matches(StructureSnapshot snapshot, BlockPos position) {
+                    return !snapshot.isAreaLoaded(bounds);
+                }
+            };
+            var pattern = shape("shape", 1, () -> {
+            }).pattern();
+            var shape = TemplateStructure.create(id("shape"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN,
+                false, pattern, List.of(validator), List.of());
+            fixture.host.configuration = new StructureConfiguration(shape, BlockOrientation.NORTH_UP);
+            fixture.check(0);
+            assertFalse(fixture.lifecycle.formed());
+            long work = fixture.updates.totalWorkUnits();
+            fixture.coordinator.worldChanged(world, bounds.min());
+            fixture.check(1);
+            assertTrue(fixture.updates.totalWorkUnits() > work);
+            work = fixture.updates.totalWorkUnits();
+            fixture.coordinator.worldChanged(world, bounds.max());
+            fixture.check(2);
+            assertTrue(fixture.updates.totalWorkUnits() > work);
+        }
     }
 
     @Test
@@ -325,8 +425,7 @@ class StructureReloadTest {
                 fixture.coordinator.loaded(machine, host);
                 fixture.coordinator.enrollLoaded();
                 assertSame(automatic, fixture.coordinator.updates(lifecycle));
-                fixture.coordinator.tickLoaded(20);
-                fixture.scheduler.tick();
+                long nextTick = fixture.matchAutomatically(automatic, 20);
                 assertTrue(host.reads > reads);
                 fixture.loadFailure = null;
                 fixture.next.set(catalog(shape("shape", 2, () -> {
@@ -334,8 +433,7 @@ class StructureReloadTest {
                 fixture.coordinator.reload(fixture.result::set);
                 assertTrue(fixture.result.get().published());
                 assertSame(fixture.registry.structureCatalog(), host.configuration.catalog());
-                fixture.coordinator.tickLoaded(21);
-                fixture.scheduler.tick();
+                fixture.matchAutomatically(automatic, nextTick);
                 assertEquals(List.of(host.second), MachineHatches.get(machine).resources());
             } finally {
                 fixture.coordinator.unloaded(lifecycle);
@@ -477,6 +575,30 @@ class StructureReloadTest {
             registration = coordinator.register(updates);
         }
 
+        private World observeWorld() {
+            Bootstrap.register();
+            updates.checkPolicy(new StructureCheckPolicy(4096, Duration.ofSeconds(2), Duration.ofSeconds(5),
+                StructureCheckPolicy.FinalMode.COOPERATIVE));
+            host.world = new TestWorld();
+            return host.world;
+        }
+
+        private void check(long tick) {
+            updates.tick(tick);
+            scheduler.tick();
+        }
+
+        private long matchAutomatically(ControllerStructureUpdates automatic, long firstTick) {
+            long tick = firstTick;
+            do {
+                coordinator.tickLoaded(tick++);
+                scheduler.tick();
+                assertSame(automatic, coordinator.updates(automatic.lifecycle()));
+            } while (automatic.checkStatus() == StructureCheckPolicy.Status.YIELD && tick < firstTick + 100);
+            assertEquals(StructureCheckPolicy.Status.MATCHED, automatic.checkStatus());
+            return tick;
+        }
+
         @Override
         public void close() {
             registration.close();
@@ -486,6 +608,23 @@ class StructureReloadTest {
             } finally {
                 scheduler.close();
             }
+        }
+    }
+
+    private static final class TestWorld extends World {
+        private TestWorld() {
+            super(new SaveHandlerMP(), new WorldInfo(new WorldSettings(0, GameType.CREATIVE, false, false, WorldType.DEFAULT), "structure"),
+                new WorldProviderSurface(), new Profiler(), false);
+        }
+
+        @Override
+        protected @NotNull IChunkProvider createChunkProvider() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
+            return false;
         }
     }
 
@@ -500,6 +639,8 @@ class StructureReloadTest {
         };
         private int revocations;
         private int reads;
+        private int worldLookups;
+        private World world;
         private MachineLifecycle ownerLifecycle;
 
         @Override
@@ -528,7 +669,9 @@ class StructureReloadTest {
 
         @Override
         public World world() {
-            throw new AssertionError("No native world");
+            if (world == null) throw new AssertionError("No native world");
+            worldLookups++;
+            return world;
         }
 
         @Override

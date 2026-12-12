@@ -1359,6 +1359,11 @@ public final class ResourceBatch {
             affinity = "storage:" + context.order();
         }
 
+        /** The same storage may be claimed again, but the original source belongs to one batch. */
+        public boolean belongsTo(ResourceBatch batch) {
+            return ResourceBatch.this == batch;
+        }
+
         public String affinity() {
             return affinity;
         }

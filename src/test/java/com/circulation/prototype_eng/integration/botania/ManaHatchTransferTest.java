@@ -113,6 +113,7 @@ class ManaHatchTransferTest {
         assertEquals(30, full.getCurrentMana());
         assertEquals(0, distant.getCurrentMana());
         assertEquals(0, unloaded.getCurrentMana());
+        tile.update();
         assertEquals(20, tile.getCurrentMana());
         ResourceTransactions.rollback(List.of(held));
 

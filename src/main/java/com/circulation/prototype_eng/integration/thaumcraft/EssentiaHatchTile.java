@@ -45,6 +45,7 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
     private final AtomicBoolean dirty = new AtomicBoolean();
     private boolean input;
     private UnboundedResourceBuffer storage;
+    private @Nullable Port port;
     private int clientAmount;
     private int clientOutletAmount;
     private int clientCapacity;
@@ -280,7 +281,7 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
     }
 
     private void flushChanges() {
-        if (dirty.getAndSet(false) && world instanceof WorldServer) {
+        if (dirty.get() && dirty.getAndSet(false) && world instanceof WorldServer) {
             markDirty();
             markForClientUpdate();
         }
@@ -296,8 +297,12 @@ public final class EssentiaHatchTile extends AEBaseTile implements IEssentiaTran
     @Override
     public <T> @Nullable T getCapability(@NotNull Capability<T> capability, @Nullable EnumFacing side) {
         if (capability == HatchCapabilities.RESOURCE) return isValid() ? HatchCapabilities.RESOURCE.cast(this) : null;
-        if (capability == AECapabilities.ME_STORAGE)
-            return side != null && isConnectable(side) ? AECapabilities.ME_STORAGE.cast(new Port(this, side)) : null;
+        if (capability == AECapabilities.ME_STORAGE) {
+            if (side == null || !isConnectable(side)) return null;
+            var current = port;
+            if (current == null || current.side() != side) port = current = new Port(this, side);
+            return AECapabilities.ME_STORAGE.cast(current);
+        }
         return super.getCapability(capability, side);
     }
 

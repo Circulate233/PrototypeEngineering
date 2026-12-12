@@ -22,6 +22,7 @@ import net.minecraft.init.SoundEvents;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.translation.LanguageMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Mouse;
@@ -43,6 +44,10 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     private static final int INFO_HEIGHT = INFO_VISIBLE_ROWS * INFO_ROW_HEIGHT;
     private static final int INFO_WIDTH = INFO_SCROLL_X - INFO_X - 4;
     private final InfoScrollbar infoScrollbar = new InfoScrollbar();
+    private final ITextComponent[] messages = new ITextComponent[MachineGuiSnapshot.MAX_ROWS];
+    private final String[] statuses = new String[MachineGuiSnapshot.MAX_ROWS];
+    private MachineGuiSnapshot displayed = MachineGuiSnapshot.EMPTY;
+    private long translationTime;
     private MachineGuiInfo laidOutInfo = MachineGuiInfo.EMPTY;
     private List<String> extraInfo = List.of();
     private int scrollIndex;
@@ -61,6 +66,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     @Override
     public void initGui() {
         super.initGui();
+        translationTime = -1;
         updateView();
     }
 
@@ -85,8 +91,12 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
+        long current = LanguageMap.instance.getLastUpdateTimeInMilliseconds();
+        boolean translated = current != translationTime;
+        translationTime = current;
+        updateMessages(translated);
         var info = container.guiInfo();
-        if (info != laidOutInfo) {
+        if (translated || info != laidOutInfo) {
             var lines = info.lines();
             if (lines.isEmpty()) {
                 extraInfo = List.of();
@@ -104,6 +114,29 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         int standard = 1 + (snapshot.formed() || snapshot.details().mismatchPosition() != null ? 1 : 0)
             + (snapshot.active() ? 2 : 0);
         infoScrollbar.showRows(standard + extraInfo.size());
+    }
+
+    private void updateMessages(boolean translated) {
+        var snapshot = container.snapshot;
+        if (snapshot == displayed && !translated) return;
+        var previous = displayed.entries();
+        var entries = snapshot.entries();
+        for (int row = 0; row < entries.size(); row++) {
+            var entry = entries.get(row);
+            if (!translated && row < previous.size()) {
+                var old = previous.get(row);
+                if (old.status() == entry.status() && old.messageJson().equals(entry.messageJson())
+                    && old.reason().equals(entry.reason()) && old.arguments().equals(entry.arguments())) continue;
+            }
+            var component = entry.message();
+            messages[row] = component;
+            statuses[row] = MachineGuiText.reason(entry, component);
+        }
+        for (int row = entries.size(); row < previous.size(); row++) {
+            messages[row] = null;
+            statuses[row] = null;
+        }
+        displayed = snapshot;
     }
 
     @Override
@@ -139,7 +172,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
                 String percent = entry.percent() + "%";
                 fontRenderer.drawString(percent, LIST_X + 85 - fontRenderer.getStringWidth(percent), top + 4, error ? 0xff5555 : 0x55ff55);
             }
-            String status = MachineGuiText.reason(entry);
+            String status = statuses[row];
             fontRenderer.drawString(fontRenderer.trimStringToWidth(status, 81), LIST_X + 4, top + 16,
                 error ? 0xff5555 : idle ? 0xaaaaaa : 0xffffff);
         }
@@ -201,7 +234,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             if (row < container.snapshot.entries().size()) {
                 var entry = container.snapshot.entries().get(row);
                 var lines = new ObjectArrayList<String>(3);
-                String reason = MachineGuiText.reason(entry);
+                String reason = statuses[row];
                 if (fontRenderer.getStringWidth(reason) > 81) lines.add(reason);
                 if (!entry.recipe().isEmpty()) lines.add(entry.recipe());
                 if (entry.parallelism() > 0) lines.add(MachineGuiText.RecipeParallelism.getLocal(entry.parallelism()));
@@ -216,7 +249,8 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         if (!isPointInRegion(LIST_X + 4, LIST_Y, 81, LIST_HEIGHT, mouseX, mouseY)) return null;
         int row = (mouseY - guiTop - LIST_Y) / ROW_HEIGHT;
         if (row >= container.snapshot.entries().size() || (mouseY - guiTop - LIST_Y) % ROW_HEIGHT < 16) return null;
-        var message = container.snapshot.entries().get(row).message();
+        updateMessages(false);
+        var message = messages[row];
         if (message == null) return null;
         int target = mouseX - guiLeft - LIST_X - 4 - fontRenderer.getStringWidth(MachineGuiText.ErrorWithMessage.getLocal(""));
         if (target < 0) return null;
