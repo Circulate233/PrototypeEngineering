@@ -42,8 +42,7 @@ enum ConstructionPlacement {
                                       ConstructionLightingBatch lighting) {
         long before = ConstructionLightingBatch.lightProperties(current, world, pos);
         if (chunk.setBlockState(pos, desired) == null) return false;
-        var actual = chunk.getBlockState(pos);
-        lighting.light(chunk, pos, before, ConstructionLightingBatch.lightProperties(actual, world, pos));
+        lighting.light(chunk, pos, before);
         return true;
     }
 

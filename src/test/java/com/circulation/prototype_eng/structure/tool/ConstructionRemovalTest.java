@@ -68,6 +68,25 @@ class ConstructionRemovalTest {
     }
 
     @Test
+    void itemPaymentRechecksTheOffhandAfterTheMainStackRunsOut() {
+        var player = new TestWorld().player;
+        var blocks = new ItemStack(Blocks.STONE);
+        player.inventory.mainInventory.set(0, blocks);
+        player.inventory.offHandInventory.set(0, new ItemStack(Blocks.STONE, 2));
+        var sources = new ConstructionPayment.Sources(player);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(blocks)), 1);
+        var first = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(first.commit());
+        first.finish();
+        assertTrue(player.inventory.mainInventory.getFirst().isEmpty());
+        var second = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(second.commit());
+        assertEquals(1, player.inventory.offHandInventory.getFirst().getCount());
+        second.refund(player);
+        assertEquals(2, player.inventory.offHandInventory.getFirst().getCount());
+    }
+
+    @Test
     void deferredRemovalCanHarvestWithTheOriginalTileAndTool() {
         var world = new TestWorld();
         var tool = new ItemStack(Items.IRON_PICKAXE);

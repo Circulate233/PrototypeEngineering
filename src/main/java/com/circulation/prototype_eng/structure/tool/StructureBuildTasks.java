@@ -412,7 +412,7 @@ public final class StructureBuildTasks {
             if (drained == null || drained.amount <= 0) return Removal.BLOCKED;
             var actual = chunk.getBlockState(pos);
             boolean removed = air(world, pos, actual) || !fluid(actual);
-            BuilderFluidRecovery.deliver(player, drained, task.me, task.overflow);
+            BuilderFluidRecovery.deliver(player, task.sources.direct, drained, task.me, task.overflow);
             return removed ? Removal.REMOVED : Removal.BLOCKED;
         }
         try (var _ = BuilderDropRecovery.capture(player, task.me, task.overflow)) {

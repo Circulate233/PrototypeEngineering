@@ -50,6 +50,38 @@ class ConstructionProgressTest {
     }
 
     @Test
+    void interruptedMixedPlacementRetainsOrderAcrossGapsAndRetries() {
+        var progress = new ConstructionProgress();
+        progress.add(0, false, false);
+        progress.add(1, false, false);
+        progress.add(2, false, true);
+        progress.add(3, false, false);
+        progress.add(4, false, true);
+        progress.add(5, false, false);
+        var visits = new IntArrayList();
+        assertTrue(progress.advance(0, Phase.SOLIDS, () -> visits.size() < 2, index -> {
+            visits.add(index);
+            return index == 0 ? Step.RETRY : Step.COMPLETE;
+        }));
+        assertFalse(advance(progress, 0, index -> {
+            visits.add(index);
+            return index == 3 ? Step.RETRY : Step.COMPLETE;
+        }));
+        assertEquals(IntList.of(0, 1, 3, 5), visits);
+        IntFunction<Step> complete = index -> {
+            visits.add(index);
+            return Step.COMPLETE;
+        };
+        assertFalse(advance(progress, 1, complete));
+        assertEquals(Phase.FLUIDS, progress.nextPhase());
+        assertFalse(advance(progress, 1, complete));
+        assertEquals(IntList.of(0, 1, 3, 5, 0, 3), visits);
+        assertFalse(advance(progress, 2, complete));
+        assertEquals(IntList.of(0, 1, 3, 5, 0, 3, 2, 4), visits);
+        assertEquals(Phase.DONE, progress.nextPhase());
+    }
+
+    @Test
     void skippedSolidPositionsSendTheRemainingFluidsToTheSkipPhase() {
         var progress = new ConstructionProgress();
         progress.add(0, false, false);

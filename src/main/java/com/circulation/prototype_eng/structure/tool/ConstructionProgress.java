@@ -7,9 +7,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
 final class ConstructionProgress {
-    private final IntArrayFIFOQueue clearFluids = new IntArrayFIFOQueue();
-    private final IntArrayFIFOQueue solids = new IntArrayFIFOQueue();
-    private final IntArrayFIFOQueue fluids = new IntArrayFIFOQueue();
+    private final Pending clearFluids = new Pending();
+    private final Pending solids = new Pending();
+    private final Pending fluids = new Pending();
     private final BitSet cleared = new BitSet();
     private int done;
     private int unvisited;
@@ -18,6 +18,37 @@ final class ConstructionProgress {
     private Phase pass = Phase.CLEAR_FLUIDS;
     private boolean waiting;
     private boolean missingSolid;
+
+    /** Consecutive targets need only a cursor. Gaps and retries keep their original FIFO order. */
+    private static final class Pending {
+        private int first;
+        private int limit;
+        private final IntArrayFIFOQueue tail = new IntArrayFIFOQueue(1);
+
+        void enqueue(int index) {
+            if (tail.isEmpty() && (first == limit || index == limit)) {
+                if (first == limit) first = index;
+                limit = index + 1;
+            } else tail.enqueue(index);
+        }
+
+        int firstInt() {
+            return first < limit ? first : tail.firstInt();
+        }
+
+        void dequeueInt() {
+            if (first < limit) first++;
+            else tail.dequeueInt();
+        }
+
+        boolean isEmpty() {
+            return first == limit && tail.isEmpty();
+        }
+
+        int size() {
+            return limit - first + tail.size();
+        }
+    }
 
     void add(int index, boolean clearFirst, boolean placeFluidLast) {
         if (clearFirst) clearFluids.enqueue(index);

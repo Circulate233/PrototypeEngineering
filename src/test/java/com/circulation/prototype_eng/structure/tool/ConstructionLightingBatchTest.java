@@ -155,6 +155,40 @@ class ConstructionLightingBatchTest {
     }
 
     @Test
+    void reusedIndicesKeepCrossSectionSourcesSeparateAndPublishOnlyFinalChanges() {
+        var world = new TestWorld();
+        var chunk = new TestChunk(world);
+        var batch = new ConstructionLightingBatch();
+        var air = Blocks.AIR.getDefaultState();
+        var stone = Blocks.STONE.getDefaultState();
+        var brick = Blocks.BRICK_BLOCK.getDefaultState();
+        var expected = new ArrayList<Change>();
+        for (int y = 0; y < 256; y += 3) {
+            for (int x = -16; x < 0; x++) {
+                for (int z = 32; z < 48; z += 3) {
+                    var pos = new BlockPos(x, y, z);
+                    chunk.setBlockState(pos, stone);
+                    batch.notify(chunk, pos, air, stone);
+                    expected.add(new Change(pos, air, stone));
+                }
+            }
+        }
+        batch.flushNotifications();
+        assertEquals(expected, world.notifications);
+        world.notifications.clear();
+        var reversed = new ArrayList<Change>();
+        for (var entry : expected.reversed()) {
+            var pos = entry.pos();
+            chunk.setBlockState(pos, brick);
+            batch.notify(chunk, pos, stone, air);
+            batch.notify(chunk, pos, air, brick);
+            reversed.add(new Change(pos, stone, brick));
+        }
+        batch.flushNotifications();
+        assertEquals(reversed, world.notifications);
+    }
+
+    @Test
     void aNativeReplacementInvalidatesOnlyTheSupersededSourceNotice() {
         var world = new TestWorld();
         var chunk = new TestChunk(world);

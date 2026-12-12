@@ -7,9 +7,9 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
+import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import net.minecraftforge.items.wrapper.PlayerInvWrapper;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -22,14 +22,15 @@ final class BuilderFluidRecovery {
     }
 
     @SuppressWarnings("DataFlowIssue")
-    static void deliver(EntityPlayerMP player, FluidStack fluid, @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
+    static void deliver(EntityPlayerMP player, IItemHandlerModifiable inventory, FluidStack fluid,
+                        @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
         var key = AEFluidKey.of(fluid);
         int remaining = fluid.amount;
         if (ae != null) remaining -= (int) ae.insert(key, remaining);
         if (remaining == 0) return;
-        var inventory = new PlayerInvWrapper(player.inventory);
         for (int slot = 0; slot < inventory.getSlots() && remaining > 0; slot++) {
             remaining = fill(player, inventory, slot, fluid, remaining, overflow);
+            if (remaining == 0) break;
             var stack = inventory.getStackInSlot(slot);
             var nested = stack.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, null);
             if (nested instanceof IItemHandlerModifiable writable)
@@ -43,9 +44,11 @@ final class BuilderFluidRecovery {
 
     private static int fill(EntityPlayer player, IItemHandlerModifiable inventory, int slot, FluidStack fluid, int remaining,
                             @Nullable Consumer<ItemStack> overflow) {
-        int containers = inventory.getStackInSlot(slot).getCount();
+        var original = inventory.getStackInSlot(slot);
+        int containers = original.getCount();
+        if (containers == 1 && !original.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) return remaining;
         for (int attempt = 0; attempt < containers && remaining > 0; attempt++) {
-            var original = inventory.getStackInSlot(slot);
+            if (attempt != 0) original = inventory.getStackInSlot(slot);
             var copy = original.copy();
             copy.setCount(1);
             var handler = FluidUtil.getFluidHandler(copy);

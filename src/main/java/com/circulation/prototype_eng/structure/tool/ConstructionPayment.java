@@ -15,6 +15,7 @@ import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidUtil;
+import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
 import net.minecraftforge.items.CapabilityItemHandler;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -128,7 +129,7 @@ final class ConstructionPayment {
 
     static final class Sources {
         private final EntityPlayer owner;
-        private final PlayerInvWrapper direct;
+        final PlayerInvWrapper direct;
         private final Object2ObjectOpenHashMap<AEKey, ItemTake> verified = new Object2ObjectOpenHashMap<>();
         private final Reference2IntOpenHashMap<IItemHandler> origins = new Reference2IntOpenHashMap<>();
         private final ObjectArrayList<IItemHandler> inventories = new ObjectArrayList<>();
@@ -141,12 +142,16 @@ final class ConstructionPayment {
             origins.defaultReturnValue(-1);
         }
 
-        private boolean matches(IItemHandler handler, int slot, AEItemKey key) {
-            if (slot >= handler.getSlots() || !key.matches(handler.getStackInSlot(slot))) return false;
-            // The player's InvWrapper simulates by copying the same stack. Nested handlers can reject extraction.
-            if (handler == direct) return true;
+        private static boolean canTake(IItemHandler handler, int slot, AEItemKey key) {
+            if (!key.matches(handler.getStackInSlot(slot))) return false;
             var take = handler.extractItem(slot, 1, true);
             return key.matches(take) && take.getCount() == 1;
+        }
+
+        private boolean valid(ItemTake take, AEItemKey key) {
+            var inventory = take.inventory;
+            if (inventory == direct) return key.matches(direct.getStackInSlot(take.slot));
+            return current(inventory) && take.slot < inventory.getSlots() && canTake(inventory, take.slot, key);
         }
 
         void beginSlice() {
@@ -179,21 +184,33 @@ final class ConstructionPayment {
 
         private @Nullable ItemTake find(AEItemKey key) {
             var previous = verified.get(key);
-            if (previous != null && current(previous.inventory) && matches(previous.inventory, previous.slot, key))
-                return previous;
-            if (previous != null) verified.remove(key);
+            if (previous != null && valid(previous, key)) return previous;
+            // PlayerInvWrapper exposes the main inventory first. Its simulated extraction just copies the stack.
+            var main = owner.inventory.mainInventory;
+            int slot = 0;
+            for (; slot < main.size(); slot++) {
+                var stack = main.get(slot);
+                if (!stack.isEmpty() && key.matches(stack)) return remember(key, direct, slot);
+            }
+            for (; slot < direct.getSlots(); slot++) {
+                if (key.matches(direct.getStackInSlot(slot))) return remember(key, direct, slot);
+            }
             var handlers = inventories();
-            for (int index = 0; index < handlers.size(); index++) {
+            for (int index = 1; index < handlers.size(); index++) {
                 var handler = handlers.get(index);
                 if (!current(handler)) continue;
-                for (int slot = 0; slot < handler.getSlots(); slot++) {
-                    if (!matches(handler, slot, key)) continue;
-                    var take = new ItemTake(handler, slot);
-                    verified.put(key, take);
-                    return take;
+                for (int nested = 0; nested < handler.getSlots(); nested++) {
+                    if (canTake(handler, nested, key)) return remember(key, handler, nested);
                 }
             }
+            if (previous != null) verified.remove(key);
             return null;
+        }
+
+        private ItemTake remember(AEItemKey key, IItemHandler handler, int slot) {
+            var take = new ItemTake(handler, slot);
+            verified.put(key, take);
+            return take;
         }
 
         Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
@@ -211,12 +228,13 @@ final class ConstructionPayment {
                     for (int slot = 0; slot < handler.getSlots() && local < resource.amount(); slot++) {
                         var stack = handler.getStackInSlot(slot);
                         if (stack.isEmpty()) continue;
-                        var after = stack.copy();
-                        var returned = new ObjectArrayList<ItemStack>();
-                        long taken = 0;
                         int count = stack.getCount();
+                        if (count == 1 && !stack.hasCapability(CapabilityFluidHandler.FLUID_HANDLER_ITEM_CAPABILITY, null)) continue;
+                        var after = ItemStack.EMPTY;
+                        ObjectList<ItemStack> returned = ObjectLists.emptyList();
+                        long taken = 0;
                         for (int container = 0; container < count && local + taken < resource.amount(); container++) {
-                            var copy = count == 1 ? after : stack.copy();
+                            var copy = stack.copy();
                             copy.setCount(1);
                             var fluidHandler = FluidUtil.getFluidHandler(copy);
                             if (fluidHandler == null) break;
@@ -228,6 +246,10 @@ final class ConstructionPayment {
                             taken += drained.amount;
                             if (count == 1) after = fluidHandler.getContainer();
                             else {
+                                if (container == 0) {
+                                    after = stack.copy();
+                                    returned = new ObjectArrayList<>();
+                                }
                                 after.shrink(1);
                                 returned.add(fluidHandler.getContainer());
                             }
@@ -260,6 +282,6 @@ final class ConstructionPayment {
     }
 
     private record FluidEdit(IItemHandlerModifiable inventory, int slot, ItemStack before, ItemStack after,
-                             ObjectArrayList<ItemStack> returned, long amount) {
+                             ObjectList<ItemStack> returned, long amount) {
     }
 }

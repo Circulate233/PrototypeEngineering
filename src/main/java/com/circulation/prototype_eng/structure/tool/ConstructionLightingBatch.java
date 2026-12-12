@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.structure.tool;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
@@ -13,6 +12,7 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.Constants;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.BitSet;
 
 final class ConstructionLightingBatch {
@@ -20,6 +20,7 @@ final class ConstructionLightingBatch {
     private final Reference2ObjectLinkedOpenHashMap<Chunk, Notifications> notifications = new Reference2ObjectLinkedOpenHashMap<>();
     private final ArrayDeque<Lights> freeLights = new ArrayDeque<>();
     private final ArrayDeque<Notifications> freeNotifications = new ArrayDeque<>();
+    private final ArrayDeque<int[]> freePages = new ArrayDeque<>();
 
     static long lightProperties(IBlockState state, World world, BlockPos pos) {
         return (long) state.getLightOpacity(world, pos) << 32 | Integer.toUnsignedLong(state.getLightValue(world, pos));
@@ -48,8 +49,7 @@ final class ConstructionLightingBatch {
         }
     }
 
-    void light(Chunk chunk, BlockPos pos, long before, long after) {
-        if (before == after) return;
+    void light(Chunk chunk, BlockPos pos, long before) {
         var checks = lighting.get(chunk);
         if (checks == null) {
             checks = freeLights.pollLast();
@@ -67,7 +67,7 @@ final class ConstructionLightingBatch {
             notifications.put(chunk, updates);
         }
         updates.add(pos, before, after);
-        if (updates.indices.isEmpty()) {
+        if (updates.size == 0) {
             notifications.remove(chunk);
             updates.clear();
             freeNotifications.addLast(updates);
@@ -128,6 +128,7 @@ final class ConstructionLightingBatch {
         notifications.clear();
         freeLights.clear();
         freeNotifications.clear();
+        freePages.clear();
     }
 
     // Each batch belongs to one loaded chunk. Construction targets are within the 1.12 build height.
@@ -155,28 +156,50 @@ final class ConstructionLightingBatch {
         }
     }
 
-    private static final class Notifications {
-        final Int2IntOpenHashMap indices = new Int2IntOpenHashMap();
+    private final class Notifications {
+        // Each page covers 8 x 4 x 8 cells. Only touched pages need storage.
+        final int[][] pages = new int[256][];
+        int size;
         final ObjectArrayList<BlockPos> positions = new ObjectArrayList<>();
         final ObjectArrayList<IBlockState> before = new ObjectArrayList<>();
         final ObjectArrayList<IBlockState> after = new ObjectArrayList<>();
 
         void add(BlockPos pos, IBlockState previous, IBlockState state) {
-            int key = localIndex(pos);
-            int index = indices.putIfAbsent(key, positions.size() + 1) - 1;
+            int x = pos.getX() & 15;
+            int z = pos.getZ() & 15;
+            int y = pos.getY();
+            int page = (y & ~3) | ((z >> 3) << 1) | (x >> 3);
+            int slot = ((y & 3) << 6) | ((z & 7) << 3) | (x & 7);
+            int[] indices = pages[page];
+            if (indices == null) {
+                indices = freePages.pollLast();
+                if (indices == null) indices = new int[256];
+                pages[page] = indices;
+            }
+            int index = indices[slot] - 1;
             if (index < 0) {
+                indices[slot] = positions.size() + 1;
+                size++;
                 positions.add(pos.toImmutable());
                 before.add(previous);
                 after.add(state);
             } else if (before.get(index) == state) {
                 // Rewriting a reverted coordinate must append a new notification in source order.
-                indices.remove(key);
+                indices[slot] = 0;
+                size--;
                 positions.set(index, null);
             } else after.set(index, state);
         }
 
         void clear() {
-            indices.clear();
+            for (int i = 0; i < pages.length; i++) {
+                var indices = pages[i];
+                if (indices == null) continue;
+                Arrays.fill(indices, 0);
+                freePages.addLast(indices);
+                pages[i] = null;
+            }
+            size = 0;
             positions.clear();
             before.clear();
             after.clear();
