@@ -11,7 +11,6 @@ import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttrib
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeExecutor;
-import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
@@ -21,7 +20,7 @@ import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.machine.WorkSlotProcessingSystem;
 import com.circulation.prototype_eng.scheduler.planned.PlannedRecipeCoordinator;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
-import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -50,7 +49,7 @@ public final class MachineWorkSlots {
     private final boolean dynamicRoster;
     private final int declaredSlotCount;
     private final Set<ResourceLocation> dynamicGroups;
-    private final Object2ObjectLinkedOpenHashMap<String, WorkSlot> byName = new Object2ObjectLinkedOpenHashMap<>();
+    private final Object2ObjectOpenHashMap<String, WorkSlot> byName;
     private final RecipeExecutor executor;
     private long nextRuntimeSlot;
     private boolean executing;
@@ -87,6 +86,7 @@ public final class MachineWorkSlots {
         dynamicGroups = defaultGroups;
         var declared = !dynamicRoster && definitions.isEmpty() ? List.of(new WorkSlotDefinition("main", defaultGroups)) : definitions;
         declaredSlotCount = declared.size();
+        byName = new Object2ObjectOpenHashMap<>(declaredSlotCount);
         var workSlots = new ObjectArrayList<WorkSlot>(declared.size());
         for (int index25 = 0; index25 < declared.size(); index25++) {
             var definition = declared.get(index25);
@@ -223,14 +223,11 @@ public final class MachineWorkSlots {
      * No execution permission is granted; a later admission always rechecks the actual machine.
      */
     public SharedUsage sharedUsage(MachineRecipe recipe) {
-        return beginSharedUsage(recipe, null).run();
+        return beginSharedUsage(recipe).run();
     }
 
+    @SuppressWarnings("ReturnOfInnerClass") // The cursor validates this owner's roster before publishing usage.
     public UsageCapture beginSharedUsage(MachineRecipe recipe) {
-        return beginSharedUsage(recipe, null);
-    }
-
-    private UsageCapture beginSharedUsage(MachineRecipe recipe, @Nullable Admission ignored) {
         var hosts = owner.recipeHosts();
         return new UsageCapture() {
             private final long rosterRevision = owner.recipeRosterRevision();
@@ -242,7 +239,6 @@ public final class MachineWorkSlots {
             private int slotCursor;
             private long used;
             private int threads;
-            private boolean pendingCounted;
             @Nullable
             private MachineAttributes.ValueCapture amount;
             @Nullable
@@ -271,16 +267,8 @@ public final class MachineWorkSlots {
                         amount = null;
                         slotCursor++;
                     }
-                    if (!pendingCounted) {
-                        if (!work.take()) return false;
-                        var pending = host.activeAdmission;
-                        if (pending != null && pending != ignored && pending.reserved && pending.process.host() == null)
-                            count(pending.process, RecipeParallelism.effective(pending.process));
-                        pendingCounted = true;
-                    }
                     hostCursor++;
                     slotCursor = 0;
-                    pendingCounted = false;
                 }
                 if (!proof.advance(work)) return false;
                 if (!work.take()) return false;
@@ -358,7 +346,7 @@ public final class MachineWorkSlots {
         requireBoundary();
         validateUnattached(process);
         var slot = requireSlot(name);
-        return startInValidated(slot, process);
+        return accepts(slot, process) && startInValidated(slot, process);
     }
 
     /**
@@ -367,7 +355,9 @@ public final class MachineWorkSlots {
     public boolean startIn(String name, RecipeProcess process, RecipeCatalog.Selection selection) {
         requireBoundary();
         validateUnattached(process);
-        return selection.accepts(owner, process.recipe()) && startInValidated(requireSlot(name), process);
+        if (!selection.accepts(owner, process.recipe())) return false;
+        var slot = requireSlot(name);
+        return accepts(slot, process) && startInValidated(slot, process);
     }
 
     public boolean startIn(String name, RecipeProcess process, RecipeCatalog.Selection selection, SharedUsage basis) {
@@ -415,9 +405,12 @@ public final class MachineWorkSlots {
         for (int index9 = 0; index9 < slots.size(); index9++) {
             var slot = slots.get(index9);
             if (slot.process() == process) {
-                process.requirePersistenceBoundary();
-                process.detachFrom(this);
-                slot.setState(null, process.state().result());
+                executing = true;
+                try {
+                    detachSlot(slot, process);
+                } finally {
+                    executing = false;
+                }
                 return true;
             }
         }
@@ -505,9 +498,7 @@ public final class MachineWorkSlots {
             throw new IllegalStateException("Work slot lost its cancellation ownership");
         }
         boolean cancelled = process.cancelFrom(this, reason);
-        process.requirePersistenceBoundary();
-        process.detachFrom(this);
-        slot.setState(null, process.state().result());
+        detachSlot(slot, process);
         return cancelled;
     }
 
@@ -564,8 +555,8 @@ public final class MachineWorkSlots {
         var state = process.state();
         if (state.lifecycle().isTerminal()) {
             if (state.lifecycle() == RecipeProcess.Lifecycle.COMPLETED) slot.lastCompletedRecipe(process.recipe().id());
-            process.detachFrom(this);
             slot.setState(null, state.result());
+            process.detachFrom(this);
         } else {
             slot.setState(process, state.result());
         }
@@ -733,16 +724,14 @@ public final class MachineWorkSlots {
         if (!dynamicRoster && snapshot.size() != slots.size() || dynamicRoster && snapshot.size() < declaredSlotCount) {
             throw new IllegalArgumentException("Work slot layout size changed");
         }
-        var processes = new ReferenceOpenHashSet<RecipeProcess>();
-        var previousProcesses = new ReferenceOpenHashSet<RecipeProcess>();
+        var processes = new ReferenceOpenHashSet<RecipeProcess>(snapshot.size());
+        var previousProcesses = new ReferenceOpenHashSet<RecipeProcess>(slots.size());
+        for (int index = 0; index < slots.size(); index++) {
+            var slot = slots.get(index);
+            if (slot.process() != null) previousProcesses.add(slot.process());
+        }
         var names = new ObjectOpenHashSet<String>(snapshot.size());
         long restoredNext = nextRuntimeSlot;
-        for (int index5 = 0; index5 < slots.size(); index5++) {
-            var old = slots.get(index5);
-            if (old.process() != null) {
-                previousProcesses.add(old.process());
-            }
-        }
         for (int i = 0; i < snapshot.size(); i++) {
             var saved = snapshot.get(i);
             if (!names.add(saved.definition().name()))
@@ -779,30 +768,34 @@ public final class MachineWorkSlots {
             if (timing != null && untimed)
                 throw new IllegalArgumentException("Restored cross-recipe batch contains untimed work");
         }
-        // Every operation after validation is local assignment under the same exclusive owner.
-        owner.recordRecipeHostLayoutChange(this);
-        for (var old : previousProcesses) {
-            old.detachFrom(this);
-        }
-        if (dynamicRoster) {
-            slots.clear();
-            byName.clear();
-            for (int index8 = 0; index8 < snapshot.size(); index8++) {
-                var saved = snapshot.get(index8);
-                var slot = new WorkSlot(saved.definition());
-                slots.add(slot);
-                byName.put(slot.name(), slot);
+        executing = true;
+        try {
+            owner.recordRecipeHostLayoutChange(this);
+            for (int index = 0; index < slots.size(); index++) {
+                var slot = slots.get(index);
+                if (slot.process() != null) detachSlot(slot, slot.process());
             }
-        }
-        for (int i = 0; i < snapshot.size(); i++) {
-            var saved = snapshot.get(i);
-            if (saved.process() != null) {
-                saved.process().attachTo(this);
+            if (dynamicRoster) {
+                slots.clear();
+                byName.clear();
+                for (int index8 = 0; index8 < snapshot.size(); index8++) {
+                    var saved = snapshot.get(index8);
+                    var slot = new WorkSlot(saved.definition());
+                    slots.add(slot);
+                    byName.put(slot.name(), slot);
+                }
             }
-            slots.get(i).lastCompletedRecipe(null);
-            slots.get(i).setState(saved.process(), saved.result());
+            for (int i = 0; i < snapshot.size(); i++) {
+                var saved = snapshot.get(i);
+                var slot = slots.get(i);
+                slot.lastCompletedRecipe(null);
+                if (saved.process() == null) slot.setState(null, saved.result());
+                else attachSlot(slot, saved.process(), saved.result());
+            }
+            nextRuntimeSlot = restoredNext;
+        } finally {
+            executing = false;
         }
-        nextRuntimeSlot = restoredNext;
     }
 
     /**
@@ -853,15 +846,42 @@ public final class MachineWorkSlots {
     }
 
     private boolean startInValidated(WorkSlot slot, RecipeProcess process) {
-        if (!CrossRecipeBatch.accepts(process) || workPaused() || slot.process() != null || activeCount() >= capacity()
-            || !accepts(slot, process)
-            || owner.recipeThreadCount(process.recipe().id()) >= process.recipe().maxConcurrentThreads()) {
-            return false;
-        }
-        if (workPaused()) return false;
-        process.attachTo(this);
-        slot.setState(process, process.state().result());
+        if (slot.process() != null || !CrossRecipeBatch.accepts(process) || workPaused()) return false;
+        int limit = capacity();
+        if (workPaused() || slot.process() != null || process.host() != null || activeCount() >= limit
+            || owner.recipeThreadCount(process.recipe().id()) >= process.recipe().maxConcurrentThreads()) return false;
+        attachSlot(slot, process, process.state().result());
         return true;
+    }
+
+    private void attachSlot(WorkSlot slot, RecipeProcess process, ProcessResult result) {
+        var previous = slot.result();
+        boolean wasExecuting = executing;
+        executing = true;
+        // Attachment observers can immediately query the machine's shared parallel usage.
+        slot.setState(process, result);
+        try {
+            process.attachTo(this);
+        } catch (RuntimeException | Error failure) {
+            slot.setState(null, previous);
+            if (process.host() == this) {
+                if (activeAdmission != null) activeAdmission.permitted = process;
+                try {
+                    process.detachFrom(this);
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+            }
+            throw failure;
+        } finally {
+            executing = wasExecuting;
+        }
+    }
+
+    private void detachSlot(WorkSlot slot, RecipeProcess process) {
+        process.requirePersistenceBoundary();
+        slot.setState(null, process.state().result());
+        process.detachFrom(this);
     }
 
     private void requireBoundary() {
@@ -1459,7 +1479,6 @@ public final class MachineWorkSlots {
         private boolean admitted;
         private boolean finished;
         private boolean advancing;
-        private boolean reserved;
         @Nullable
         private SharedUsage basis;
         @Nullable
@@ -1515,7 +1534,7 @@ public final class MachineWorkSlots {
                     return false;
                 }
                 if (basis != null) {
-                    if (finalUsage == null) finalUsage = beginSharedUsage(process.recipe(), this);
+                    if (finalUsage == null) finalUsage = beginSharedUsage(process.recipe());
                     if (!finalUsage.advance(budget)) {
                         if (!finalUsage.current()) finalUsage = null;
                         return false;
@@ -1527,8 +1546,7 @@ public final class MachineWorkSlots {
                 if (!budget.take()) return false;
                 validateUnattached(process);
                 if (!accepted || !CrossRecipeBatch.accepts(process) || selection != null && !selection.accepts(owner, process.recipe())
-                    || slot.process() != null || workPaused()) return finish(false);
-                validateUnattached(process);
+                    || slot.process() != null) return finish(false);
                 // Owner permission is also an extension callback. The scanner's authorization must
                 // run after it so a callback cannot replace the definition after its final proof.
                 if (workPaused() || !authorization.getAsBoolean()) return finish(false);
@@ -1545,11 +1563,12 @@ public final class MachineWorkSlots {
                     finalUsage = null;
                     return false;
                 }
-                // First completed owner claim wins. Final quantities may exceed the base allowance.
-                owner.recordRecipeOccupant(process);
-                reserved = true;
-                process.attachTo(MachineWorkSlots.this);
-                slot.setState(process, process.state().result());
+                try {
+                    attachSlot(slot, process, process.state().result());
+                } catch (RuntimeException | Error failure) {
+                    finish(false);
+                    throw failure;
+                }
                 return finish(true);
             } finally {
                 advancing = false;
@@ -1576,7 +1595,6 @@ public final class MachineWorkSlots {
             admitted = accepted;
             finished = true;
             activeAdmission = null;
-            if (reserved && process.host() == null) owner.releaseRecipeOccupant(process);
             return true;
         }
 

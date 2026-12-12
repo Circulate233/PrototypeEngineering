@@ -9,12 +9,9 @@ import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedExecution;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedMachineTask;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
-import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
@@ -66,6 +63,11 @@ public final class TaskScheduler implements AutoCloseable {
     @Nullable
     private Runnable tickPreparation;
     private ObjectArrayList<Submission> pending = new ObjectArrayList<>();
+    private ObjectArrayList<Submission> processing = new ObjectArrayList<>();
+    private final ObjectArrayList<Registration> mainTasks = new ObjectArrayList<>();
+    private final ReferenceOpenHashSet<ScheduledTask> executedMain = new ReferenceOpenHashSet<>();
+    private final ObjectArrayList<Snapshot> concurrentTasks = new ObjectArrayList<>();
+    private final ObjectArrayList<FutureTask<Void>> ordinaryFutures = new ObjectArrayList<>();
     private boolean accepting = true;
     private boolean acceptingBoundary = true;
     // A failed close may leave owned executors alive even though ordinary admission is revoked.
@@ -531,7 +533,7 @@ public final class TaskScheduler implements AutoCloseable {
         metrics.beginTick(policyLabel());
         tickPreparation = prepare;
         var failures = new Failures();
-        var futures = new ObjectArrayList<FutureTask<Void>>();
+        var futures = ordinaryFutures;
         boolean capturePlanned = false;
         boolean resumingClose = closingRequested && pendingExecution != null;
         try {
@@ -585,6 +587,7 @@ public final class TaskScheduler implements AutoCloseable {
                 fault();
             }
             if (!futures.isEmpty()) tickMeasurement.joinWallNanos += System.nanoTime() - joinStart;
+            futures.clear();
             tickMeasurement.finishOrdinary();
             if (capturePlanned && !failures.present()) {
                 try {
@@ -610,6 +613,7 @@ public final class TaskScheduler implements AutoCloseable {
                     fault();
                 }
             }
+            plannedCandidates.clear();
             drainBoundary(failures, false);
             tickOpen = false;
             tickPreparation = null;
@@ -628,19 +632,17 @@ public final class TaskScheduler implements AutoCloseable {
         var current = measurement;
         current.mainStart = System.nanoTime();
         try {
-            plannedCandidates.clear();
-            ObjectArrayList<Submission> batch;
             synchronized (submissionLock) {
-                batch = pending;
-                pending = new ObjectArrayList<>();
+                var spare = processing;
+                processing = pending;
+                pending = spare;
             }
-            var main = new ObjectArrayList<Registration>(registered.size());
+            var batch = processing;
             for (Registration registration : registered.values()) {
                 if (requireScheduledMode(registration.task) == ExecutionMode.MAIN_THREAD) {
-                    main.add(registration);
+                    mainTasks.add(registration);
                 }
             }
-            var executed = new ReferenceOpenHashSet<ScheduledTask>(batch.size());
             state = State.MAIN;
             for (int index4 = 0; index4 < batch.size(); index4++) {
                 Submission submission = batch.get(index4);
@@ -648,8 +650,8 @@ public final class TaskScheduler implements AutoCloseable {
                     runMain(submission.task, prepare, failures, true);
                 }
             }
-            for (int index11 = 0; index11 < main.size(); index11++) {
-                Registration registration = main.get(index11);
+            for (int index11 = 0; index11 < mainTasks.size(); index11++) {
+                Registration registration = mainTasks.get(index11);
                 ScheduledTask task = registration.task;
                 if (registered.get(task) != registration) {
                     continue;
@@ -664,7 +666,7 @@ public final class TaskScheduler implements AutoCloseable {
                     state = State.MAIN;
                 }
                 if (mode == ExecutionMode.MAIN_THREAD && active) {
-                    executed.add(task);
+                    executedMain.add(task);
                     runMain(task::onSchedule, prepare, failures, false);
                 }
             }
@@ -673,22 +675,19 @@ public final class TaskScheduler implements AutoCloseable {
             current.mainStart = 0;
             state = State.CAPTURING_CONCURRENT;
             prepare.run();
-            var concurrent = new ObjectArrayList<Snapshot>(registered.size());
             for (Registration registration : registered.values()) {
                 ScheduledTask task = registration.task;
                 ExecutionMode mode = requireScheduledMode(task);
-                if (mode == ExecutionMode.MAIN_THREAD || executed.contains(task) || !task.active()) {
+                if (mode == ExecutionMode.MAIN_THREAD || executedMain.contains(task) || !task.active()) {
                     continue;
                 }
                 if (mode == ExecutionMode.PLANNED_PARALLEL || plannedFactory.owns(task)) {
                     plannedCandidates.add(new PlannedRegistration(registration, mode));
                     continue;
                 }
-                var keys = new ObjectOpenHashSet<>();
-                keys.addAll(task.affinityKeys());
-                concurrent.add(new Snapshot(task, keys));
+                concurrentTasks.add(new Snapshot(task, task.affinityKeys()));
             }
-            ObjectArrayList<Group> groups = group(concurrent);
+            var groups = group(concurrentTasks);
             int customConcurrent = 0;
             for (int index2 = 0; index2 < batch.size(); index2++) {
                 Submission submission = batch.get(index2);
@@ -716,6 +715,10 @@ public final class TaskScheduler implements AutoCloseable {
                 }
             }
         } finally {
+            processing.clear();
+            mainTasks.clear();
+            executedMain.clear();
+            concurrentTasks.clear();
             if (current.mainStart != 0) {
                 current.mainWallNanos += System.nanoTime() - current.mainStart;
                 current.mainStart = 0;
@@ -796,7 +799,7 @@ public final class TaskScheduler implements AutoCloseable {
         if (state != State.CAPTURING_PLANNED) {
             throw new IllegalStateException("Planned candidates require owner capture");
         }
-        var result = new ObjectArrayList<PlannedCandidate>();
+        var result = new ObjectArrayList<PlannedCandidate>(plannedCandidates.size());
         for (int index9 = 0; index9 < plannedCandidates.size(); index9++) {
             var captured = plannedCandidates.get(index9);
             var registration = captured.registration;
@@ -972,7 +975,8 @@ public final class TaskScheduler implements AutoCloseable {
         }
     }
 
-    private ObjectArrayList<Group> group(ObjectArrayList<Snapshot> tasks) {
+    private List<Group> group(ObjectArrayList<Snapshot> tasks) {
+        if (tasks.isEmpty()) return List.of();
         var union = new UnionFind(tasks.size());
         var indexes = new Object2IntOpenHashMap<>();
         indexes.defaultReturnValue(-1);
@@ -984,35 +988,39 @@ public final class TaskScheduler implements AutoCloseable {
                 }
             }
         }
-        var components = new Int2ObjectLinkedOpenHashMap<IntArrayList>();
-        for (int index = 0; index < tasks.size(); index++) {
-            components.computeIfAbsent(union.find(index), _ -> new IntArrayList()).add(index);
+        // Build each connected component in registration order. Each distinct key contributes once.
+        var byRoot = new Group[tasks.size()];
+        var groups = new ObjectArrayList<Group>();
+        for (int i = 0; i < tasks.size(); i++) {
+            int root = union.find(i);
+            var group = byRoot[root];
+            if (group == null) {
+                group = new Group();
+                byRoot[root] = group;
+                groups.add(group);
+            }
+            group.tasks.add(tasks.get(i).task);
         }
-        var groups = new ObjectArrayList<Group>(components.size());
-        for (IntArrayList component : components.values()) {
-            var members = new ObjectArrayList<ScheduledTask>(component.size());
-            var keys = new ObjectOpenHashSet<>();
-            for (int member = 0; member < component.size(); member++) {
-                int index = component.getInt(member);
-                Snapshot snapshot = tasks.get(index);
-                members.add(snapshot.task);
-                keys.addAll(snapshot.keys);
-            }
-            int lane = -1;
-            if (!keys.isEmpty()) {
-                int[] hashes = new int[keys.size()];
-                int index = 0;
-                for (Object key : keys) {
-                    hashes[index++] = key.hashCode();
-                }
-                Arrays.sort(hashes);
-                int hash = 1;
-                for (int value : hashes) {
-                    hash = 31 * hash + value;
-                }
-                lane = (hash & Integer.MAX_VALUE) % laneCount;
-            }
-            groups.add(new Group(members, lane));
+        for (var it = indexes.object2IntEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
+            var group = byRoot[union.find(entry.getIntValue())];
+            group.keyCount++;
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            var group = groups.get(i);
+            if (group.keyCount > 0) group.hashes = new int[group.keyCount];
+        }
+        for (var it = indexes.object2IntEntrySet().fastIterator(); it.hasNext(); ) {
+            var entry = it.next();
+            var group = byRoot[union.find(entry.getIntValue())];
+            group.hashes[--group.keyCount] = entry.getKey().hashCode();
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            var group = groups.get(i);
+            if (group.hashes == null) continue;
+            Arrays.sort(group.hashes);
+            group.lane = (Arrays.hashCode(group.hashes) & Integer.MAX_VALUE) % laneCount;
+            group.hashes = null;
         }
         return groups;
     }
@@ -1292,10 +1300,14 @@ public final class TaskScheduler implements AutoCloseable {
     private record Submission(Runnable task, ExecutionMode mode) {
     }
 
-    private record Snapshot(ScheduledTask task, Set<Object> keys) {
+    private record Snapshot(ScheduledTask task, Set<?> keys) {
     }
 
-    private record Group(ObjectArrayList<ScheduledTask> tasks, int lane) {
+    private static final class Group {
+        private final ObjectArrayList<ScheduledTask> tasks = new ObjectArrayList<>(1);
+        private int keyCount;
+        private int[] hashes;
+        private int lane = -1;
     }
 
     private static final class Failures {

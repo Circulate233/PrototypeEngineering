@@ -706,7 +706,59 @@ class ResourceInputGroupsTest {
         }
     }
 
-    private static final class Port implements ResourceHatch, ResourceRecipeObserver {
+    @Test
+    void callbacksSeeSharedUsageAndFailedAttachmentReleasesTheSlot() {
+        class Observer extends Port {
+            private MachineWorkSlots slots;
+            private boolean reject = true;
+
+            private Observer() {
+                super(AEColor.TRANSPARENT);
+            }
+
+            @Override
+            public void attached(RecipeProcess process) {
+                var usage = slots.sharedUsage(process.recipe());
+                assertEquals(process, slots.slots().getFirst().process());
+                assertEquals(1, usage.recipeThreads());
+                assertEquals(1, usage.occupied());
+                assertEquals(1, process.owner().recipeThreadCount(process.recipe().id()));
+                assertThrows(IllegalStateException.class, () -> slots.detach(process));
+                if (reject) throw new IllegalArgumentException("Rejected by observer");
+            }
+
+            @Override
+            public void detached(RecipeProcess process) {
+                assertNull(process.host());
+                assertNull(slots.slots().getFirst().process());
+                assertEquals(0, slots.sharedUsage(process.recipe()).occupied());
+                assertEquals(0, process.owner().recipeThreadCount(process.recipe().id()));
+            }
+        }
+        var observer = new Observer();
+        var fixture = new Fixture(observer);
+        var host = fixture.host;
+        observer.slots = host;
+        var recipe = new MachineRecipe(id("observed_admission"), 1, List.of());
+        var process = new RecipeProcess(fixture.machine, recipe, 1);
+        assertThrows(IllegalArgumentException.class, () -> host.start(process));
+        assertNull(process.host());
+        var slot = host.slots().getFirst();
+        var failed = host.beginAdmission(slot.name(), process);
+        assertThrows(IllegalArgumentException.class, () -> failed.advance(new RecipeWorkBudget(100), () -> true));
+        assertTrue(failed.finished());
+        assertFalse(failed.admitted());
+        assertNull(process.host());
+        observer.reject = false;
+        var admission = host.beginAdmission(slot.name(), process);
+        assertTrue(admission.advance(new RecipeWorkBudget(100), () -> true));
+        assertTrue(admission.admitted());
+        assertTrue(host.detach(process));
+        assertTrue(host.start(process));
+        assertTrue(host.detach(process));
+    }
+
+    private static class Port implements ResourceHatch, ResourceRecipeObserver {
         private final SlottedResourceBuffer input = buffer();
         private final SlottedResourceBuffer output = buffer();
         private final String partition;

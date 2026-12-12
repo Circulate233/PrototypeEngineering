@@ -60,11 +60,11 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
     private RecipeWorkBudget work = new RecipeWorkBudget(0);
     @Nullable
     private PlannedTaskExecutor.Batch<Boolean> preparing;
-    private ReferenceOpenHashSet<RecipePureComputation> preparedComputations = new ReferenceOpenHashSet<>();
-    private ObjectArrayList<RecipeWorkBudget> prepareSlices = new ObjectArrayList<>();
-    private ObjectArrayList<RecipeWorkBudget> prepareReceipts = new ObjectArrayList<>();
-    private ObjectArrayList<RecipeProcess.Stage> prepareOwners = new ObjectArrayList<>();
-    private ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> prepareJobs = new ObjectArrayList<>();
+    private final ReferenceOpenHashSet<RecipePureComputation> preparedComputations = new ReferenceOpenHashSet<>();
+    private final ObjectArrayList<RecipeWorkBudget> prepareSlices = new ObjectArrayList<>();
+    private final ObjectArrayList<RecipeWorkBudget> prepareReceipts = new ObjectArrayList<>();
+    private final ObjectArrayList<RecipeProcess.Stage> prepareOwners = new ObjectArrayList<>();
+    private final ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> prepareJobs = new ObjectArrayList<>();
     @Nullable
     private List<RecipeProcess.Stage> prepareInput;
     @Nullable
@@ -101,7 +101,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
     private Binding binding;
     @Nullable
     private PlannedDeadline activeCleanupDeadline;
-    private ObjectArrayList<RecipePureComputation> prepareRound = new ObjectArrayList<>();
+    private final ObjectArrayList<RecipePureComputation> prepareRound = new ObjectArrayList<>();
     private boolean prepareOwnerSelected;
     private boolean receivedWorkerExit;
 
@@ -514,21 +514,22 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
     }
 
     private void awaitCapturedWorkers() {
-        var barriers = new ObjectArrayList<PlannedTaskExecutor.Batch<Boolean>>(3);
-        if (preparing != null) barriers.add(preparing);
-        if (settlement != null && settlement.barrier != null) barriers.add(settlement.barrier);
-        if (preparedCleanup != null && preparedCleanup.barrier != null) barriers.add(preparedCleanup.barrier);
-        Throwable observed = null;
-        for (int index2 = 0; index2 < barriers.size(); index2++) {
-            var barrier = barriers.get(index2);
-            try {
-                barrier.awaitQuiescence();
-            } catch (RuntimeException | Error failure) {
-                if (observed == null) observed = failure;
-                else if (observed != failure) observed.addSuppressed(failure);
-            }
+        var sources = settlement == null ? null : settlement.barrier;
+        var cleanup = preparedCleanup == null ? null : preparedCleanup.barrier;
+        var failure = awaitExit(preparing, null);
+        failure = awaitExit(sources, failure);
+        rethrow(awaitExit(cleanup, failure));
+    }
+
+    private static @Nullable Throwable awaitExit(@Nullable PlannedTaskExecutor.Batch<Boolean> barrier, @Nullable Throwable previous) {
+        if (barrier == null) return previous;
+        try {
+            barrier.awaitQuiescence();
+        } catch (RuntimeException | Error failure) {
+            if (previous == null) return failure;
+            if (previous != failure) previous.addSuppressed(failure);
         }
-        rethrow(observed);
+        return previous;
     }
 
     private boolean forwardAllowed() {
@@ -695,7 +696,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
         cleanupRoundCursor = -2;
         cleanupRoundSelected = false;
         cleanupTransferable = new ObjectArrayList<>();
-        preparedComputations = new ReferenceOpenHashSet<>();
+        preparedComputations.clear();
         prepareInspectionReady = false;
         if (preparing == null) resetPrepareCapture();
     }
@@ -897,7 +898,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
                                 workYielded |= work.remaining() == 0;
                                 return false;
                             }
-                            preparedComputations = new ReferenceOpenHashSet<>();
+                            preparedComputations.clear();
                             active.applied = false;
                             active.staged = false;
                             active.inspected = false;
@@ -1030,10 +1031,10 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
                 }
                 active.barrier = null;
                 active.sources = null;
-                active.jobs = new ObjectArrayList<>();
-                active.submitted = new ObjectArrayList<>();
-                active.slices = new ObjectArrayList<>();
-                active.receipts = new ObjectArrayList<>();
+                active.jobs.clear();
+                active.submitted.clear();
+                active.slices.clear();
+                active.receipts.clear();
                 active.source = active.receipt = active.reclaimed = 0;
                 if (unknown) return false;
             }
@@ -1196,11 +1197,11 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
         pendingPrepareReceipt = new RecipeWorkBudget(0);
         prepareCapture = prepareReceipt = prepareReclaimed = 0;
         prepareOwnerSelected = false;
-        prepareSlices = new ObjectArrayList<>();
-        prepareReceipts = new ObjectArrayList<>();
-        prepareOwners = new ObjectArrayList<>();
-        prepareJobs = new ObjectArrayList<>();
-        prepareRound = new ObjectArrayList<>();
+        prepareSlices.clear();
+        prepareReceipts.clear();
+        prepareOwners.clear();
+        prepareJobs.clear();
+        prepareRound.clear();
         prepareCompleted = true;
     }
 
@@ -1514,15 +1515,15 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
         private boolean cancel;
         @Nullable
         private List<ResourceBatch.Source> sources;
-        private ObjectArrayList<ResourceBatch.Source> submitted = new ObjectArrayList<>();
-        private ObjectArrayList<RecipeWorkBudget> slices = new ObjectArrayList<>();
-        private ObjectArrayList<RecipeWorkBudget> receipts = new ObjectArrayList<>();
+        private final ObjectArrayList<ResourceBatch.Source> submitted = new ObjectArrayList<>();
+        private final ObjectArrayList<RecipeWorkBudget> slices = new ObjectArrayList<>();
+        private final ObjectArrayList<RecipeWorkBudget> receipts = new ObjectArrayList<>();
         @Nullable
         private ResourceBatch.Source pendingSource;
         @Nullable
         private RecipeWorkBudget pendingSlice;
         private RecipeWorkBudget pendingReceipt = new RecipeWorkBudget(0);
-        private ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = new ObjectArrayList<>();
+        private final ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = new ObjectArrayList<>();
         @Nullable
         private PlannedTaskExecutor.Batch<Boolean> barrier;
         private int source;
@@ -1549,10 +1550,10 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
         private boolean inspected;
         private boolean more;
         private boolean rejected;
-        private ObjectArrayList<RecipeWorkBudget> slices = new ObjectArrayList<>();
-        private ObjectArrayList<RecipeWorkBudget> receipts = new ObjectArrayList<>();
-        private ObjectArrayList<ResourceBatch.Source> submitted = new ObjectArrayList<>();
-        private ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = new ObjectArrayList<>();
+        private final ObjectArrayList<RecipeWorkBudget> slices = new ObjectArrayList<>();
+        private final ObjectArrayList<RecipeWorkBudget> receipts = new ObjectArrayList<>();
+        private final ObjectArrayList<ResourceBatch.Source> submitted = new ObjectArrayList<>();
+        private final ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = new ObjectArrayList<>();
         @Nullable
         private ResourceBatch.Source pendingSource;
         @Nullable
@@ -1583,10 +1584,10 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
         }
 
         private void resetDispatch() {
-            slices = new ObjectArrayList<>();
-            receipts = new ObjectArrayList<>();
-            submitted = new ObjectArrayList<>();
-            jobs = new ObjectArrayList<>();
+            slices.clear();
+            receipts.clear();
+            submitted.clear();
+            jobs.clear();
             source = receipt = reclaimed = 0;
             collecting = false;
         }

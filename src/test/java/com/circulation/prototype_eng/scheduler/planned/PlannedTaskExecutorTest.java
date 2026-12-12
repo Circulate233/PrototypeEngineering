@@ -102,6 +102,28 @@ class PlannedTaskExecutorTest {
     }
 
     @Test
+    void cancellationFromALaterTokenStopsTheWholeBatchBeforeItsOwnJobStarts() {
+        var first = new PlannedCancellationToken();
+        var second = new PlannedCancellationToken();
+        var jobs = List.of(
+            new Job<>(null, () -> "completed"),
+            new Job<>(first, () -> {
+                second.cancel(Reason.WORLD_UNLOAD);
+                return "cancelled";
+            }),
+            new Job<>(second, () -> "not started"),
+            new Job<>(first, () -> "same first token"),
+            new Job<>(second, () -> "same second token"));
+        var batch = PlannedTaskExecutor.direct().runPrepare(jobs, deadline());
+        assertTrue(batch.quiescent());
+        assertEquals(Reason.WORLD_UNLOAD, batch.stopReason());
+        assertEquals(List.of(new Success<>("completed"), new Stopped<>(Reason.WORLD_UNLOAD, true),
+            new Stopped<>(Reason.WORLD_UNLOAD, false), new Stopped<>(Reason.WORLD_UNLOAD, false),
+            new Stopped<>(Reason.WORLD_UNLOAD, false)), batch.results());
+        assertFalse(first.cancelled());
+    }
+
+    @Test
     void synchronousCancellationAndDeadlineRetainStartedResultsWithoutInterruptingTheCaller() {
         var token = new PlannedCancellationToken();
         var clock = new Clock(20);
@@ -151,10 +173,10 @@ class PlannedTaskExecutorTest {
                 }))), deadline());
                 assertTrue(prepared.quiescent());
                 assertTrue(source.quiescent());
-                return source.results().getFirst();
+                return source.results();
             }))), deadline());
             outer.awaitQuiescence();
-            assertEquals(List.of(new Success<>(new Success<>("committed"))), outer.results());
+            assertEquals(List.of(new Success<>(List.of(new Success<>("committed")))), outer.results());
             assertEquals(3, threads.size());
             assertEquals(1, Set.copyOf(threads).size());
             assertFalse(threads.contains(Thread.currentThread()));
@@ -192,10 +214,10 @@ class PlannedTaskExecutorTest {
                     return "committed";
                 }))), deadline());
                 assertTrue(committed.quiescent());
-                return committed.results().getFirst();
+                return committed.results();
             }))), deadline());
             outer.awaitQuiescence();
-            assertEquals(List.of(new Success<>(new Success<>("committed"))), outer.results());
+            assertEquals(List.of(new Success<>(List.of(new Success<>("committed")))), outer.results());
             assertEquals(0, entered.getCount());
             assertEquals(2, Set.copyOf(threads).size());
             assertEquals(1, Set.copyOf(sourceThreads).size());
@@ -283,7 +305,7 @@ class PlannedTaskExecutorTest {
                 batch.awaitQuiescence();
                 assertTrue(batch.quiescent());
                 assertEquals(0L, lateExited.getCount());
-                assertEquals(new Stopped<>(Reason.WORKER_TIMEOUT, true), batch.results().get(1));
+                assertEquals(List.of(new Success<>("accepted"), new Stopped<>(Reason.WORKER_TIMEOUT, true)), batch.results());
             } finally {
                 release.countDown();
             }
@@ -391,7 +413,7 @@ class PlannedTaskExecutorTest {
                 assertEquals(List.of(new Success<>("committed"), new Success<>("rolled back")), recovered.results());
                 assertEquals(List.of("normal", "old entered", "old exited", "query", "compensate"), List.copyOf(log));
                 assertEquals(1, Set.copyOf(threads).size());
-                assertEquals(new Stopped<>(Reason.WORKER_TIMEOUT, true), stopped.results().getFirst());
+                assertEquals(List.of(new Stopped<>(Reason.WORKER_TIMEOUT, true)), stopped.results());
             } finally {
                 release.countDown();
             }
@@ -493,7 +515,7 @@ class PlannedTaskExecutorTest {
                 release.countDown();
                 assertTrue(waiting.get(5L, TimeUnit.SECONDS));
                 assertTrue(batch.quiescent());
-                assertEquals(new Stopped<>(Reason.INTERRUPTED, true), batch.results().getFirst());
+                assertEquals(List.of(new Stopped<>(Reason.INTERRUPTED, true)), batch.results());
             } finally {
                 release.countDown();
             }

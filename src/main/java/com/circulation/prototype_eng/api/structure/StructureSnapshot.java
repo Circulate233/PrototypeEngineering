@@ -41,7 +41,7 @@ public final class StructureSnapshot {
     private StructureSnapshot(StructureReadPlan plan, StructureReadSource source) {
         areas = new Object2ObjectOpenHashMap<>(plan.areas().size() - plan.pointCount());
         pointAreas = new Object2ObjectOpenHashMap<>(plan.pointCount());
-        reads = new Object2ObjectOpenHashMap<>();
+        reads = new Object2ObjectOpenHashMap<>(plan.reads().size());
         trace = null;
         var problems = new ObjectArrayList<Failure>();
         var elements5 = plan.areas();
@@ -169,7 +169,7 @@ public final class StructureSnapshot {
         var fact = pointAreas.get(position);
         if (fact == null)
             throw new IllegalArgumentException("Undeclared structure area: " + StructureBounds.at(position));
-        if (trace != null) trace.area(StructureBounds.at(position));
+        if (trace != null) trace.point(position);
         if (fact.failure() != null)
             throw new IllegalStateException("Area capture failed: " + StructureBounds.at(position), fact.failure());
         if (!fact.value()) unavailableVisits = Math.incrementExact(unavailableVisits);
@@ -216,13 +216,13 @@ public final class StructureSnapshot {
         var request = new StructureReadPlan.Read<>(position, query);
         var fact = (Fact<T>) reads.get(request);
         if (fact == null) {
-            if (!isAreaLoaded(StructureBounds.at(request.position()))) {
+            if (!isPointLoaded(request.position())) {
                 throw new IllegalStateException("Cannot read an unavailable structure position: " + position);
             }
             throw new IllegalArgumentException("Undeclared structure read: " + query.id() + " at " + position);
         }
         if (trace != null) {
-            trace.read(request.position(), query);
+            trace.read(request);
         }
         if (fact.failure() != null) {
             throw new IllegalStateException("Structure capture failed: " + query.id() + " at " + position, fact.failure());
@@ -301,7 +301,7 @@ public final class StructureSnapshot {
         private final boolean workerReads;
         private final Object2ObjectOpenHashMap<StructureBounds, Fact<Boolean>> areas;
         private final Object2ObjectOpenHashMap<BlockPos, Fact<Boolean>> pointAreas;
-        private final Object2ObjectOpenHashMap<StructureReadPlan.Read<?>, Fact<?>> reads = new Object2ObjectOpenHashMap<>();
+        private final Object2ObjectOpenHashMap<StructureReadPlan.Read<?>, Fact<?>> reads;
         private final ObjectArrayList<Failure> failures = new ObjectArrayList<>();
         private final ObjectArrayList<PendingRead<?>> pending = new ObjectArrayList<>();
         private int areaIndex, readIndex, completedReads;
@@ -318,6 +318,7 @@ public final class StructureSnapshot {
             this.source = source;
             areas = new Object2ObjectOpenHashMap<>(plan.areas().size() - plan.pointCount());
             pointAreas = new Object2ObjectOpenHashMap<>(plan.pointCount());
+            reads = new Object2ObjectOpenHashMap<>(plan.reads().size());
             source.requireServerThread();
             this.workerReads = workerReads;
         }

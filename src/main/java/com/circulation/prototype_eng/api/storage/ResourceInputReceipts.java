@@ -28,9 +28,14 @@ public final class ResourceInputReceipts {
         var observed = new ObjectArrayList<ResourceHatch>(resources.size());
         for (int index1 = 0; index1 < resources.size(); index1++) {
             var hatch = resources.get(index1);
-            observed.add(new ObservedHatch(hatch, hatch instanceof ResourceRecipeObserver observer ? observer : null, process));
+            observed.add(new ObservedHatch(hatch, observer(hatch), process));
         }
         return new MachineHatches(observed, source.energyInputs(), source.energyOutputs());
+    }
+
+    /** Resolve the physical observer without retaining a process-bound storage view. */
+    public static @Nullable ResourceRecipeObserver observer(ResourceHatch hatch) {
+        return hatch instanceof ObservedHatch observed ? observed.observer : ResourceInputGroups.observer(hatch);
     }
 
     /**
@@ -48,7 +53,7 @@ public final class ResourceInputReceipts {
         }
 
         public List<GenericStack> heldInputs() {
-            var held = new ObjectArrayList<GenericStack>();
+            var held = new ObjectArrayList<GenericStack>(receipts.size());
             for (var receipt : receipts) {
                 if (receipt.delegate != null && !receipt.rolledBack)
                     held.add(new GenericStack(receipt.key, receipt.amount));
@@ -59,7 +64,7 @@ public final class ResourceInputReceipts {
         public Publication complete() {
             StorageContext.requireNoLocks();
             StorageFence.requireOutsideAccess();
-            var groups = new Reference2ObjectLinkedOpenHashMap<Object, Committed>();
+            Reference2ObjectLinkedOpenHashMap<Object, Committed> groups = null;
             var total = new AEKey2LongMap.OpenHashMap();
             boolean overflow = false;
             for (int index2 = 0; index2 < receipts.size(); index2++) {
@@ -70,6 +75,7 @@ public final class ResourceInputReceipts {
                     else total.addTo(receipt.key, receipt.amount);
                 }
                 if (receipt.observer == null) continue;
+                if (groups == null) groups = new Reference2ObjectLinkedOpenHashMap<>(1);
                 var committed = groups.get(receipt.identity);
                 if (committed == null) {
                     committed = new Committed(receipt.observer);
@@ -87,9 +93,9 @@ public final class ResourceInputReceipts {
      */
     public static final class Publication {
         private final @Nullable AEKey2LongMap amounts;
-        private final Reference2ObjectLinkedOpenHashMap<Object, Committed> groups;
+        private final @Nullable Reference2ObjectLinkedOpenHashMap<Object, Committed> groups;
 
-        private Publication(@Nullable AEKey2LongMap amounts, Reference2ObjectLinkedOpenHashMap<Object, Committed> groups) {
+        private Publication(@Nullable AEKey2LongMap amounts, @Nullable Reference2ObjectLinkedOpenHashMap<Object, Committed> groups) {
             this.amounts = amounts;
             this.groups = groups;
         }
@@ -101,6 +107,7 @@ public final class ResourceInputReceipts {
         public void publish(RecipeProcess process, RecipeStage stage) {
             StorageContext.requireNoLocks();
             StorageFence.requireOutsideAccess();
+            if (groups == null) return;
             Throwable failure = null;
             for (var committed : groups.values()) {
                 committed.finish();

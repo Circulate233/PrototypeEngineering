@@ -86,7 +86,7 @@ public final class RecipeOutputs {
     }
 
     public List<GenericStack> outputs() {
-        return plan == null ? List.of() : List.copyOf(plan.stacks);
+        return plan == null ? List.of() : plan.stacks;
     }
 
     public void discard() {
@@ -94,23 +94,20 @@ public final class RecipeOutputs {
     }
 
     public void prepareStart(RecipeProcess process) {
-        var paths = new ObjectOpenHashSet<String>();
+        var paths = new ObjectOpenHashSet<String>(1);
         var outputs = new ObjectArrayList<GenericStack>();
-        var voidable = new ReferenceOpenHashSet<GenericStack>();
+        var voidable = new ReferenceOpenHashSet<GenericStack>(1);
         for (var root : process.orderedRequirements())
             collect(process, root, null, paths, outputs, voidable);
         var callbacks = process.recipe().resultEvents();
         if (paths.isEmpty() && callbacks.isEmpty() && !RecipeEvents.present(process)) return;
-        if (!callbacks.isEmpty()) {
-            var inputs = process.heldInputs();
-            for (var callback : callbacks) callback.prepare(process, inputs, outputs);
-        }
-        RecipeEvents.output(
-            new RecipeOutputEvent(process, process.heldInputs(), outputs));
+        var inputs = process.heldInputs();
+        for (var callback : callbacks) callback.prepare(process, inputs, outputs);
+        RecipeEvents.output(new RecipeOutputEvent(process, inputs, outputs));
         ResourceRequirement.validateStacks(outputs);
         var policy = new BitSet(outputs.size());
         for (int i = 0; i < outputs.size(); i++) if (voidable.contains(outputs.get(i))) policy.set(i);
-        plan = new Plan(paths, process.heldInputs(), List.copyOf(outputs), policy);
+        plan = new Plan(paths, inputs, List.copyOf(outputs), policy);
     }
 
     public RequirementTransaction deliver(RecipeProcess process) {
@@ -151,7 +148,7 @@ public final class RecipeOutputs {
     public void read(NBTTagCompound parent, ResourceKeyNbt codec) {
         if (!parent.hasKey("FinalOutputs")) return;
         var tag = parent.getCompoundTag("FinalOutputs");
-        var paths = new ObjectOpenHashSet<String>();
+        var paths = new ObjectOpenHashSet<String>(1);
         var encoded = tag.getTagList("Paths", Constants.NBT.TAG_STRING);
         for (int i = 0; i < encoded.tagCount(); i++) paths.add(encoded.getStringTagAt(i));
         if (!tag.hasKey("Stacks", Constants.NBT.TAG_LIST) || !tag.hasKey("Paths", Constants.NBT.TAG_LIST))
@@ -162,7 +159,7 @@ public final class RecipeOutputs {
         var policy = new BitSet(stacks.size());
         for (int i = 0; i < entries.tagCount(); i++)
             if (entries.getCompoundTagAt(i).getBoolean("VoidExcess")) policy.set(i);
-        plan = new Plan(paths, List.copyOf(codec.readStacks(tag.getTagList("Inputs", Constants.NBT.TAG_COMPOUND))), stacks, policy);
+        plan = new Plan(paths, List.copyOf(codec.readStacks(tag.getTagList("Inputs", Constants.NBT.TAG_COMPOUND))), List.copyOf(stacks), policy);
     }
 
     private record Plan(Set<String> paths, List<GenericStack> inputs, List<GenericStack> stacks, BitSet voidable) {

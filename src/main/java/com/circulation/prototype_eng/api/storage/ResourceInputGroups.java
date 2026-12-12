@@ -111,6 +111,11 @@ public final class ResourceInputGroups {
         }
     }
 
+    static @Nullable ResourceRecipeObserver observer(ResourceHatch hatch) {
+        if (hatch instanceof GroupView view) hatch = view.source();
+        return hatch instanceof ResourceRecipeObserver observer ? observer : null;
+    }
+
     private record GroupView(ResourceHatch source, ResourceInputGroup captured)
         implements ResourceHatch, ResourceRecipeObserver {
         @Override

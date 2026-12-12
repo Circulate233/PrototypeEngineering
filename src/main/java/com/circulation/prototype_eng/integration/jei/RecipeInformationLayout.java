@@ -17,23 +17,25 @@ import java.util.List;
 @SideOnly(Side.CLIENT)
 public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceIconSlot> icons,
                                       List<JeiEnvironmentIngredients.Entry> environment, int environmentY, int height) {
+    private static final RecipeInformationLayout EMPTY = new RecipeInformationLayout(List.of(), 0);
+
     public RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
         this(paragraphs, List.of(), List.of(), 0, height);
     }
 
     public static RecipeInformationLayout measure(JeiRecipeDisplay display, int width, Font font) {
         var text = measure(display.information(), width, font);
-        var ingredients = new ObjectArrayList<JeiRecipeDisplay.ResourceIcon>();
-        if (JeiBloodMagicIngredients.registered()) ingredients.addAll(display.bloodMagic());
-        if (JeiStarlightIngredients.registered()) ingredients.addAll(display.starlight());
+        int bloodCount = JeiBloodMagicIngredients.registered() ? display.bloodMagic().size() : 0;
+        int count = bloodCount + (JeiStarlightIngredients.registered() ? display.starlight().size() : 0);
         var environment = JeiEnvironmentIngredients.recipeEntries(display);
-        if (ingredients.isEmpty() && environment.isEmpty()) return text;
-        var slots = new ObjectArrayList<ResourceIconSlot>(ingredients.size());
+        if (count == 0 && environment.isEmpty()) return text;
+        var slots = new ObjectArrayList<ResourceIconSlot>(count);
         int y = text.height() == 0 ? 0 : text.height() + 4;
         int columns = Math.max(1, (width / 2 - 4) / 18);
         int inputs = 0;
         int outputs = 0;
-        for (var ingredient : ingredients) {
+        for (int i = 0; i < count; i++) {
+            JeiRecipeDisplay.ResourceIcon ingredient = i < bloodCount ? display.bloodMagic().get(i) : display.starlight().get(i - bloodCount);
             boolean input = ingredient.role() == JeiRecipeDisplay.Role.INPUT;
             int index = input ? inputs++ : outputs++;
             int column = index % columns;
@@ -47,6 +49,7 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
     }
 
     public static RecipeInformationLayout measure(List<JeiRecipeDisplay.Text> information, int width, Font font) {
+        if (information.isEmpty()) return EMPTY;
         var paragraphs = new ObjectArrayList<Paragraph>(information.size());
         int y = 0;
         for (int index = 0; index < information.size(); index++) {

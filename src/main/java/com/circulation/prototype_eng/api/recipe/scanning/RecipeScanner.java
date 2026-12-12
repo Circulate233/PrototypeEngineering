@@ -55,7 +55,7 @@ public final class RecipeScanner {
     private final Predicate<MachineRecipe> monotonicStart;
     private final LongSupplier seeds;
     private final Set<ResourceLocation> groups;
-    private final Object2ObjectOpenHashMap<String, PassState> threadStates = new Object2ObjectOpenHashMap<>();
+    private final Object2ObjectOpenHashMap<String, PassState> threadStates = new Object2ObjectOpenHashMap<>(1);
     private boolean stablePipeline;
     private RecipeCatalog catalog;
     @Nullable
@@ -108,7 +108,7 @@ public final class RecipeScanner {
     private boolean crossRoundAdmitted;
     @Nullable
     private MachineRecipe crossRoundRecipe;
-    private Preflight preflight = new Preflight(-1);
+    private Preflight preflight;
     @Nullable
     private PureProgress pureProgress;
 
@@ -144,6 +144,7 @@ public final class RecipeScanner {
                           Predicate<MachineRecipe> monotonicStart, LongSupplier seeds, List<RecipeScanPreparation> preparations,
                           ControllerMode mode, boolean stablePipeline) {
         this.mode = mode;
+        preflight = new Preflight(-1);
         this.stablePipeline = stablePipeline;
         this.host = host;
         this.catalog = catalog;
@@ -591,11 +592,11 @@ public final class RecipeScanner {
         var owner = host.owner();
         // The existing stability assertion covers one START, not arbitrary quantity-dependent rewrites.
         // Only the stock linear pipeline can turn a canonical inventory ceiling into a search bound.
-        return !(!stablePipeline || factory != RecipeProcessFactory.STANDARD || !preparations.isEmpty()
-            || recipe.parallelismSelection() != RecipeParallelismSelection.NONE
-            || owner.getClass() != CrossRecipeController.class && owner.getClass() != MultithreadController.class
-            || owner.attributes().hasModifiers(StandardMachineAttributes.PROCESS_PARALLELISM)
-            || !owner.supportsStableFixedInputLowerBounds());
+        return stablePipeline && factory == RecipeProcessFactory.STANDARD && preparations.isEmpty()
+            && recipe.parallelismSelection() == RecipeParallelismSelection.NONE
+            && (owner.getClass() == CrossRecipeController.class || owner.getClass() == MultithreadController.class)
+            && !owner.attributes().hasModifiers(StandardMachineAttributes.PROCESS_PARALLELISM)
+            && owner.supportsStableFixedInputLowerBounds();
     }
 
     private RecipeProcess candidate(MachineRecipe recipe, int amount, Search current) {
@@ -896,9 +897,9 @@ public final class RecipeScanner {
     /**
      * Unpublished host facts may survive a pure yield while the machine roster stays identical.
      */
-    private static final class Preflight {
+    private final class Preflight {
         private final long rosterRevision;
-        private final ObjectOpenHashSet<ResourceLocation> running = new ObjectOpenHashSet<>();
+        private final Set<ResourceLocation> running = mode == ControllerMode.LEGACY ? new ObjectOpenHashSet<>(1) : Set.of();
         private int active;
         private int cursor;
         @Nullable
@@ -1177,10 +1178,10 @@ public final class RecipeScanner {
                         }
                         parentLimit = (int) Math.min(Integer.MAX_VALUE, basis.available());
                     }
-                    bound = parentLimit;
-                    boundCursor = 0;
                     boolean sameSearch = search != null && search.recipe == recipe && search.parentLimit == parentLimit;
                     if (!sameSearch) {
+                        bound = inputBound(recipe, parentLimit);
+                        boundCursor = 0;
                         creation = null;
                         creationProof = null;
                         process = null;
@@ -1189,7 +1190,6 @@ public final class RecipeScanner {
                     phase = sameSearch ? 4 : 3;
                 }
                 if (phase == 3) {
-                    bound = inputBound(recipe, bound);
                     while (boundCursor < constraints.size()) {
                         if (!budget.take()) return yielded();
                         int nextBound = constraints.get(boundCursor++).upperBound(host.owner(), recipe, bound);
@@ -1366,7 +1366,7 @@ public final class RecipeScanner {
                 captured.requirePersistenceBoundary();
                 if (captured.host() != host)
                     throw new IllegalStateException("Work slot lost its process ownership");
-                preflight.running.add(captured.recipe().id());
+                if (mode == ControllerMode.LEGACY) preflight.running.add(captured.recipe().id());
                 preflight.active++;
             }
             if (preflight.capacity != null && !preflight.capacity.current()) preflight.capacity = null;

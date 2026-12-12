@@ -421,7 +421,7 @@ class RecipeScannerGenerationTest {
     }
 
     @Test
-    void replacementFromTheLastOwnerPermissionCannotPassTheFinalDefinitionCheck() {
+    void replacementFromOwnerPermissionAfterCapacityCannotPassTheFinalDefinitionCheck() {
         for (boolean budgeted : List.of(false, true)) {
             var old = recipe("final_owner_gate");
             var next = recipe("final_owner_gate");
@@ -429,11 +429,10 @@ class RecipeScannerGenerationTest {
             boolean[] created = {false};
             boolean[] finalCapacity = {false};
             boolean[] published = {false};
-            int[] ownerChecks = {0};
             var owner = new MachineInstance() {
                 @Override
                 public boolean recipeWorkAllowed() {
-                    if (finalCapacity[0] && ++ownerChecks[0] == 3) {
+                    if (finalCapacity[0] && !published[0]) {
                         published[0] = true;
                         replace(registry, next, "v2");
                     }
@@ -469,7 +468,7 @@ class RecipeScannerGenerationTest {
                 if (!attempt.finished()) complete(attempt);
             } else scanner.scan(LIMITS);
             assertTrue(created[0]);
-            assertTrue(published[0], "Publish in the last owner gate after the candidate's final capacity capture");
+            assertTrue(published[0], "Publish during owner authorization after the candidate's final capacity capture");
             assertTrue(host.activeProcesses().isEmpty(), "An earlier generation check cannot authorize a later owner callback");
             assertEquals(RecipeScanner.Status.ADMITTED, scanner.scan(LIMITS).status());
             assertSame(next, host.activeProcesses().getFirst().recipe());

@@ -138,7 +138,10 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         }
 
         public Text scoped(List<Text> scope) {
-            var combined = new ObjectArrayList<>(scope);
+            if (scope.isEmpty()) return this;
+            if (context.isEmpty()) return new Text(text, arguments, scope, energy);
+            var combined = new ObjectArrayList<Text>(scope.size() + context.size());
+            combined.addAll(scope);
             combined.addAll(context);
             return new Text(text, arguments, combined, energy);
         }
@@ -177,10 +180,16 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             this.candidates = candidates;
         }
 
+        private List<Text> withDetails(Text[] details) {
+            if (details.length == 0) return scope;
+            var combined = new ObjectArrayList<Text>(scope.size() + details.length);
+            combined.addAll(scope);
+            combined.addElements(scope.size(), details);
+            return combined;
+        }
+
         public Builder scoped(Text... explanation) {
-            var nested = new ObjectArrayList<>(scope);
-            nested.addAll(ObjectArrayList.of(explanation));
-            return new Builder(resources, information, bloodMagic, starlight, environment, nested, chance, candidates);
+            return new Builder(resources, information, bloodMagic, starlight, environment, withDetails(explanation), chance, candidates);
         }
 
         public Builder chance(double percent, boolean attributeDriven) {
@@ -192,9 +201,7 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         }
 
         public void resource(GenericStack stack, Role role, Text... details) {
-            var explanation = new ObjectArrayList<>(scope);
-            explanation.addAll(ObjectArrayList.of(details));
-            resources.add(new Resource(stack, role, explanation, chance, candidates));
+            resources.add(new Resource(stack, role, withDetails(details), chance, candidates));
         }
 
         public void information(Text line) {
@@ -211,12 +218,20 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         }
 
         public void bloodMagic(BloodMagic resource) {
+            if (scope.isEmpty()) {
+                bloodMagic.add(resource);
+                return;
+            }
             var context = new ObjectArrayList<>(scope);
             context.addAll(resource.context());
             bloodMagic.add(new BloodMagic(resource.willType(), resource.role(), resource.amount(), resource.perTick(), resource.limit(), context));
         }
 
         public void starlight(Starlight ingredient) {
+            if (scope.isEmpty()) {
+                starlight.add(ingredient);
+                return;
+            }
             var context = new ObjectArrayList<>(scope);
             context.addAll(ingredient.context());
             starlight.add(new Starlight(ingredient.role(), ingredient.amount(), context));

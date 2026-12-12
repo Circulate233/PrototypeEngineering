@@ -32,7 +32,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class FixedIoScanConstraint implements RecipeParallelismConstraint {
     private static boolean sharedResourceContext(MachineHatches hatches) {
-        var sources = new ReferenceOpenHashSet<StorageContext>();
+        var sources = new ReferenceOpenHashSet<StorageContext>(hatches.resources().size());
         var elements4 = hatches.resources();
         for (int index4 = 0; index4 < elements4.size(); index4++) {
             var hatch = elements4.get(index4);
@@ -60,7 +60,7 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
     }
 
     private static boolean sharedEnergyContext(MachineHatches hatches) {
-        var sources = new ReferenceOpenHashSet<StorageContext>();
+        var sources = new ReferenceOpenHashSet<StorageContext>(hatches.energyInputs().size());
         var elements = hatches.energyInputs();
         for (int index = 0; index < elements.size(); index++) {
             var input = elements.get(index);
@@ -93,8 +93,8 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                 return ProcessResult.SUCCESS;
             }
         }
-        var resources = Io.EMPTY;
-        var energy = Io.EMPTY;
+        var resources = new Io();
+        var energy = new Io();
         var overlays = process.components().get(RecipeOverlays.TYPE);
         var elements6 = process.orderedRequirements();
         for (int index6 = 0; index6 < elements6.size(); index6++) {
@@ -106,12 +106,10 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                     || !payload.fuzzyInputs().isEmpty() || !payload.dynamicInputs().isEmpty()) {
                     return ProcessResult.SUCCESS;
                 }
-                resources = resources.merge(new Io(!payload.inputs().isEmpty(), !payload.inputsPerTick().isEmpty(),
-                    !payload.outputsPerTick().isEmpty(), !payload.outputs().isEmpty()));
+                resources.include(payload);
             } else if (requirement.type() == RecipeRequirements.ENERGY) {
                 var payload = (EnergyRequirement) effective.payload();
-                energy = energy.merge(new Io(payload.input() > 0, payload.inputPerTick() > 0,
-                    payload.outputPerTick() > 0, payload.output() > 0));
+                energy.include(payload);
             } else {
                 // Earlier requirements may change later IO, attributes or process-local state.
                 return ProcessResult.SUCCESS;
@@ -140,14 +138,14 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
 
     private static final class FixedCheck implements Check {
         private final RecipeProcess process;
-        private final ReferenceOpenHashSet<StorageContext> resourceInputs = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<StorageContext> energyInputs = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<StorageContext> resourceInputs;
+        private ReferenceOpenHashSet<StorageContext> energyInputs;
         private List<ComponentMap.SavedBinding<RecipeProcess, ?>> bindings;
         private ComponentMap<RecipeProcess>.BindingCapture bindingCapture;
         private int bindingCursor;
         private int requirementCursor;
-        private Io resources = Io.EMPTY;
-        private Io energy = Io.EMPTY;
+        private final Io resources = new Io();
+        private final Io energy = new Io();
         private boolean ticks;
         private boolean checkTick;
         private boolean checkEnd;
@@ -214,12 +212,10 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                             phase = 8;
                             return true;
                         }
-                        resources = resources.merge(new Io(!payload.inputs().isEmpty(), !payload.inputsPerTick().isEmpty(),
-                            !payload.outputsPerTick().isEmpty(), !payload.outputs().isEmpty()));
+                        resources.include(payload);
                     } else if (requirement.type() == RecipeRequirements.ENERGY) {
                         var payload = (EnergyRequirement) effective.payload();
-                        energy = energy.merge(new Io(payload.input() > 0, payload.inputPerTick() > 0,
-                            payload.outputPerTick() > 0, payload.output() > 0));
+                        energy.include(payload);
                     } else {
                         phase = 8;
                         return true;
@@ -233,27 +229,31 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                     return true;
                 }
                 hatches = process.hatches();
+                if (resources.mayFreeOutput(ticks)) resourceInputs = new ReferenceOpenHashSet<>(hatches.resources().size());
+                if (energy.mayFreeOutput(ticks)) energyInputs = new ReferenceOpenHashSet<>(hatches.energyInputs().size());
                 phase = 2;
             }
             if (phase == 2) {
-                if (resources.mayFreeOutput(ticks)) {
+                if (resourceInputs != null) {
                     while (hatchCursor < hatches.resources().size()) {
                         if (!budget.take()) return false;
                         var hatch = hatches.resources().get(hatchCursor++);
+                        if (!hatch.isValid()) continue;
                         var input = hatch.input();
-                        if (hatch.isValid() && input != null && input.isValid()) resourceInputs.add(input.context());
+                        if (input != null && input.isValid()) resourceInputs.add(input.context());
                     }
                 }
                 hatchCursor = 0;
                 phase = 3;
             }
             if (phase == 3) {
-                if (resources.mayFreeOutput(ticks)) {
+                if (resourceInputs != null) {
                     while (hatchCursor < hatches.resources().size()) {
                         if (!budget.take()) return false;
                         var hatch = hatches.resources().get(hatchCursor++);
+                        if (!hatch.isValid()) continue;
                         var output = hatch.output();
-                        if (hatch.isValid() && output != null && output.isValid() && resourceInputs.contains(output.context())) {
+                        if (output != null && output.isValid() && resourceInputs.contains(output.context())) {
                             sharedResources = true;
                             break;
                         }
@@ -263,7 +263,7 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                 phase = 4;
             }
             if (phase == 4) {
-                if (energy.mayFreeOutput(ticks)) {
+                if (energyInputs != null) {
                     while (hatchCursor < hatches.energyInputs().size()) {
                         if (!budget.take()) return false;
                         var input = hatches.energyInputs().get(hatchCursor++);
@@ -274,7 +274,7 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                 phase = 5;
             }
             if (phase == 5) {
-                if (energy.mayFreeOutput(ticks)) {
+                if (energyInputs != null) {
                     while (hatchCursor < hatches.energyOutputs().size()) {
                         if (!budget.take()) return false;
                         var output = hatches.energyOutputs().get(hatchCursor++);
@@ -358,12 +358,24 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
         }
     }
 
-    private record Io(boolean startInput, boolean tickInput, boolean tickOutput, boolean endOutput) {
-        private static final Io EMPTY = new Io(false, false, false, false);
+    private static final class Io {
+        private boolean startInput;
+        private boolean tickInput;
+        private boolean tickOutput;
+        private boolean endOutput;
 
-        private Io merge(Io other) {
-            return new Io(startInput || other.startInput, tickInput || other.tickInput,
-                tickOutput || other.tickOutput, endOutput || other.endOutput);
+        private void include(ResourceRequirement payload) {
+            startInput |= !payload.inputs().isEmpty();
+            tickInput |= !payload.inputsPerTick().isEmpty();
+            tickOutput |= !payload.outputsPerTick().isEmpty();
+            endOutput |= !payload.outputs().isEmpty();
+        }
+
+        private void include(EnergyRequirement payload) {
+            startInput |= payload.input() > 0;
+            tickInput |= payload.inputPerTick() > 0;
+            tickOutput |= payload.outputPerTick() > 0;
+            endOutput |= payload.output() > 0;
         }
 
         private boolean needsTick() {

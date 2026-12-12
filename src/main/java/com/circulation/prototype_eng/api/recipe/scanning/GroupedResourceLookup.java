@@ -20,13 +20,13 @@ import java.util.function.ToIntFunction;
  * Each inventory group receives a separate lookup; only recipe identities and maxima are merged.
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
-public final class GroupedResourceLookup implements RecipeCandidateIndex.Cursor {
+public sealed class GroupedResourceLookup implements RecipeCandidateIndex.Cursor permits ResourceRecipeIndex.QuantityLookup {
     private final MachineInstance machine;
-    private final Function<ResourceInputGroups.Group, RecipeCandidateIndex.Cursor> factory;
+    private Function<ResourceInputGroups.Group, RecipeCandidateIndex.Cursor> factory;
     private final ToIntFunction<MachineRecipe> priority;
-    private final ObjectArrayList<RecipeCandidateIndex.Cursor> observed = new ObjectArrayList<>();
+    private final ObjectArrayList<RecipeCandidateIndex.Cursor> observed = new ObjectArrayList<>(1);
     private final ObjectArrayList<MachineRecipe> results = new ObjectArrayList<>();
-    private final Int2ObjectAVLTreeMap<MachineRecipe> chosen = new Int2ObjectAVLTreeMap<>();
+    private Int2ObjectAVLTreeMap<MachineRecipe> chosen = new Int2ObjectAVLTreeMap<>();
     private final Reference2IntOpenHashMap<MachineRecipe> limits = new Reference2IntOpenHashMap<>();
     private ResourceInputGroups.Capture capture;
     private RecipeCandidateIndex.Cursor active;
@@ -75,6 +75,9 @@ public final class GroupedResourceLookup implements RecipeCandidateIndex.Cursor 
             if (!budget.take()) return false;
             results.add(ordered.next());
         }
+        factory = null;
+        ordered = null;
+        chosen = null;
         complete = true;
         return true;
     }

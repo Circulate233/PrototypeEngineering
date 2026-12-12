@@ -43,13 +43,13 @@ import java.util.function.LongSupplier;
  */
 public class MachineInstance implements PlannedMachineTask {
     private final ReferenceOpenHashSet<MachineWorkSlots> recipeHosts =
-        new ReferenceOpenHashSet<>();
+        new ReferenceOpenHashSet<>(1);
     private final ReferenceOpenHashSet<RecipeScanner> recipeScanners =
-        new ReferenceOpenHashSet<>();
+        new ReferenceOpenHashSet<>(1);
     private final ReferenceOpenHashSet<RecipeProcess> recipeOccupants =
-        new ReferenceOpenHashSet<>();
+        new ReferenceOpenHashSet<>(1);
     private final Object2IntOpenHashMap<ResourceLocation> recipeThreadCounts =
-        new Object2IntOpenHashMap<>();
+        new Object2IntOpenHashMap<>(1);
     private final ComponentMap<MachineInstance> components = new ComponentMap<>();
     private final MachineAttributes attributes = new MachineAttributes();
     private final MachineTiming timing = new MachineTiming();

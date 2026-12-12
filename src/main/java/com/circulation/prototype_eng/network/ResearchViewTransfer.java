@@ -162,16 +162,30 @@ public final class ResearchViewTransfer {
         }
 
         public void accept(Part part, Consumer<ByteBuf> complete) {
+            if (part.index() == 0 && part.last()) {
+                clear();
+                var data = Unpooled.wrappedBuffer(part.bytes());
+                try {
+                    readView(complete, data);
+                } finally {
+                    data.release();
+                }
+                return;
+            }
             var completed = append(part);
             if (completed == null) return;
-            var data = Unpooled.compositeBuffer(Integer.MAX_VALUE);
+            var data = Unpooled.compositeBuffer(completed.size());
             try {
                 for (int i = 0; i < completed.size(); i++) data.addComponent(true, Unpooled.wrappedBuffer(completed.get(i)));
-                complete.accept(data);
-                if (data.isReadable()) throw new IllegalArgumentException("Trailing bytes in research view");
+                readView(complete, data);
             } finally {
                 data.release();
             }
+        }
+
+        private static void readView(Consumer<ByteBuf> complete, ByteBuf data) {
+            complete.accept(data);
+            if (data.isReadable()) throw new IllegalArgumentException("Trailing bytes in research view");
         }
 
         public void acceptStream(Part part, StreamReader complete) {

@@ -11,7 +11,6 @@ import it.unimi.dsi.fastutil.objects.AbstractObjectList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
@@ -52,19 +51,16 @@ public final class RecipeCatalog {
             if (knownPools.putIfAbsent(pool.id(), pool) != null)
                 throw new IllegalArgumentException("Duplicate catalog pool: " + pool.id());
             var poolRecipes = pool.recipes();
-            var membership = new ReferenceOpenHashSet<MachineRecipe>(pool.recipes().size());
+            var membership = new ReferenceOpenHashSet<MachineRecipe>(poolRecipes.size());
             var groups = new Object2ObjectOpenHashMap<ResourceLocation, List<MachineRecipe>>();
-            var ids = new ObjectLinkedOpenHashSet<ResourceLocation>(pool.recipes().size());
-            var elements = pool.recipes();
-            for (int index3 = 0; index3 < elements.size(); index3++) {
-                var recipe = elements.get(index3);
-                if (!ids.add(recipe.id()))
+            for (int index = 0; index < poolRecipes.size(); index++) {
+                var recipe = poolRecipes.get(index);
+                if (!membership.add(recipe))
                     throw new IllegalArgumentException("Duplicate recipe in pool: " + recipe.id());
                 var previous = canonical.putIfAbsent(recipe.id(), recipe);
                 if (previous != null && previous != recipe)
                     throw new IllegalArgumentException("Different canonical recipes share catalog ID: " + recipe.id());
                 if (previous == null) priority.put(recipe, priority.size());
-                membership.add(recipe);
                 owners.computeIfAbsent(recipe, _ -> new ObjectArrayList<>(2)).add(pool);
                 for (var group : recipe.recipeGroups())
                     groups.computeIfAbsent(group, _ -> new ObjectArrayList<>(6)).add(recipe);
@@ -154,6 +150,7 @@ public final class RecipeCatalog {
     /**
      * Lazy immutable static-ID view, visited by the original work budget.
      */
+    @SuppressWarnings("ReturnOfInnerClass") // Pool resolution is lazy and uses this catalog.
     public List<RecipePool> poolsFor(MachineType type) {
         var ids = type.recipePoolIds();
         return new AbstractObjectList<>() {
@@ -348,14 +345,13 @@ public final class RecipeCatalog {
         private Iterator<ResourceLocation> pendingGroups;
         private boolean groupAccepted;
         private Int2ObjectAVLTreeMap<MachineRecipe> chosen = new Int2ObjectAVLTreeMap<>();
-        private Reference2IntOpenHashMap<MachineRecipe> inventoryBounds = new Reference2IntOpenHashMap<>();
+        private Reference2IntOpenHashMap<MachineRecipe> inventoryBounds;
         private ObjectArrayList<RecipeCandidateIndex.Cursor> poolObserved = new ObjectArrayList<>();
         private Iterator<MachineRecipe> scopeIterator;
-        private ObjectArrayList<MachineRecipe> orderedScope = new ObjectArrayList<>();
-        private List<MachineRecipe> scope;
-        private Reference2IntOpenHashMap<MachineRecipe> agreements = new Reference2IntOpenHashMap<>();
+        private ObjectArrayList<MachineRecipe> scope;
+        private Reference2IntOpenHashMap<MachineRecipe> agreements;
         private ObjectArrayList<RecipeCandidateIndex.Cursor> observed = new ObjectArrayList<>();
-        private ObjectArrayList<MachineRecipe> result = new ObjectArrayList<>();
+        private ObjectArrayList<MachineRecipe> result;
         private ReferenceOpenHashSet<MachineRecipe> accepted;
         private RecipeCandidateIndex.Cursor lookup;
         private Iterator<MachineRecipe> opinion;
@@ -445,10 +441,14 @@ public final class RecipeCatalog {
                                 groupAccepted = groups.contains(pendingGroups.next());
                             }
                             if (groupAccepted) {
-                                chosen.put(priority.getInt(pendingRecipe), pendingRecipe);
+                                var previous = chosen.put(priority.getInt(pendingRecipe), pendingRecipe);
                                 int bound = poolLookup == null ? Integer.MAX_VALUE : poolLookup.inputParallelismLimit(pendingRecipe);
                                 if (bound < 1) throw new IllegalArgumentException("Invalid pool input ceiling");
-                                inventoryBounds.put(pendingRecipe, Math.max(inventoryBounds.getOrDefault(pendingRecipe, 0), bound));
+                                if (previous != null) bound = Math.max(inputParallelismLimitOf(pendingRecipe), bound);
+                                if (bound < Integer.MAX_VALUE) {
+                                    if (inventoryBounds == null) inventoryBounds = new Reference2IntOpenHashMap<>();
+                                    inventoryBounds.put(pendingRecipe, bound);
+                                } else if (previous != null && inventoryBounds != null) inventoryBounds.removeInt(pendingRecipe);
                             }
                             pendingRecipe = null;
                         }
@@ -456,16 +456,18 @@ public final class RecipeCatalog {
                         poolLookup = null;
                         poolMembers = null;
                     }
+                    scope = new ObjectArrayList<>(chosen.size());
                     scopeIterator = chosen.values().iterator();
                     phase = 3;
                 }
                 if (phase == 3) {
                     while (scopeIterator.hasNext()) {
                         if (!budget.take()) return false;
-                        orderedScope.add(scopeIterator.next());
+                        scope.add(scopeIterator.next());
                     }
-                    scope = orderedScope;
+                    scopeIterator = null;
                     phase = scope.isEmpty() ? 6 : 4;
+                    if (scope.isEmpty()) result = scope;
                 }
                 if (phase == 4) {
                     while (indexCursor < indexes.size()) {
@@ -487,7 +489,7 @@ public final class RecipeCatalog {
                                 indexCursor++;
                                 continue;
                             }
-                            opinions++;
+                            if (opinions++ == 0) agreements = new Reference2IntOpenHashMap<>();
                             opinion = values.iterator();
                             accepted = new ReferenceOpenHashSet<>();
                         }
@@ -499,10 +501,17 @@ public final class RecipeCatalog {
                             if (accepted.add(candidate)) agreements.addTo(candidate, 1);
                         }
                         opinion = null;
+                        accepted = null;
                         lookup = null;
                         indexCursor++;
                     }
-                    phase = 5;
+                    if (opinions == 0) {
+                        result = scope;
+                        phase = 6;
+                    } else {
+                        result = new ObjectArrayList<>(agreements.size());
+                        phase = 5;
+                    }
                 }
                 if (phase == 5) {
                     while (outputCursor < scope.size()) {
@@ -513,7 +522,12 @@ public final class RecipeCatalog {
                     phase = 6;
                 }
                 if (phase == 6) {
-                    if (finalValidation == null) finalValidation = beginValidation();
+                    if (finalValidation == null) {
+                        chosen = null;
+                        scope = null;
+                        agreements = null;
+                        finalValidation = beginValidation();
+                    }
                     if (!finalValidation.advance(budget) || !finalValidation.current()) return false;
                     phase = 7;
                     return true;
@@ -586,7 +600,7 @@ public final class RecipeCatalog {
          * Keep selected pools/groups, but recapture both pool strategies and external live indexes.
          */
         public void restartLiveIndexes() {
-            inventoryBounds = new Reference2IntOpenHashMap<>();
+            inventoryBounds = null;
             if (phase < 2) return;
             poolIndex = 0;
             pool = null;
@@ -600,11 +614,10 @@ public final class RecipeCatalog {
             chosen = new Int2ObjectAVLTreeMap<>();
             poolObserved = new ObjectArrayList<>();
             scopeIterator = null;
-            orderedScope = new ObjectArrayList<>();
             scope = null;
-            agreements = new Reference2IntOpenHashMap<>();
+            agreements = null;
             observed = new ObjectArrayList<>();
-            result = new ObjectArrayList<>();
+            result = null;
             accepted = null;
             lookup = null;
             opinion = null;
@@ -626,7 +639,11 @@ public final class RecipeCatalog {
          */
         public int inputParallelismLimit(MachineRecipe recipe) {
             if (phase != 7 || !current()) throw new IllegalStateException("Candidate pass is incomplete or stale");
-            return inventoryBounds.getOrDefault(recipe, Integer.MAX_VALUE);
+            return inputParallelismLimitOf(recipe);
+        }
+
+        private int inputParallelismLimitOf(MachineRecipe recipe) {
+            return inventoryBounds == null ? Integer.MAX_VALUE : inventoryBounds.getOrDefault(recipe, Integer.MAX_VALUE);
         }
     }
 }

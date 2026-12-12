@@ -25,13 +25,13 @@ import java.util.Set;
  */
 public final class ComponentMap<E> {
     private final TopologicalComponentMap<ComponentType<E, ?>, Binding<E, ?>> components = new TopologicalComponentMap<>();
-    private final Object2ObjectOpenHashMap<ResourceLocation, ComponentType<E, ?>> types = new Object2ObjectOpenHashMap<>();
-    private long dispatchRevision = -1;
+    private final Object2ObjectOpenHashMap<ResourceLocation, ComponentType<E, ?>> types = new Object2ObjectOpenHashMap<>(1);
+    private long dispatchRevision;
     private List<TickEntry<E, ?>> dispatch = ObjectLists.emptyList();
-    private long graphValidatedRevision = -1;
-    private long assemblyCapturedRevision = -1;
+    private long graphValidatedRevision;
+    private long assemblyCapturedRevision;
     private List<SavedBinding<E, ?>> frozenAssembly = ObjectLists.emptyList();
-    private long orderedBindingsRevision = -1;
+    private long orderedBindingsRevision;
     private List<SavedBinding<E, ?>> frozenOrderedBindings = ObjectLists.emptyList();
 
     /**

@@ -234,7 +234,7 @@ public final class StructurePredicates {
                     if (complete()) return true;
                     if (!baseDeclared) {
                         if (!work.take()) return false;
-                        plan.area(StructureBounds.at(position));
+                        plan.point(position);
                         baseDeclared = true;
                     }
                     while (true) {
@@ -249,7 +249,7 @@ public final class StructurePredicates {
                         var actual = StructurePattern.add(origin, rotation.apply(locations.get(offsetIndex)));
                         if (!areaDeclared) {
                             if (!work.take()) return false;
-                            plan.area(StructureBounds.at(actual));
+                            plan.point(actual);
                             areaDeclared = true;
                         }
                         while (queryIndex < queries.size()) {

@@ -27,7 +27,7 @@ public final class MachineAttributes {
     private final double defaultBase;
     private final AttributeEpoch epoch;
     private volatile Object localMarker = new Object();
-    private Object2ObjectLinkedOpenHashMap<ResourceLocation, LocalState> local = new Object2ObjectLinkedOpenHashMap<>();
+    private Object2ObjectLinkedOpenHashMap<ResourceLocation, LocalState> local = new Object2ObjectLinkedOpenHashMap<>(1);
 
     /**
      * Root attributes use zero as the base when only modifiers exist.
@@ -284,7 +284,7 @@ public final class MachineAttributes {
     }
 
     private static final class LocalState {
-        private final Object2ObjectLinkedOpenHashMap<String, AttributeModifier> modifiers = new Object2ObjectLinkedOpenHashMap<>();
+        private final Object2ObjectLinkedOpenHashMap<String, AttributeModifier> modifiers = new Object2ObjectLinkedOpenHashMap<>(1);
         private double baseOverride = Double.NaN;
         private boolean inheritModifiers = true;
     }
@@ -292,11 +292,10 @@ public final class MachineAttributes {
     public final class ValueCapture {
         private final ResourceLocation id;
         private final double fallback;
-        private final Object capturedLocal = localMarker;
-        private final ObjectArrayList<LayerValue> layers = new ObjectArrayList<>();
-        private final Object2ObjectLinkedOpenHashMap<String, AttributeModifier> modifiers = new Object2ObjectLinkedOpenHashMap<>();
+        private final ObjectArrayList<LayerValue> layers = new ObjectArrayList<>(2);
+        private Object2ObjectLinkedOpenHashMap<String, AttributeModifier> modifiers;
         private MachineAttributes next = MachineAttributes.this;
-        private Object nextMarker = capturedLocal;
+        private Object nextMarker = localMarker;
         private Iterator<Map.Entry<String, AttributeModifier>> entries;
         private Iterator<AttributeModifier> applying;
         private int phase;
@@ -320,7 +319,7 @@ public final class MachineAttributes {
                 if (!budget.take()) return false;
                 var attributes = next;
                 var state = attributes.local.get(id);
-                layers.add(new LayerValue(attributes, state, attributes.localMarker));
+                layers.add(new LayerValue(attributes, state, nextMarker));
                 if (state != null) {
                     defined = true;
                     if (!baseFound && !Double.isNaN(state.baseOverride)) {
@@ -345,10 +344,11 @@ public final class MachineAttributes {
                 if (entries == null) {
                     if (!budget.take()) return false;
                     var state = layers.get(layer).state;
-                    if (state == null) {
+                    if (state == null || state.modifiers.isEmpty()) {
                         layer--;
                         continue;
                     }
+                    if (modifiers == null) modifiers = new Object2ObjectLinkedOpenHashMap<>(state.modifiers.size());
                     entries = state.modifiers.entrySet().iterator();
                 }
                 while (entries.hasNext()) {
@@ -363,7 +363,7 @@ public final class MachineAttributes {
                 result = base;
                 phase = 2;
             }
-            while (phase == 2 && operation < AttributeModifier.Operation.VALUES.length) {
+            while (modifiers != null && operation < AttributeModifier.Operation.VALUES.length) {
                 if (applying == null) applying = modifiers.values().iterator();
                 while (applying.hasNext()) {
                     if (!budget.take()) return false;
@@ -388,7 +388,6 @@ public final class MachineAttributes {
          * may independently advance their own recipe work without invalidating this value.
          */
         public boolean current() {
-            if (capturedLocal != localMarker) return false;
             if (next != null && nextMarker != next.localMarker) return false;
             for (int index = 0; index < layers.size(); index++) {
                 var captured = layers.get(index);

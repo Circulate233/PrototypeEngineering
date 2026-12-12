@@ -25,8 +25,8 @@ import java.util.Set;
  * safe for concurrent mutation. Schedulers must transfer ownership at their join boundaries.
  */
 public final class TopologicalComponentMap<K, C> {
-    private final Object2ObjectLinkedOpenHashMap<K, Node<K, C>> nodes = new Object2ObjectLinkedOpenHashMap<>();
-    private final Object2ObjectOpenHashMap<K, ObjectLinkedOpenHashSet<K>> pending = new Object2ObjectOpenHashMap<>();
+    private final Object2ObjectLinkedOpenHashMap<K, Node<K, C>> nodes = new Object2ObjectLinkedOpenHashMap<>(1);
+    private final Object2ObjectOpenHashMap<K, ObjectLinkedOpenHashSet<K>> pending = new Object2ObjectOpenHashMap<>(1);
     private List<Node<K, C>> cached = ObjectLists.emptyList();
     private long revision;
     private long cachedRevision;
@@ -67,8 +67,8 @@ public final class TopologicalComponentMap<K, C> {
      * Replaces this node's own dependencies; incoming dependencies remain attached to its key.
      */
     public void add(K key, C component, Collection<? extends K> dependencies) {
-        var merged = new ObjectLinkedOpenHashSet<K>(dependencies);
         var waiting = pending.get(key);
+        Set<K> merged = dependencies.isEmpty() && waiting == null ? Set.of() : new ObjectLinkedOpenHashSet<>(dependencies);
         if (waiting != null) {
             merged.addAll(waiting);
         }
@@ -84,12 +84,12 @@ public final class TopologicalComponentMap<K, C> {
      */
     @Nullable
     PreparedNode<K, C> prepareAdd(K key, C component, Collection<? extends K> dependencies, RecipeWorkBudget work) {
-        var merged = new ObjectLinkedOpenHashSet<K>(dependencies.size());
+        var waiting = pending.get(key);
+        Set<K> merged = dependencies.isEmpty() && waiting == null ? Set.of() : new ObjectLinkedOpenHashSet<>(dependencies.size());
         for (var dependency : dependencies) {
             if (!work.take()) return null;
             merged.add(dependency);
         }
-        var waiting = pending.get(key);
         if (waiting != null) {
             for (var dependency : waiting) {
                 if (!work.take()) return null;

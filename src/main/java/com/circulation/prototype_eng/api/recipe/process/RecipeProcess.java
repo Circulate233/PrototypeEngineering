@@ -46,6 +46,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -76,12 +77,10 @@ public final class RecipeProcess {
     private final ProbabilityTuning probabilityTuning;
     @Nullable
     private final MachineHatches materialHatches;
-    private final ObjectArrayList<ResourceRecipeObserver> resourceObservers = new ObjectArrayList<>();
-    private final ReferenceOpenHashSet<Object> resourceObserverIdentities = new ReferenceOpenHashSet<>();
+    private Reference2ObjectLinkedOpenHashMap<Object, ResourceRecipeObserver> resourceObservers;
     private final ComponentMap<RecipeProcess> components = new ComponentMap<>();
     private final MachineAttributes attributes;
-    private final Object2ObjectOpenHashMap<PureFactPath, RecipePureComputation> pureFacts =
-        new Object2ObjectOpenHashMap<>();
+    private Object2ObjectOpenHashMap<PureFactPath, RecipePureComputation> pureFacts;
     private @Nullable RecipeDefinitionIndex definitionIndex;
     private UUID identity = UUID.randomUUID();
     private @Nullable ResourceInputGroup selectedInputGroup;
@@ -325,32 +324,38 @@ public final class RecipeProcess {
      * Process-local, unsaved pure facts. Callers must independently prove every frozen input equal.
      */
     public @Nullable RecipePureComputation pureFacts(RecipeStage stage) {
-        return pureFacts.get(new PureFactPath(requirementPath(), stage));
+        var path = requirementPath();
+        return pureFacts == null ? null : pureFacts.get(new PureFactPath(path, stage));
     }
 
     /**
      * Transfers cached mutable facts out before a new input proof or worker can touch them.
      */
     public @Nullable RecipePureComputation takePureFacts(RecipeStage stage) {
-        return pureFacts.remove(new PureFactPath(requirementPath(), stage));
+        var path = requirementPath();
+        return pureFacts == null ? null : pureFacts.remove(new PureFactPath(path, stage));
     }
 
     /**
      * Only owner publication after actual worker exit; never stores a preparation binding or token.
      */
     public void retainPureFacts(RecipeStage stage, RecipePureComputation computation) {
-        pureFacts.put(new PureFactPath(requirementPath(), stage), computation);
+        var path = new PureFactPath(requirementPath(), stage);
+        if (pureFacts == null) pureFacts = new Object2ObjectOpenHashMap<>(2);
+        pureFacts.put(path, computation);
     }
 
     public void clearPureFacts() {
-        pureFacts.clear();
+        pureFacts = null;
     }
 
     /**
      * Withdraw mutable facts before dispatch; only an accepted quiescent Success may republish.
      */
     public void withdrawPureFacts(RecipeStage stage, RecipePureComputation expected) {
-        var path = new PureFactPath(requirementPath(), stage);
+        var current = requirementPath();
+        if (pureFacts == null) return;
+        var path = new PureFactPath(current, stage);
         if (pureFacts.get(path) == expected) pureFacts.remove(path);
     }
 
@@ -450,15 +455,16 @@ public final class RecipeProcess {
     }
 
     private void notifyResourceObservers(Consumer<ResourceRecipeObserver> callback) {
-        var elements11 = hatches().resources();
-        for (int index11 = 0; index11 < elements11.size(); index11++) {
-            var hatch = elements11.get(index11);
-            if (hatch instanceof ResourceRecipeObserver observer && resourceObserverIdentities.add(observer.observerIdentity()))
-                resourceObservers.add(observer);
+        var resources = hatches().resources();
+        for (int index = 0; index < resources.size(); index++) {
+            var observer = ResourceInputReceipts.observer(resources.get(index));
+            if (observer == null) continue;
+            if (resourceObservers == null) resourceObservers = new Reference2ObjectLinkedOpenHashMap<>(1);
+            resourceObservers.putIfAbsent(observer.observerIdentity(), observer);
         }
+        if (resourceObservers == null) return;
         Throwable failure = null;
-        for (int index2 = 0; index2 < resourceObservers.size(); index2++) {
-            var observer = resourceObservers.get(index2);
+        for (var observer : resourceObservers.values()) {
             try {
                 callback.accept(observer);
             } catch (RuntimeException | Error observed) {

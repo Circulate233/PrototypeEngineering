@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.scheduler.planned;
 
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
@@ -8,11 +7,10 @@ import java.util.function.Consumer;
 
 /**
  * Cooperative cancellation with one retained reason and independently removable registrations.
- * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class PlannedCancellationToken {
     private final Object cancellationLock = new Object();
-    private final ObjectLinkedOpenHashSet<Registration> registrations = new ObjectLinkedOpenHashSet<>();
+    private @Nullable ObjectLinkedOpenHashSet<Registration> registrations;
     @Nullable
     private volatile Reason cancellationReason;
 
@@ -20,18 +18,18 @@ public final class PlannedCancellationToken {
      * Claims all current registrations once; every callback runs outside the registration lock.
      */
     public boolean cancel(Reason reason) {
-        ObjectArrayList<Registration> callbacks;
+        ObjectLinkedOpenHashSet<Registration> callbacks;
         synchronized (cancellationLock) {
             if (cancellationReason != null) {
                 return false;
             }
-            callbacks = new ObjectArrayList<>(registrations);
             cancellationReason = reason;
-            registrations.clear();
+            callbacks = registrations;
+            registrations = null;
         }
+        if (callbacks == null) return true;
         Throwable firstFailure = null;
-        for (int index = 0; index < callbacks.size(); index++) {
-            var registration = callbacks.get(index);
+        for (var registration : callbacks) {
             try {
                 registration.handler.accept(reason);
             } catch (Throwable failure) {
@@ -71,6 +69,7 @@ public final class PlannedCancellationToken {
         synchronized (cancellationLock) {
             currentReason = cancellationReason;
             if (currentReason == null) {
+                if (registrations == null) registrations = new ObjectLinkedOpenHashSet<>(1);
                 registrations.add(registration);
             }
         }
@@ -114,7 +113,7 @@ public final class PlannedCancellationToken {
         @Override
         public void close() {
             synchronized (token.cancellationLock) {
-                token.registrations.remove(this);
+                if (token.registrations != null) token.registrations.remove(this);
             }
         }
     }

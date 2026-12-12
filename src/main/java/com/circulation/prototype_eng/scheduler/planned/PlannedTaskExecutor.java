@@ -5,7 +5,7 @@ import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationTo
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
-import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -113,12 +113,9 @@ public final class PlannedTaskExecutor {
      */
     public <T> Batch<T> runPrepare(List<Job<T>> jobs, PlannedDeadline deadline,
                                    Consumer<Batch<T>> beforeDispatch) {
-        var dispatches = new ObjectArrayList<Dispatch<T>>(jobs.size());
-        for (int index2 = 0; index2 < jobs.size(); index2++) {
-            var job = jobs.get(index2);
-            dispatches.add(new Dispatch<>(workers, job));
-        }
-        return run(dispatches, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS);
+        var entries = new ObjectArrayList<Entry<T>>(jobs.size());
+        for (int i = 0; i < jobs.size(); i++) entries.add(new Entry<>(workers, jobs.get(i)));
+        return run(entries, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS);
     }
 
     /**
@@ -136,101 +133,70 @@ public final class PlannedTaskExecutor {
      */
     public <T> Batch<T> runOnSourceLanes(List<SourceJob<T>> jobs, PlannedDeadline deadline,
                                          Consumer<Batch<T>> beforeDispatch) {
-        var dispatches = new ObjectArrayList<Dispatch<T>>(jobs.size());
-        for (int index4 = 0; index4 < jobs.size(); index4++) {
-            var job = jobs.get(index4);
-            dispatches.add(new Dispatch<>(mode == DispatchMode.SYNCHRONOUS ? null : sourceLanes[laneIndex(job.affinity())], job.job()));
+        var entries = new ObjectArrayList<Entry<T>>(jobs.size());
+        for (int i = 0; i < jobs.size(); i++) {
+            var source = jobs.get(i);
+            var lane = mode == DispatchMode.ASYNC ? sourceLanes[laneIndex(source.affinity())] : null;
+            entries.add(new Entry<>(lane, source.job()));
         }
-        return run(dispatches, deadline, beforeDispatch, mode != DispatchMode.ASYNC);
+        return run(entries, deadline, beforeDispatch, mode != DispatchMode.ASYNC);
     }
 
     @SuppressWarnings("DataFlowIssue")
-    private <T> Batch<T> run(ObjectList<Dispatch<T>> dispatches, PlannedDeadline deadline,
+    private <T> Batch<T> run(ObjectList<Entry<T>> entries, PlannedDeadline deadline,
                              Consumer<Batch<T>> beforeDispatch, boolean synchronous) {
-        var batch = new Batch<>(dispatches, deadline, nanoTime, synchronous);
-        var registrations = new ObjectArrayList<PlannedCancellationToken.Registration>();
-        var tokens = new ReferenceOpenHashSet<PlannedCancellationToken>();
+        var batch = new Batch<>(entries, deadline, nanoTime, synchronous);
+        Reference2ObjectOpenHashMap<PlannedCancellationToken, PlannedCancellationToken.Registration> otherRegistrations = null;
         boolean interrupted = Thread.interrupted();
-        Throwable primary = null;
         try {
             beforeDispatch.accept(batch);
             if (interrupted) {
                 batch.stop(Reason.INTERRUPTED);
             }
-            for (int index6 = 0; index6 < dispatches.size(); index6++) {
-                var dispatch = dispatches.get(index6);
-                var token = dispatch.job.cancellation();
-                if (token != null && tokens.add(token)) {
-                    registrations.add(token.onCancel(batch::stop));
+            int first = 0;
+            while (first < entries.size() && entries.get(first).job.cancellation() == null) first++;
+            var token = first == entries.size() ? null : entries.get(first).job.cancellation();
+            try (var _ = token == null ? null : token.onCancel(batch::stop)) {
+                for (int i = first + 1; i < entries.size(); i++) {
+                    var other = entries.get(i).job.cancellation();
+                    if (other == null || other == token) continue;
+                    if (otherRegistrations == null) otherRegistrations = new Reference2ObjectOpenHashMap<>(2);
+                    if (!otherRegistrations.containsKey(other)) otherRegistrations.put(other, other.onCancel(batch::stop));
                 }
-            }
-            for (int index9 = 0; index9 < batch.entries.size(); index9++) {
-                var entry = batch.entries.get(index9);
-                if (!batch.accept(entry)) {
-                    if (batch.stopReason() != null) break;
-                    continue;
+                for (int index9 = 0; index9 < batch.entries.size(); index9++) {
+                    var entry = batch.entries.get(index9);
+                    if (!batch.accept(entry)) {
+                        if (batch.stopReason() != null) break;
+                        continue;
+                    }
+                    try {
+                        if (synchronous) {
+                            batch.execute(entry);
+                            if (Thread.interrupted()) {
+                                interrupted = true;
+                                batch.stop(Reason.INTERRUPTED);
+                            }
+                        } else entry.executor.execute(() -> batch.execute(entry));
+                    } catch (RuntimeException | Error failure) {
+                        batch.rejected(entry, failure);
+                    }
                 }
                 try {
-                    if (synchronous) {
-                        batch.execute(entry);
-                        if (Thread.interrupted()) {
-                            interrupted = true;
-                            batch.stop(Reason.INTERRUPTED);
-                        }
-                    } else entry.executor.execute(() -> batch.execute(entry));
-                } catch (RuntimeException | Error failure) {
-                    batch.rejected(entry, failure);
+                    batch.awaitTerminal();
+                } catch (InterruptedException failure) {
+                    interrupted = true;
+                    batch.stop(Reason.INTERRUPTED);
                 }
+                batch.freezeResults();
             }
-            try {
-                batch.awaitTerminal();
-            } catch (InterruptedException failure) {
-                interrupted = true;
-                batch.stop(Reason.INTERRUPTED);
-            }
-            batch.freezeResults();
         } catch (RuntimeException | Error failure) {
-            primary = failure;
             batch.abort(failure);
+            throw failure;
         } finally {
-            Throwable cleanup = null;
-            for (int index1 = 0; index1 < registrations.size(); index1++) {
-                var registration = registrations.get(index1);
-                try {
-                    registration.close();
-                } catch (RuntimeException | Error failure) {
-                    if (cleanup == null) {
-                        cleanup = failure;
-                    } else {
-                        Batch.suppress(cleanup, failure);
-                    }
-                }
+            if (otherRegistrations != null) {
+                for (var registration : otherRegistrations.values()) registration.close();
             }
-            if (interrupted) {
-                try {
-                    Thread.currentThread().interrupt();
-                } catch (RuntimeException | Error failure) {
-                    if (cleanup == null) {
-                        cleanup = failure;
-                    } else {
-                        Batch.suppress(cleanup, failure);
-                    }
-                }
-            }
-            if (cleanup != null) {
-                if (primary != null) {
-                    Batch.suppress(primary, cleanup);
-                } else {
-                    batch.abort(cleanup);
-                    primary = cleanup;
-                }
-            }
-        }
-        if (primary instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        if (primary instanceof Error error) {
-            throw error;
+            if (interrupted) Thread.currentThread().interrupt();
         }
         return batch;
     }
@@ -301,20 +267,21 @@ public final class PlannedTaskExecutor {
         private int unfinished;
         private int runningOrEligible;
         @Nullable
-        private Reason stopReason;
+        private volatile Reason stopReason;
         @Nullable
-        private ObjectList<Result<T>> results;
+        private volatile ObjectList<Result<T>> results;
 
-        private Batch(ObjectList<Dispatch<T>> dispatches, PlannedDeadline deadline, LongSupplier nanoTime, boolean synchronous) {
+        private Batch(ObjectList<Entry<T>> entries, PlannedDeadline deadline, LongSupplier nanoTime, boolean synchronous) {
             this.deadline = deadline;
             this.nanoTime = nanoTime;
             this.synchronous = synchronous;
-            this.entries = new ObjectArrayList<>(dispatches.size());
+            this.entries = entries;
             boolean individual = false;
-            for (int index5 = 0; index5 < dispatches.size(); index5++) {
-                var dispatch = dispatches.get(index5);
-                entries.add(new Entry<>(dispatch.executor, dispatch.job.action(), dispatch.job.deadline()));
-                individual |= dispatch.job.deadline() != null;
+            for (int i = 0; i < entries.size(); i++) {
+                if (entries.get(i).job.deadline() != null) {
+                    individual = true;
+                    break;
+                }
             }
             individualDeadlines = individual;
             unfinished = entries.size();
@@ -382,7 +349,7 @@ public final class PlannedTaskExecutor {
                 if (stopReason != null) {
                     return false;
                 }
-                if (entry.deadline != null && entry.deadline.expired(nanoTime.getAsLong())) {
+                if (entry.job.deadline() != null && entry.job.deadline().expired(nanoTime.getAsLong())) {
                     stopEntryLocked(entry, Reason.WORKER_TIMEOUT);
                     return false;
                 }
@@ -401,7 +368,7 @@ public final class PlannedTaskExecutor {
                         stopLocked(Reason.WORKER_TIMEOUT);
                         return;
                     }
-                    if (entry.deadline != null && entry.deadline.expired(nanoTime.getAsLong())) {
+                    if (entry.job.deadline() != null && entry.job.deadline().expired(nanoTime.getAsLong())) {
                         stopEntryLocked(entry, Reason.WORKER_TIMEOUT);
                         return;
                     }
@@ -420,7 +387,7 @@ public final class PlannedTaskExecutor {
             }
             Result<T> result;
             try {
-                result = new Success<>(entry.action.get());
+                result = new Success<>(entry.job.action().get());
             } catch (Throwable failure) {
                 result = new Failure<>(failure);
             }
@@ -429,7 +396,7 @@ public final class PlannedTaskExecutor {
                     if (entry.result == null && deadline.expired(nanoTime.getAsLong())) {
                         stopLocked(Reason.WORKER_TIMEOUT);
                     }
-                    if (entry.result == null && entry.deadline != null && entry.deadline.expired(nanoTime.getAsLong())) {
+                    if (entry.result == null && entry.job.deadline() != null && entry.job.deadline().expired(nanoTime.getAsLong())) {
                         stopEntryLocked(entry, Reason.WORKER_TIMEOUT);
                     }
                     if (entry.result == null) {
@@ -446,9 +413,7 @@ public final class PlannedTaskExecutor {
                     }
                 } finally {
                     entry.thread = null;
-                    if (entry.stage != Stage.DONE) {
-                        finish(entry);
-                    }
+                    finish(entry);
                 }
             }
         }
@@ -459,9 +424,7 @@ public final class PlannedTaskExecutor {
                 if (entry.result == null) {
                     publish(entry, new Failure<>(failure));
                 }
-                if (entry.stage != Stage.RUNNING && entry.stage != Stage.DONE) {
-                    finish(entry);
-                }
+                if (entry.stage != Stage.RUNNING) finish(entry);
             }
         }
 
@@ -491,8 +454,8 @@ public final class PlannedTaskExecutor {
                     }
                     for (int index7 = 0; index7 < entries.size(); index7++) {
                         var entry = entries.get(index7);
-                        if (entry.result != null || entry.deadline == null) continue;
-                        long local = entry.deadline.remainingNanos(now);
+                        if (entry.result != null || entry.job.deadline() == null) continue;
+                        long local = entry.job.deadline().remainingNanos(now);
                         if (local == 0) stopEntryLocked(entry, Reason.WORKER_TIMEOUT);
                         else remaining = Math.min(remaining, local);
                     }
@@ -582,30 +545,25 @@ public final class PlannedTaskExecutor {
                     var entry = entries.get(index3);
                     copy.add(entry.result);
                 }
+                // Each running wrapper still holds its own entry until physical exit.
+                entries.clear();
                 results = copy;
             }
         }
     }
 
-    private record Dispatch<T>(@Nullable ExecutorService executor, Job<T> job) {
-    }
-
     private static final class Entry<T> {
-        @Nullable
-        private final ExecutorService executor;
-        private final Supplier<? extends T> action;
-        @Nullable
-        private final PlannedDeadline deadline;
+        private final @Nullable ExecutorService executor;
+        private final Job<T> job;
         private Stage stage = Stage.NEW;
         @Nullable
         private Thread thread;
         @Nullable
         private Result<T> result;
 
-        private Entry(@Nullable ExecutorService executor, Supplier<? extends T> action, @Nullable PlannedDeadline deadline) {
+        private Entry(@Nullable ExecutorService executor, Job<T> job) {
             this.executor = executor;
-            this.action = action;
-            this.deadline = deadline;
+            this.job = job;
         }
     }
 }

@@ -364,19 +364,24 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
     /**
      * A private opinion until every view, posting and final current proof has been visited.
      */
-    public final class QuantityLookup implements RecipeCandidateIndex.Cursor {
+    public final class QuantityLookup extends GroupedResourceLookup {
+        private QuantityLookup(MachineInstance machine, Set<ResourceLocation> groups, List<MachineRecipe> scope) {
+            super(machine, order::getInt, group -> new GroupLookup(machine, groups, scope, group.hatches().resources()));
+        }
+    }
+
+    private final class GroupLookup implements RecipeCandidateIndex.Cursor {
         private final MachineInstance machine;
         private final MachineHatches sourceBindings;
         private final List<? extends ResourceHatch> selectedHatches;
-        private final @Nullable GroupedResourceLookup grouped;
         private final Set<ResourceLocation> groups;
-        private final List<MachineRecipe> scope;
-        private final ReferenceOpenHashSet<MachineRecipe> scoped = new ReferenceOpenHashSet<>();
-        private final ReferenceOpenHashSet<MachineRecipe> accepted = new ReferenceOpenHashSet<>();
-        private final Reference2IntOpenHashMap<MachineRecipe> matches = new Reference2IntOpenHashMap<>();
+        private List<MachineRecipe> scope;
+        private ReferenceOpenHashSet<MachineRecipe> scoped = new ReferenceOpenHashSet<>();
+        private ReferenceOpenHashSet<MachineRecipe> accepted = new ReferenceOpenHashSet<>();
+        private Reference2IntOpenHashMap<MachineRecipe> matches;
         private final Reference2IntOpenHashMap<MachineRecipe> ceilings = new Reference2IntOpenHashMap<>();
-        private final Reference2ObjectOpenHashMap<StorageContext, AEKey2LongMap> byContext = new Reference2ObjectOpenHashMap<>();
-        private final AEKey2LongMap available = new AEKey2LongMap.SaturatingOpenHashMap(6);
+        private Reference2ObjectOpenHashMap<StorageContext, AEKey2LongMap> byContext;
+        private AEKey2LongMap available;
         private final ObjectArrayList<CapturedView> captures = new ObjectArrayList<>();
         private final ObjectArrayList<Binding> bindings = new ObjectArrayList<>();
         private final ObjectArrayList<MachineRecipe> result = new ObjectArrayList<>();
@@ -400,24 +405,17 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
         private int phase;
         private boolean stale;
 
-        private QuantityLookup(MachineInstance machine, Set<ResourceLocation> groups, List<MachineRecipe> scope) {
-            this(machine, groups, scope, null);
-        }
-
-        private QuantityLookup(MachineInstance machine, Set<ResourceLocation> groups, List<MachineRecipe> scope,
-                               @Nullable List<? extends ResourceHatch> selectedHatches) {
+        private GroupLookup(MachineInstance machine, Set<ResourceLocation> groups, List<MachineRecipe> scope,
+                            List<? extends ResourceHatch> selectedHatches) {
             this.machine = machine;
             this.groups = groups;
             this.scope = scope;
-            this.sourceBindings = MachineHatches.get(machine);
-            this.selectedHatches = selectedHatches == null ? List.of() : selectedHatches;
-            grouped = selectedHatches == null ? new GroupedResourceLookup(machine, order::getInt,
-                group -> new QuantityLookup(machine, groups, scope, group.hatches().resources())) : null;
+            sourceBindings = MachineHatches.get(machine);
+            this.selectedHatches = selectedHatches;
         }
 
         @Override
         public boolean advance(RecipeWorkBudget budget) {
-            if (grouped != null) return grouped.advance(budget);
             if (phase == 5) return true;
             if (stale) return false;
             while (true) {
@@ -441,12 +439,16 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
                         }
                         scopedRecipe = null;
                     }
+                    scope = null;
+                    recipeGroups = null;
                     phase = required == 0 ? 3 : 1;
                 }
                 if (phase == 1) {
                     if (hatches == null) {
                         if (!budget.take()) return false;
                         hatches = selectedHatches;
+                        available = new AEKey2LongMap.SaturatingOpenHashMap(6);
+                        if (hatches.size() > 1) byContext = new Reference2ObjectOpenHashMap<>(hatches.size());
                     }
                     while (view != null || hatchCursor < hatches.size()) {
                         if (view == null) {
@@ -478,6 +480,10 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
                             long amount = entry.getLongValue();
                             if (amount < 0) throw new IllegalStateException("Negative input availability");
                             if (!postings.containsKey(key)) continue;
+                            if (byContext == null) {
+                                available.addTo(key, amount);
+                                continue;
+                            }
                             var maxima = byContext.computeIfAbsent(view.context, _ -> new AEKey2LongMap.OpenHashMap(6));
                             long previous = maxima.getLong(key);
                             if (amount > previous) {
@@ -489,6 +495,7 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
                         quantities = null;
                         view = null;
                     }
+                    byContext = null;
                     availableEntries = available.object2LongEntrySet().iterator();
                     phase = 2;
                 }
@@ -506,12 +513,18 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
                             if (scoped.contains(posting.recipe()) && availableEntry.getLongValue() >= posting.amount()) {
                                 int bound = RecipeInventoryMatch.limit(availableEntry.getLongValue(), posting.amount(), Integer.MAX_VALUE);
                                 ceilings.put(posting.recipe(), Math.min(ceilings.getOrDefault(posting.recipe(), Integer.MAX_VALUE), bound));
-                                if (matches.addTo(posting.recipe(), 1) + 1 == posting.keys())
-                                    accepted.add(posting.recipe());
+                                if (posting.keys() == 1) accepted.add(posting.recipe());
+                                else {
+                                    if (matches == null) matches = new Reference2IntOpenHashMap<>();
+                                    if (matches.addTo(posting.recipe(), 1) + 1 == posting.keys()) accepted.add(posting.recipe());
+                                }
                             }
                         }
                         availableEntry = null;
                     }
+                    availableEntries = null;
+                    keyPostings = null;
+                    matches = null;
                     phase = 3;
                 }
                 if (phase == 3) {
@@ -520,6 +533,9 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
                         var recipe = canonical.get(outputCursor++);
                         if (accepted.contains(recipe)) result.add(recipe);
                     }
+                    scoped = null;
+                    accepted = null;
+                    available = null;
                     phase = 4;
                 }
                 if (phase == 4) {
@@ -553,14 +569,12 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
 
         @Override
         public boolean current() {
-            if (grouped != null) return grouped.current();
             return !stale;
         }
 
         @Override
         @SuppressWarnings("ReturnOfInnerClass") // Validation retains this lookup's exact quantity observations.
         public RecipeCandidateIndex.Validation beginValidation() {
-            if (grouped != null) return grouped.beginValidation();
             return new RecipeCandidateIndex.Validation() {
                 private final int captureCount = captures.size() - (view != null && quantities == null ? 1 : 0);
                 private final int bindingCount = bindings.size();
@@ -615,14 +629,12 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
 
         @Override
         public @NotNull List<MachineRecipe> result() {
-            if (grouped != null) return grouped.result();
             if (phase != 5 || stale) throw new IllegalStateException("Resource opinion is incomplete or stale");
             return result;
         }
 
         @Override
         public int inputParallelismLimit(MachineRecipe recipe) {
-            if (grouped != null) return grouped.inputParallelismLimit(recipe);
             if (phase != 5 || stale) throw new IllegalStateException("Resource opinion is incomplete or stale");
             return ceilings.getOrDefault(recipe, Integer.MAX_VALUE);
         }

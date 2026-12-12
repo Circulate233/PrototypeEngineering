@@ -2,7 +2,6 @@ package com.circulation.prototype_eng.api.structure;
 
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -62,43 +61,52 @@ public final class StructureReadPlan {
     public static final class Builder {
         private final ObjectOpenHashSet<BlockPos> points = new ObjectOpenHashSet<>();
         private final ObjectArrayList<StructureBounds> ranges = new ObjectArrayList<>();
-        private final ObjectLinkedOpenHashSet<StructureBounds> uniqueAreas = new ObjectLinkedOpenHashSet<>();
+        private final ObjectOpenHashSet<StructureBounds> uniqueRanges = new ObjectOpenHashSet<>(1);
         private final ObjectArrayList<StructureBounds> areas = new ObjectArrayList<>();
-        private final ObjectLinkedOpenHashSet<Read<?>> uniqueReads = new ObjectLinkedOpenHashSet<>();
+        private final ObjectOpenHashSet<Read<?>> uniqueReads = new ObjectOpenHashSet<>();
         private final ObjectArrayList<Read<?>> reads = new ObjectArrayList<>();
-        private final Object2ObjectOpenHashMap<ResourceLocation, StructureQuery<?>> types = new Object2ObjectOpenHashMap<>();
+        private final Object2ObjectOpenHashMap<ResourceLocation, StructureQuery<?>> types = new Object2ObjectOpenHashMap<>(2);
 
         public Builder area(StructureBounds bounds) {
-            if (uniqueAreas.add(bounds)) {
+            if (bounds.min().equals(bounds.max())) {
+                if (points.add(bounds.min())) areas.add(bounds);
+            } else if (uniqueRanges.add(bounds)) {
                 areas.add(bounds);
-                if (bounds.min().equals(bounds.max())) points.add(bounds.min());
-                else ranges.add(bounds);
+                ranges.add(bounds);
             }
             return this;
         }
 
+        void point(BlockPos position) {
+            var immutable = position.toImmutable();
+            if (points.add(immutable)) areas.add(StructureBounds.at(immutable));
+        }
+
         public <T> Builder read(BlockPos position, StructureQuery<T> query) {
-            var request = new Read<>(position, query);
+            read(new Read<>(position, query));
+            return this;
+        }
+
+        void read(Read<?> request) {
+            var query = request.query();
             var previous = types.putIfAbsent(query.id(), query);
             if (previous != null && previous != query) {
                 throw new IllegalArgumentException("Different structure queries share ID: " + query.id());
             }
-            area(StructureBounds.at(request.position()));
-            if (uniqueReads.add(request)) {
-                reads.add(request);
-            }
-            return this;
+            if (!uniqueReads.add(request)) return;
+            point(request.position());
+            reads.add(request);
         }
 
         public StructureReadPlan build() {
-            return beginBuild().run();
+            return new StructureReadPlan(areas, reads, points, ranges);
         }
 
         /**
          * Transfers the completed lists. Do not use this builder again or mutate the published lists.
          */
         public StructureOperation<StructureReadPlan> beginBuild() {
-            return StructureOperation.call(() -> new StructureReadPlan(areas, reads, points, ranges));
+            return StructureOperation.call(this::build);
         }
     }
 }
