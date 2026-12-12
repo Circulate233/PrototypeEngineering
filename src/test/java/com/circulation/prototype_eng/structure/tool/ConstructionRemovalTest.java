@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.structure.tool;
 
+import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.GenericStack;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -27,7 +29,10 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.Objects;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +40,31 @@ class ConstructionRemovalTest {
     @BeforeAll
     static void bootstrap() {
         Bootstrap.register();
+    }
+
+    @Test
+    void paymentRefundsChangedPlayerSlotAndFindsMovedMaterialsOnRetry() {
+        var player = new TestWorld().player;
+        var sources = new ConstructionPayment.Sources(player);
+        var blocks = new ItemStack(Blocks.STONE, 3);
+        player.inventory.setInventorySlotContents(0, blocks);
+        var cost = new GenericStack(Objects.requireNonNull(AEItemKey.of(blocks)), 1);
+        var first = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(first.commit());
+        first.finish();
+        assertEquals(2, blocks.getCount());
+        var stale = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        player.inventory.setInventorySlotContents(1, blocks);
+        player.inventory.setInventorySlotContents(0, new ItemStack(Items.DIAMOND, 4));
+        assertFalse(stale.commit());
+        stale.refund(player);
+        assertEquals(4, player.inventory.getStackInSlot(0).getCount());
+        assertSame(Items.DIAMOND, player.inventory.getStackInSlot(0).getItem());
+        var retry = Objects.requireNonNull(sources.prepare(cost, null).payment());
+        assertTrue(retry.commit());
+        assertEquals(1, blocks.getCount());
+        retry.refund(player);
+        assertEquals(2, player.inventory.getStackInSlot(1).getCount());
     }
 
     @Test
@@ -112,6 +142,18 @@ class ConstructionRemovalTest {
         private final TileEntity tile = new TileEntityFlowerPot();
         private IBlockState state = Blocks.AIR.getDefaultState();
 
+        private final EntityPlayer player = new EntityPlayer(this, new GameProfile(null, "Construction")) {
+            @Override
+            public boolean isSpectator() {
+                return false;
+            }
+
+            @Override
+            public boolean isCreative() {
+                return false;
+            }
+        };
+
         TestWorld() {
             super(new SaveHandlerMP(), new WorldInfo(new WorldSettings(0, GameType.SURVIVAL, false, false, WorldType.DEFAULT), "construction"),
                 new WorldProviderSurface(), new Profiler(), false);
@@ -119,17 +161,6 @@ class ConstructionRemovalTest {
 
         ConstructionPlacement.Removal remove(Block block, ItemStack tool) {
             state = block.getDefaultState();
-            var player = new EntityPlayer(this, new GameProfile(null, "Construction")) {
-                @Override
-                public boolean isSpectator() {
-                    return false;
-                }
-
-                @Override
-                public boolean isCreative() {
-                    return false;
-                }
-            };
             var chunk = new Chunk(this, 0, 0) {
                 @Override
                 public @NotNull IBlockState getBlockState(@NotNull BlockPos pos) {

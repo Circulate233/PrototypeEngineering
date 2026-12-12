@@ -16,11 +16,10 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.Constants;
 
-final class ConstructionPlacement {
-    private static final int SUPPRESS_NEIGHBORS_AND_OBSERVERS = Constants.BlockFlags.NO_OBSERVERS;
+enum ConstructionPlacement {
+    CHUNK, WORLD;
 
-    private ConstructionPlacement() {
-    }
+    private static final int SUPPRESS_NEIGHBORS_AND_OBSERVERS = Constants.BlockFlags.NO_OBSERVERS;
 
     static boolean accepts(World world) {
         return !world.captureBlockSnapshots && !world.restoringBlockSnapshots
@@ -32,10 +31,10 @@ final class ConstructionPlacement {
             : new BlockSnapshot(world, pos, current);
     }
 
-    static boolean write(World world, BlockPos pos, Chunk chunk, IBlockState current, IBlockState desired,
-                         ConstructionLightingBatch lighting) {
+    boolean write(World world, BlockPos pos, Chunk chunk, IBlockState current, IBlockState desired,
+                  ConstructionLightingBatch lighting) {
         if (!accepts(world)) return false;
-        return usesChunkPlacement(current, desired) ? writeChunk(world, pos, chunk, current, desired, lighting)
+        return this == CHUNK ? writeChunk(world, pos, chunk, current, desired, lighting)
             : world.setBlockState(pos, desired, SUPPRESS_NEIGHBORS_AND_OBSERVERS);
     }
 
@@ -55,8 +54,9 @@ final class ConstructionPlacement {
         return id != null && Tags.MOD_ID.equals(id.getNamespace()) && Decorations.BLOCKS.contains(block);
     }
 
-    private static boolean usesChunkPlacement(IBlockState current, IBlockState desired) {
-        return (current.getBlock() == Blocks.AIR || isStatic(current)) && (desired.getBlock() == Blocks.AIR || isStatic(desired));
+    static ConstructionPlacement route(IBlockState current, IBlockState desired, boolean staticTarget) {
+        return (staticTarget || desired.getBlock() == Blocks.AIR) && (current.getBlock() == Blocks.AIR || isStatic(current))
+            ? CHUNK : WORLD;
     }
 
     static boolean removeStatic(World world, BlockPos pos, Chunk chunk, IBlockState state, EntityPlayer player,
@@ -86,9 +86,9 @@ final class ConstructionPlacement {
         return Removal.REMOVED;
     }
 
-    static void notify(World world, BlockPos pos, Chunk chunk, IBlockState previous, IBlockState placed,
-                       ConstructionLightingBatch lighting) {
-        if (usesChunkPlacement(previous, placed)) lighting.notify(chunk, pos, previous, placed);
+    void notify(World world, BlockPos pos, Chunk chunk, IBlockState previous, IBlockState placed,
+                ConstructionLightingBatch lighting) {
+        if (this == CHUNK) lighting.notify(chunk, pos, previous, placed);
         else world.markAndNotifyBlock(pos, chunk, previous, placed, Constants.BlockFlags.DEFAULT);
     }
 
@@ -103,7 +103,8 @@ final class ConstructionPlacement {
         world.restoringBlockSnapshots = true;
         try {
             var restored = snapshot.getReplacedBlock();
-            boolean reverted = usesChunkPlacement(written, restored) ? writeChunk(world, pos, chunk, written, restored, lighting)
+            boolean reverted = route(written, restored, isStatic(restored)) == CHUNK
+                ? writeChunk(world, pos, chunk, written, restored, lighting)
                 : world.setBlockState(pos, restored, SUPPRESS_NEIGHBORS_AND_OBSERVERS);
             if (!reverted || !chunk.getBlockState(pos).equals(restored)) {
                 PrototypeEngineering.LOGGER.error("Construction rollback failed for {}", pos);

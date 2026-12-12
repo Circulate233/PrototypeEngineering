@@ -251,11 +251,6 @@ public final class ServerConstructionEffects {
             dimension = index.world.provider.getDimension();
         }
 
-        private static boolean inBounds(BlockPos pos) {
-            return pos.getY() >= 0 && pos.getY() < 256 && pos.getX() >= -30000000 && pos.getX() < 30000000
-                && pos.getZ() >= -30000000 && pos.getZ() < 30000000;
-        }
-
         public void includeInArea(BlockPos position) {
             if (startTick >= 0) throw new IllegalStateException("Cannot change a published construction area");
             areaBuilder.include(position);
@@ -338,18 +333,14 @@ public final class ServerConstructionEffects {
             return startTick >= 0 && ending == null && live() && introComplete();
         }
 
-        public boolean resolved(BlockPos position, boolean fluid, boolean changed) {
-            if (!inBounds(position)) return false;
-            var sector = sectors.get(SectorKey.packed(position));
-            if (sector == null) return false;
-            int cell = Section.index(position);
-            if (!sector.cells.get(cell)) return false;
-            int index = regionIndex(sector.group(cell), fluid);
+        public boolean resolved(BlockPos position, int physicalGroup, boolean fluid, boolean changed) {
+            int index = regionIndex(Objects.requireNonNull(fadePlan).group(physicalGroup), fluid);
             var region = Objects.requireNonNull(regions[index]);
             if (region.remaining <= 0)
                 throw new IllegalStateException("Construction group already resolved at " + position);
             if (!changed) {
-                sector.pendingExclude.set(cell);
+                var sector = Objects.requireNonNull(sectors.get(SectorKey.packed(position)));
+                sector.pendingExclude.set(Section.index(position));
                 sector.queueDelta();
             }
             if (--region.remaining != 0) return false;

@@ -35,7 +35,9 @@ class ConstructionLightingBatchTest {
     }
 
     private static void write(TestChunk chunk, ConstructionLightingBatch batch, BlockPos pos, IBlockState after) {
-        assertTrue(ConstructionPlacement.write(chunk.getWorld(), pos, chunk, chunk.getBlockState(pos), after, batch));
+        var before = chunk.getBlockState(pos);
+        var placement = ConstructionPlacement.route(before, after, ConstructionPlacement.isStatic(after));
+        assertTrue(placement.write(chunk.getWorld(), pos, chunk, before, after, batch));
     }
 
     @Test
@@ -107,23 +109,49 @@ class ConstructionLightingBatchTest {
         var stone = Blocks.STONE.getDefaultState();
         var brick = Blocks.BRICK_BLOCK.getDefaultState();
         chunk.setBlockState(first, stone);
-        ConstructionPlacement.notify(world, cursor, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, cursor, chunk, air, stone, batch);
         cursor.setPos(second.getX(), second.getY(), second.getZ());
         chunk.setBlockState(second, brick);
-        ConstructionPlacement.notify(world, cursor, chunk, air, brick, batch);
+        ConstructionPlacement.CHUNK.notify(world, cursor, chunk, air, brick, batch);
         chunk.setBlockState(first, brick);
-        ConstructionPlacement.notify(world, first, chunk, stone, brick, batch);
+        ConstructionPlacement.CHUNK.notify(world, first, chunk, stone, brick, batch);
         var unchanged = second.up();
         chunk.setBlockState(unchanged, stone);
-        ConstructionPlacement.notify(world, unchanged, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, unchanged, chunk, air, stone, batch);
         chunk.setBlockState(unchanged, air);
-        ConstructionPlacement.notify(world, unchanged, chunk, stone, air, batch);
+        ConstructionPlacement.CHUNK.notify(world, unchanged, chunk, stone, air, batch);
 
         assertTrue(world.notifications.isEmpty());
         assertTrue(batch.hasNotifications());
         batch.flushNotifications();
         assertEquals(List.of(new Change(first, air, brick), new Change(second, air, brick)), world.notifications);
         assertFalse(batch.hasPending());
+    }
+
+    @Test
+    void repeatedSourceAfterCancellationKeepsItsNewOrderAndFullHeight() {
+        var world = new TestWorld();
+        var chunk = new TestChunk(world);
+        var batch = new ConstructionLightingBatch();
+        var low = new BlockPos(-16, 0, 32);
+        var high = new BlockPos(-16, 255, 32);
+        var air = Blocks.AIR.getDefaultState();
+        var stone = Blocks.STONE.getDefaultState();
+        var brick = Blocks.BRICK_BLOCK.getDefaultState();
+        var placement = ConstructionPlacement.route(air, stone, ConstructionPlacement.isStatic(stone));
+        write(chunk, batch, low, stone);
+        placement.notify(world, low, chunk, air, stone, batch);
+        write(chunk, batch, high, stone);
+        placement.notify(world, high, chunk, air, stone, batch);
+        write(chunk, batch, low, air);
+        placement.notify(world, low, chunk, stone, air, batch);
+        write(chunk, batch, low, brick);
+        placement.notify(world, low, chunk, air, brick, batch);
+        batch.flushLighting();
+        batch.flushNotifications();
+        assertEquals(List.of(new Change(high, air, stone), new Change(low, air, brick)), world.notifications);
+        assertEquals(List.of(new LightCheck(EnumSkyBlock.SKY, low), new LightCheck(EnumSkyBlock.BLOCK, low),
+            new LightCheck(EnumSkyBlock.SKY, high), new LightCheck(EnumSkyBlock.BLOCK, high)), world.checks);
     }
 
     @Test
@@ -136,9 +164,9 @@ class ConstructionLightingBatchTest {
         var air = Blocks.AIR.getDefaultState();
         var stone = Blocks.STONE.getDefaultState();
         chunk.setBlockState(first, stone);
-        ConstructionPlacement.notify(world, first, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, first, chunk, air, stone, batch);
         chunk.setBlockState(second, stone);
-        ConstructionPlacement.notify(world, second, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, second, chunk, air, stone, batch);
         chunk.setBlockState(first, Blocks.DIRT.getDefaultState());
 
         batch.flushNotifications();
@@ -157,11 +185,11 @@ class ConstructionLightingBatchTest {
         var air = Blocks.AIR.getDefaultState();
         var stone = Blocks.STONE.getDefaultState();
         write(chunk, batch, first, stone);
-        ConstructionPlacement.notify(world, first, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, first, chunk, air, stone, batch);
         batch.flushLighting();
         batch.flushNotifications();
         write(chunk, batch, second, stone);
-        ConstructionPlacement.notify(world, second, chunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(world, second, chunk, air, stone, batch);
         batch.flushLighting();
         batch.flushNotifications();
 
@@ -183,8 +211,8 @@ class ConstructionLightingBatchTest {
         var stone = Blocks.STONE.getDefaultState();
         write(overworldChunk, batch, pos, stone);
         write(otherChunk, batch, pos, stone);
-        ConstructionPlacement.notify(overworld, pos, overworldChunk, air, stone, batch);
-        ConstructionPlacement.notify(other, pos, otherChunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(overworld, pos, overworldChunk, air, stone, batch);
+        ConstructionPlacement.CHUNK.notify(other, pos, otherChunk, air, stone, batch);
 
         batch.clear(other);
         batch.flushLighting();

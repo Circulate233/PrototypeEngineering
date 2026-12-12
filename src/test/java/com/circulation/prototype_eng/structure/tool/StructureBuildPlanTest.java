@@ -25,6 +25,7 @@ import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +37,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StructureBuildPlanTest {
     private static final ResourceLocation ROOT = new ResourceLocation("test", "root"), CHILD = new ResourceLocation("test", "child");
+
+    @Test
+    void groupedWorkPreservesSupportsAndReversesHeightAndGroupsForDismantling() {
+        var build = new StructureBuildPlan.GroupedOrder<Integer>(4, false, Comparator.reverseOrder());
+        var remove = new StructureBuildPlan.GroupedOrder<Integer>(4, true, Comparator.reverseOrder());
+        for (int height = 1; height <= 6; height++) {
+            int group = height == 2 || height == 5 ? 3 : 1;
+            boolean column = height == 3 || height == 6;
+            build.add(group, height, column);
+            remove.add(group, height, column);
+        }
+        assertEquals(List.of(6, 3, 1, 4, 2, 5), drain(build));
+        assertEquals(List.of(5, 2, 6, 4, 3, 1), drain(remove));
+    }
+
+    private static List<Integer> drain(StructureBuildPlan.GroupedOrder<Integer> grouped) {
+        var result = new ArrayList<Integer>();
+        for (Integer next; (next = grouped.poll()) != null; ) result.add(next);
+        return result;
+    }
 
     private static StructureCatalogView view() {
         var display = new StructureDisplay("stone", List.of(new StructureDisplay.BlockOption(new ResourceLocation("minecraft", "stone"), 0, Map.of())), null);

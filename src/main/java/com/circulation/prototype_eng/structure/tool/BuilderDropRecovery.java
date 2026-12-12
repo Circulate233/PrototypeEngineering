@@ -20,6 +20,7 @@ import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
@@ -31,15 +32,16 @@ public final class BuilderDropRecovery implements AutoCloseable {
     private final @Nullable BuilderDropRecovery previous;
     private final EntityPlayerMP player;
     private final World world;
-    private final BlockPos feet;
+    private final @Nullable BlockPos feet;
     private final @Nullable ConstructionMEAccess ae;
     private final @Nullable Consumer<ItemStack> overflow;
-    private final ObjectArrayList<EntityItem> drops = new ObjectArrayList<>();
+    private @Nullable EntityItem firstDrop;
+    private @Nullable ObjectArrayList<EntityItem> additionalDrops;
 
     private BuilderDropRecovery(EntityPlayerMP player, @Nullable ConstructionMEAccess ae, @Nullable Consumer<ItemStack> overflow) {
         this.player = player;
         world = player.world;
-        feet = player.getPosition();
+        feet = overflow == null ? player.getPosition() : null;
         this.ae = ae;
         this.overflow = overflow;
         previous = ACTIVE.get();
@@ -55,7 +57,11 @@ public final class BuilderDropRecovery implements AutoCloseable {
         var capture = ACTIVE.get();
         if (capture == null || event.getWorld() != capture.world || !(event.getEntity() instanceof EntityItem item))
             return;
-        capture.drops.add(item);
+        if (capture.firstDrop == null) capture.firstDrop = item;
+        else {
+            if (capture.additionalDrops == null) capture.additionalDrops = new ObjectArrayList<>();
+            capture.additionalDrops.add(item);
+        }
         event.setCanceled(true);
     }
 
@@ -125,11 +131,11 @@ public final class BuilderDropRecovery implements AutoCloseable {
         boolean available = playerAvailable();
         var retain = overflow;
         if (!available && retain == null) {
-            Platform.spawnDrops(world, feet, stacks);
+            Platform.spawnDrops(world, Objects.requireNonNull(feet), stacks);
             return;
         }
-        for (int index1 = 0; index1 < stacks.size(); index1++) {
-            var stack = stacks.get(index1);
+        for (int index = 0; index < stacks.size(); index++) {
+            var stack = stacks.get(index);
             if (retain == null) give(player, insert(ae, stack), null);
             else {
                 var remaining = available ? recover(player, ae, stack) : stack;
@@ -139,37 +145,45 @@ public final class BuilderDropRecovery implements AutoCloseable {
         player.inventory.markDirty();
     }
 
+    private void deliverDrop(EntityItem entity, boolean available) {
+        var stack = entity.getItem();
+        if (overflow != null) {
+            var remaining = available ? recover(player, ae, stack) : stack;
+            if (!remaining.isEmpty()) overflow.accept(remaining);
+            entity.setDead();
+            return;
+        }
+        if (available) {
+            stack = insert(ae, stack);
+            player.inventory.addItemStackToInventory(stack);
+        }
+        if (stack.isEmpty()) {
+            entity.setDead();
+            return;
+        }
+        if (available) entity.setPosition(player.posX, player.posY, player.posZ);
+        else {
+            var pos = Objects.requireNonNull(feet);
+            entity.setPosition(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        }
+        entity.setItem(stack);
+        entity.motionX = entity.motionY = entity.motionZ = 0;
+        world.spawnEntity(entity);
+    }
+
     @Override
     public void close() {
         ACTIVE.remove();
         try {
+            if (firstDrop == null) return;
             boolean available = playerAvailable();
-            var destination = available ? ae : null;
-            for (int index = 0; index < drops.size(); index++) {
-                var entity = drops.get(index);
-                var retain = overflow;
-                if (retain != null) {
-                    var stack = entity.getItem();
-                    var remaining = available ? recover(player, destination, stack) : stack;
-                    if (!remaining.isEmpty()) retain.accept(remaining);
-                    entity.setDead();
-                    continue;
-                }
-                var remaining = insert(destination, entity.getItem());
-                if (available) {
-                    player.inventory.addItemStackToInventory(remaining);
-                    entity.setPosition(player.posX, player.posY, player.posZ);
-                } else entity.setPosition(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
-                if (remaining.isEmpty()) {
-                    entity.setDead();
-                    continue;
-                }
-                entity.setItem(remaining);
-                entity.motionX = entity.motionY = entity.motionZ = 0;
-                world.spawnEntity(entity);
+            deliverDrop(firstDrop, available);
+            if (additionalDrops != null) {
+                for (int i = 0; i < additionalDrops.size(); i++) deliverDrop(additionalDrops.get(i), available);
             }
         } finally {
-            drops.clear();
+            firstDrop = null;
+            additionalDrops = null;
             if (previous != null) ACTIVE.set(previous);
         }
     }

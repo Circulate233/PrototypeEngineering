@@ -1,8 +1,9 @@
 package com.circulation.prototype_eng.structure.tool;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
-import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.BlockPos;
@@ -12,12 +13,13 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.Constants;
 
 import java.util.ArrayDeque;
+import java.util.BitSet;
 
 final class ConstructionLightingBatch {
-    private final Reference2ObjectLinkedOpenHashMap<Chunk, Long2LongLinkedOpenHashMap> lighting = new Reference2ObjectLinkedOpenHashMap<>();
-    private final Reference2ObjectLinkedOpenHashMap<Chunk, Long2ObjectLinkedOpenHashMap<Notification>> notifications = new Reference2ObjectLinkedOpenHashMap<>();
-    private final ArrayDeque<Long2LongLinkedOpenHashMap> freeLights = new ArrayDeque<>();
-    private final ArrayDeque<Long2ObjectLinkedOpenHashMap<Notification>> freeNotifications = new ArrayDeque<>();
+    private final Reference2ObjectLinkedOpenHashMap<Chunk, Lights> lighting = new Reference2ObjectLinkedOpenHashMap<>();
+    private final Reference2ObjectLinkedOpenHashMap<Chunk, Notifications> notifications = new Reference2ObjectLinkedOpenHashMap<>();
+    private final ArrayDeque<Lights> freeLights = new ArrayDeque<>();
+    private final ArrayDeque<Notifications> freeNotifications = new ArrayDeque<>();
 
     static long lightProperties(IBlockState state, World world, BlockPos pos) {
         return (long) state.getLightOpacity(world, pos) << 32 | Integer.toUnsignedLong(state.getLightValue(world, pos));
@@ -51,29 +53,25 @@ final class ConstructionLightingBatch {
         var checks = lighting.get(chunk);
         if (checks == null) {
             checks = freeLights.pollLast();
-            if (checks == null) checks = new Long2LongLinkedOpenHashMap();
+            if (checks == null) checks = new Lights();
             lighting.put(chunk, checks);
         }
-        checks.putIfAbsent(pos.toLong(), before);
+        checks.add(pos, before);
     }
 
     void notify(Chunk chunk, BlockPos pos, IBlockState before, IBlockState after) {
         var updates = notifications.get(chunk);
         if (updates == null) {
             updates = freeNotifications.pollLast();
-            if (updates == null) updates = new Long2ObjectLinkedOpenHashMap<>();
+            if (updates == null) updates = new Notifications();
             notifications.put(chunk, updates);
         }
-        long position = pos.toLong();
-        var existing = updates.get(position);
-        if (existing == null) updates.put(position, new Notification(pos.toImmutable(), before, after));
-        else if (existing.before == after) {
-            updates.remove(position);
-            if (updates.isEmpty()) {
-                notifications.remove(chunk);
-                freeNotifications.addLast(updates);
-            }
-        } else existing.after = after;
+        updates.add(pos, before, after);
+        if (updates.indices.isEmpty()) {
+            notifications.remove(chunk);
+            updates.clear();
+            freeNotifications.addLast(updates);
+        }
     }
 
     boolean hasPending() {
@@ -90,13 +88,15 @@ final class ConstructionLightingBatch {
             var updates = notifications.removeFirst();
             if (chunk.isLoaded()) {
                 var world = chunk.getWorld();
-                for (var update : updates.values()) {
+                for (int i = 0; i < updates.positions.size(); i++) {
+                    var pos = updates.positions.get(i);
+                    if (pos == null) continue;
                     try {
-                        if (update.after.equals(chunk.getBlockState(update.pos))) {
-                            world.markAndNotifyBlock(update.pos, chunk, update.before, update.after, Constants.BlockFlags.DEFAULT);
-                        }
+                        var state = updates.after.get(i);
+                        if (state.equals(chunk.getBlockState(pos)))
+                            world.markAndNotifyBlock(pos, chunk, updates.before.get(i), state, Constants.BlockFlags.DEFAULT);
                     } catch (RuntimeException failure) {
-                        PrototypeEngineering.LOGGER.error("Construction notification failed at {} in dimension {}", update.pos, world.provider.getDimension(), failure);
+                        PrototypeEngineering.LOGGER.error("Construction notification failed at {} in dimension {}", pos, world.provider.getDimension(), failure);
                     }
                 }
             }
@@ -110,11 +110,8 @@ final class ConstructionLightingBatch {
             var chunk = lighting.firstKey();
             var checks = lighting.removeFirst();
             if (chunk.isLoaded()) {
-                var positions = checks.long2LongEntrySet().fastIterator();
-                while (positions.hasNext()) {
-                    var entry = positions.next();
-                    settleLight(chunk, BlockPos.fromLong(entry.getLongKey()), entry.getLongValue());
-                }
+                for (int i = 0; i < checks.positions.size(); i++)
+                    settleLight(chunk, checks.positions.get(i), checks.before.getLong(i));
             }
             checks.clear();
             freeLights.addLast(checks);
@@ -133,15 +130,56 @@ final class ConstructionLightingBatch {
         freeNotifications.clear();
     }
 
-    private static final class Notification {
-        final BlockPos pos;
-        final IBlockState before;
-        IBlockState after;
+    // Each batch belongs to one loaded chunk. Construction targets are within the 1.12 build height.
+    private static int localIndex(BlockPos pos) {
+        return (pos.getY() << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
+    }
 
-        Notification(BlockPos pos, IBlockState before, IBlockState after) {
-            this.pos = pos;
-            this.before = before;
-            this.after = after;
+    private static final class Lights {
+        final BitSet seen = new BitSet();
+        final ObjectArrayList<BlockPos> positions = new ObjectArrayList<>();
+        final LongArrayList before = new LongArrayList();
+
+        void add(BlockPos pos, long properties) {
+            int index = localIndex(pos);
+            if (seen.get(index)) return;
+            seen.set(index);
+            positions.add(pos.toImmutable());
+            before.add(properties);
+        }
+
+        void clear() {
+            seen.clear();
+            positions.clear();
+            before.clear();
+        }
+    }
+
+    private static final class Notifications {
+        final Int2IntOpenHashMap indices = new Int2IntOpenHashMap();
+        final ObjectArrayList<BlockPos> positions = new ObjectArrayList<>();
+        final ObjectArrayList<IBlockState> before = new ObjectArrayList<>();
+        final ObjectArrayList<IBlockState> after = new ObjectArrayList<>();
+
+        void add(BlockPos pos, IBlockState previous, IBlockState state) {
+            int key = localIndex(pos);
+            int index = indices.putIfAbsent(key, positions.size() + 1) - 1;
+            if (index < 0) {
+                positions.add(pos.toImmutable());
+                before.add(previous);
+                after.add(state);
+            } else if (before.get(index) == state) {
+                // Rewriting a reverted coordinate must append a new notification in source order.
+                indices.remove(key);
+                positions.set(index, null);
+            } else after.set(index, state);
+        }
+
+        void clear() {
+            indices.clear();
+            positions.clear();
+            before.clear();
+            after.clear();
         }
     }
 }

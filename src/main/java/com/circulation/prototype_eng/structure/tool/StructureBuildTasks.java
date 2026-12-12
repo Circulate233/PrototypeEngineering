@@ -76,12 +76,6 @@ public final class StructureBuildTasks {
                                                                        .thenComparingInt(target -> target.pos.getX()).thenComparingInt(target -> target.pos.getZ());
     private static final Comparator<Target> STATIC_COLUMN_ORDER = Comparator.comparingInt((Target target) -> target.pos.getX())
                                                                             .thenComparingInt(target -> target.pos.getZ()).thenComparingInt(target -> -target.pos.getY());
-    private static final Comparator<Target> BUILD_GROUP_ORDER = Comparator.comparingInt((Target target) -> target.group)
-                                                                          .thenComparingInt(target -> target.staticBlock ? 0 : 1)
-                                                                          .thenComparing((first, second) -> (first.staticBlock ? STATIC_COLUMN_ORDER : POSITION_ORDER).compare(first, second));
-    private static final Comparator<Target> REMOVE_GROUP_ORDER = Comparator.comparingInt((Target target) -> target.group).reversed()
-                                                                           .thenComparing(POSITION_ORDER.reversed());
-
     private StructureBuildTasks() {
     }
 
@@ -364,7 +358,8 @@ public final class StructureBuildTasks {
                 }
             }
             snapshot = ConstructionPlacement.snapshot(world, pos, current);
-            if (!ConstructionPlacement.write(world, pos, chunk, current, desired, LIGHTING)
+            var placement = ConstructionPlacement.route(current, desired, target.staticBlock);
+            if (!placement.write(world, pos, chunk, current, desired, LIGHTING)
                 || ForgeEventFactory.onPlayerBlockPlace(task.owner, snapshot, EnumFacing.UP, task.hand).isCanceled()
                 || !task.authorized(pos, chunk, desired))
                 return task.outcome(target, State.ROLLED_BACK, !task.requireSpace);
@@ -372,7 +367,7 @@ public final class StructureBuildTasks {
             try {
                 payment.finish();
             } finally {
-                ConstructionPlacement.notify(world, pos, chunk, current, desired, LIGHTING);
+                placement.notify(world, pos, chunk, current, desired, LIGHTING);
             }
             return task.outcome(target, State.COMMITTED, true);
         } finally {
@@ -684,7 +679,7 @@ public final class StructureBuildTasks {
                 boolean changed = state == State.COMMITTED;
                 if (!dismantle && !target.fluid && !changed && state != State.MATCHED) progress.missSolid();
                 var active = effect();
-                if (active.resolved(target.pos, target.fluid, changed)) SETTLING.add(active);
+                if (active.resolved(target.pos, target.group, target.fluid, changed)) SETTLING.add(active);
             }
             return terminal ? Step.COMPLETE : dismantle ? Step.WAIT : Step.RETRY;
         }
@@ -765,8 +760,8 @@ public final class StructureBuildTasks {
         private final Task task;
         private final StructureBuildPlan.Expansion expansion;
         private final PriorityQueue<Target> ordered;
-        private final PriorityQueue<Target> grouped;
-        private final ObjectArrayList<Target> admitted = new ObjectArrayList<>();
+        private StructureBuildPlan.GroupedOrder<Target> grouped;
+        private int admitted;
         private final ObjectArrayList<Target> candidates = new ObjectArrayList<>();
         private final ConstructionInventory inventory = new ConstructionInventory();
         private final ConstructionPreflight.Stock allocations = new ConstructionPreflight.Stock();
@@ -784,7 +779,6 @@ public final class StructureBuildTasks {
             this.task = task;
             expansion = new StructureBuildPlan.Expansion(view, task.controller.structure(), task.orientation, BuilderState.sliceCounts(task.settings));
             ordered = new PriorityQueue<>(POSITION_ORDER);
-            grouped = new PriorityQueue<>(task.dismantle ? REMOVE_GROUP_ORDER : BUILD_GROUP_ORDER);
         }
 
         boolean step() {
@@ -961,6 +955,7 @@ public final class StructureBuildTasks {
         private void admit() {
             if (scan == candidates.size()) {
                 task.effect().planFades(workByGroup);
+                grouped = new StructureBuildPlan.GroupedOrder<>(workByGroup.length, task.dismantle, STATIC_COLUMN_ORDER);
                 if (skipped > 0) task.owner.sendMessage(StructureToolText.BuilderSkipped.text(skipped));
                 scan = 0;
                 phase = Phase.GROUP;
@@ -976,17 +971,17 @@ public final class StructureBuildTasks {
             }
             target.group = task.effect().chunkPlan().chunkAt(target.layoutIndex);
             workByGroup[target.group]++;
-            admitted.add(target);
+            candidates.set(admitted++, target);
         }
 
         private void group() {
-            if (scan == admitted.size()) {
+            if (scan == admitted) {
                 phase = Phase.QUEUE;
                 return;
             }
-            var target = admitted.get(scan++);
+            var target = candidates.get(scan++);
             task.effect().add(target.pos, target.fluid, target.group);
-            grouped.add(target);
+            grouped.add(target.group, target, target.staticBlock);
         }
 
         private void queue() {

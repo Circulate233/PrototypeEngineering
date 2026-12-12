@@ -9,9 +9,10 @@ import ae2.items.misc.GenericResourcePackageItem;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.ObjectLists;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.items.CapabilityItemHandler;
@@ -24,19 +25,19 @@ import org.jetbrains.annotations.Nullable;
  * Pays one block's material from player inventory, then from the builder's bound network.
  */
 final class ConstructionPayment {
-    static final ConstructionPayment FREE = new ConstructionPayment(null, null, 0, null, new ObjectArrayList<>(), null);
+    static final ConstructionPayment FREE = new ConstructionPayment(null, null, 0, null, ObjectLists.emptyList(), null);
     private final @Nullable GenericStack resource;
     private final @Nullable ConstructionMEAccess me;
     private final long networkAmount;
     private final @Nullable ItemTake item;
-    private final ObjectArrayList<FluidEdit> fluids;
+    private final ObjectList<FluidEdit> fluids;
     private final @Nullable Sources sources;
     private long networkTaken;
     private ItemStack itemTaken = ItemStack.EMPTY;
     private int edited;
 
     private ConstructionPayment(@Nullable GenericStack resource, @Nullable ConstructionMEAccess me, long networkAmount,
-                                @Nullable ItemTake item, ObjectArrayList<FluidEdit> fluids, @Nullable Sources sources) {
+                                @Nullable ItemTake item, ObjectList<FluidEdit> fluids, @Nullable Sources sources) {
         this.resource = resource;
         this.me = me;
         this.networkAmount = networkAmount;
@@ -126,22 +127,24 @@ final class ConstructionPayment {
     }
 
     static final class Sources {
-        private final EntityPlayerMP owner;
+        private final EntityPlayer owner;
         private final PlayerInvWrapper direct;
         private final Object2ObjectOpenHashMap<AEKey, ItemTake> verified = new Object2ObjectOpenHashMap<>();
         private final Reference2IntOpenHashMap<IItemHandler> origins = new Reference2IntOpenHashMap<>();
         private final ObjectArrayList<IItemHandler> inventories = new ObjectArrayList<>();
         private boolean enumerated;
 
-        Sources(EntityPlayerMP owner) {
+        Sources(EntityPlayer owner) {
             this.owner = owner;
             direct = new PlayerInvWrapper(owner.inventory);
             inventories.add(direct);
             origins.defaultReturnValue(-1);
         }
 
-        private static boolean matches(IItemHandler handler, int slot, AEItemKey key) {
+        private boolean matches(IItemHandler handler, int slot, AEItemKey key) {
             if (slot >= handler.getSlots() || !key.matches(handler.getStackInSlot(slot))) return false;
+            // The player's InvWrapper simulates by copying the same stack. Nested handlers can reject extraction.
+            if (handler == direct) return true;
             var take = handler.extractItem(slot, 1, true);
             return key.matches(take) && take.getCount() == 1;
         }
@@ -178,7 +181,7 @@ final class ConstructionPayment {
             var previous = verified.get(key);
             if (previous != null && current(previous.inventory) && matches(previous.inventory, previous.slot, key))
                 return previous;
-            verified.remove(key);
+            if (previous != null) verified.remove(key);
             var handlers = inventories();
             for (int index = 0; index < handlers.size(); index++) {
                 var handler = handlers.get(index);
@@ -196,7 +199,7 @@ final class ConstructionPayment {
         Quote prepare(GenericStack resource, @Nullable ConstructionMEAccess me) {
             if (resource.what() instanceof AEItemKey key) {
                 var item = find(key);
-                return quote(resource, me, item == null ? 0 : 1, item, new ObjectArrayList<>());
+                return quote(resource, me, item == null ? 0 : 1, item, ObjectLists.emptyList());
             }
             var fluids = new ObjectArrayList<FluidEdit>();
             long local = 0;
@@ -240,7 +243,7 @@ final class ConstructionPayment {
         }
 
         private Quote quote(GenericStack resource, @Nullable ConstructionMEAccess me, long local, @Nullable ItemTake item,
-                            ObjectArrayList<FluidEdit> fluids) {
+                            ObjectList<FluidEdit> fluids) {
             long remaining = resource.amount() - local;
             long available = me == null || remaining <= 0 ? 0 : me.extract(resource.what(), remaining, Actionable.SIMULATE);
             if (available < 0 || available > remaining)

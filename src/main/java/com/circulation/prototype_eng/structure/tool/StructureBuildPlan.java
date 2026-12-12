@@ -13,8 +13,11 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.PriorityQueue;
 
 public final class StructureBuildPlan {
     private StructureBuildPlan() {
@@ -43,6 +46,47 @@ public final class StructureBuildPlan {
     }
 
     public record Result(List<Cell> cells, List<Node> nodes) {
+    }
+
+    /** Inspection already visits positions from bottom to top. Only static columns need another sort. */
+    static final class GroupedOrder<T> {
+        private final ObjectArrayList<Group<T>> groups;
+        private final boolean dismantle;
+        private final Comparator<T> columns;
+        private int cursor;
+
+        GroupedOrder(int count, boolean dismantle, Comparator<T> columns) {
+            groups = new ObjectArrayList<>(count);
+            for (int i = 0; i < count; i++) groups.add(new Group<>());
+            this.dismantle = dismantle;
+            this.columns = columns;
+            cursor = dismantle ? count - 1 : 0;
+        }
+
+        void add(int group, T target, boolean staticBlock) {
+            var bucket = groups.get(group);
+            if (dismantle) bucket.ordered.addFirst(target);
+            else if (!staticBlock) bucket.ordered.addLast(target);
+            else {
+                if (bucket.columns == null) bucket.columns = new PriorityQueue<>(columns);
+                bucket.columns.add(target);
+            }
+        }
+
+        @Nullable T poll() {
+            while (cursor >= 0 && cursor < groups.size()) {
+                var bucket = groups.get(cursor);
+                if (bucket.columns != null && !bucket.columns.isEmpty()) return bucket.columns.remove();
+                if (!bucket.ordered.isEmpty()) return bucket.ordered.removeFirst();
+                cursor += dismantle ? -1 : 1;
+            }
+            return null;
+        }
+
+        private static final class Group<T> {
+            final ArrayDeque<T> ordered = new ArrayDeque<>();
+            @Nullable PriorityQueue<T> columns;
+        }
     }
 
     static final class Expansion {
