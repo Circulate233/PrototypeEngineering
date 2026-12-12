@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -40,6 +41,8 @@ import java.util.function.Supplier;
  * Submissions made during a tick belong to a later tick.
  */
 public final class TaskScheduler implements AutoCloseable {
+    private static final ScopedValue<TaskScheduler> CURRENT = ScopedValue.newInstance();
+    private final ScopedValue.Carrier scope = ScopedValue.where(CURRENT, this);
     private final Thread owner;
     private final SchedulerMetrics metrics;
     private final PlannedFactory plannedFactory;
@@ -537,6 +540,10 @@ public final class TaskScheduler implements AutoCloseable {
      * and boundary-cleanup path; neither preparation nor the rejected action is retried.
      */
     public void tick(Runnable prepare) {
+        scope.run(() -> runTick(prepare));
+    }
+
+    private void runTick(Runnable prepare) {
         enterTick();
         var eligibleSettings = pendingSettings; // Requests made during this tick cannot install in it.
         var tickMeasurement = new TickMeasurement(System.nanoTime());
@@ -1036,6 +1043,10 @@ public final class TaskScheduler implements AutoCloseable {
         return groups;
     }
 
+    private ThreadFactory bind(ThreadFactory factory) {
+        return task -> factory.newThread(() -> scope.run(task));
+    }
+
     @SuppressWarnings("resource") // Executors are owned by close(), including cleanup of partially created arrays.
     private void initializeExecutors() {
         if (workers != null && lanes != null) {
@@ -1043,16 +1054,16 @@ public final class TaskScheduler implements AutoCloseable {
         }
         try {
             boolean virtual = effectiveSettings.workerStrategy() == SchedulerConfig.WorkerStrategy.VIRTUAL_PER_TASK;
-            var workerFactory = virtual
+            var workerFactory = bind(virtual
                 ? Thread.ofVirtual().name("PrototypeEngineering-Scheduler-Worker-", 1).factory()
-                : Thread.ofPlatform().daemon().name("PrototypeEngineering-Scheduler-Worker-", 1).factory();
+                : Thread.ofPlatform().daemon().name("PrototypeEngineering-Scheduler-Worker-", 1).factory());
             workers = virtual ? Executors.newThreadPerTaskExecutor(workerFactory)
                 : Executors.newFixedThreadPool(workerThreads, workerFactory);
             lanes = new ExecutorService[laneCount];
             for (int lane = 0; lane < laneCount; lane++) {
-                var laneFactory = virtual
+                var laneFactory = bind(virtual
                     ? Thread.ofVirtual().name("PrototypeEngineering-Scheduler-Lane-" + lane + "-", 1).factory()
-                    : Thread.ofPlatform().daemon().name("PrototypeEngineering-Scheduler-Lane-" + lane + "-", 1).factory();
+                    : Thread.ofPlatform().daemon().name("PrototypeEngineering-Scheduler-Lane-" + lane + "-", 1).factory());
                 lanes[lane] = Executors.newSingleThreadExecutor(laneFactory);
             }
         } catch (Throwable failure) {
@@ -1083,6 +1094,10 @@ public final class TaskScheduler implements AutoCloseable {
      * Actual failures still throw after the available cleanup and never discard pending ownership.
      */
     public boolean tryClose() {
+        return scope.call(this::closeOnOwner);
+    }
+
+    private boolean closeOnOwner() {
         requireOwner();
         if (state == State.CLOSED) {
             return true;
@@ -1216,7 +1231,11 @@ public final class TaskScheduler implements AutoCloseable {
         }
     }
 
-    private void requireOwner() {
+    public static TaskScheduler current() {
+        return CURRENT.isBound() ? CURRENT.get() : ServerTaskSchedulers.active();
+    }
+
+    public void requireOwner() {
         if (Thread.currentThread() != owner) {
             throw new IllegalStateException("Scheduler requires its owning thread");
         }

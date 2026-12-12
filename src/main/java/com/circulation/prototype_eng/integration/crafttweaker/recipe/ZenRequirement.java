@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
@@ -39,7 +42,6 @@ import java.util.Objects;
 /**
  * Each factory produces the existing immutable, typed Java requirement.
  */
-// ZenScript discovers these entry points through annotations rather than Java call sites.
 @SuppressWarnings("unused")
 @ZenRegister
 @ZenClass("mods.prototype_eng.recipe.Requirement")
@@ -110,9 +112,23 @@ public final class ZenRequirement {
 
     @ZenMethod
     public static ZenRequirement condition(String id, String unavailableReason, ZenRecipeCheck check) {
-        return new ZenRequirement(RecipeRequirements.CONDITION.requirement(ZenRecipeSupport.id(id),
-            (process, parallelism) -> check.test(new ZenRecipeEventContext(process, RecipeStage.START), parallelism) ? ProcessResult.SUCCESS
-                : new ProcessResult.Blocked(unavailableReason)));
+        return condition(id, unavailableReason, false, check);
+    }
+
+    @ZenMethod
+    public static ZenRequirement condition(String id, String unavailableReason, boolean async, ZenRecipeCheck check) {
+        return new ZenRequirement(RecipeRequirements.CONDITION.requirement(ZenRecipeSupport.id(id), new RecipeCondition() {
+            @Override
+            public boolean requiresOwnerThread() {
+                return !async;
+            }
+
+            @Override
+            public ProcessResult check(RecipeProcess process, int parallelism) {
+                return check.test(new ZenRecipeEventContext(process, RecipeStage.START), parallelism)
+                    ? ProcessResult.SUCCESS : new ProcessResult.Blocked(unavailableReason);
+            }
+        }));
     }
 
     @ZenMethod
@@ -161,9 +177,16 @@ public final class ZenRequirement {
     @ZenMethod
     public static ZenRequirement inventoryInput(String id, String unavailableReason, ZenInventoryCheck check,
                                                 ZenInventoryConsumption consumption) {
-        var payload = new InventoryInputRequirement((available, parallelism) ->
+        return inventoryInput(id, unavailableReason, false, check, consumption);
+    }
+
+    @ZenMethod
+    public static ZenRequirement inventoryInput(String id, String unavailableReason, boolean async,
+                                                ZenInventoryCheck check, ZenInventoryConsumption consumption) {
+        var thread = CallbackThread.fromAsync(async);
+        var payload = new InventoryInputRequirement(thread, (available, parallelism) ->
             check.available(snapshot(available), parallelism) ? ProcessResult.SUCCESS : new ProcessResult.Blocked(unavailableReason),
-            (available, parallelism, selected) -> selected.addAll(ZenRecipeSupport.stacks(consumption.select(snapshot(available), parallelism))));
+            thread, (available, parallelism, selected) -> selected.addAll(ZenRecipeSupport.stacks(consumption.select(snapshot(available), parallelism))));
         return new ZenRequirement(RecipeRequirements.INVENTORY_INPUT.requirement(ZenRecipeSupport.id(id), payload));
     }
 

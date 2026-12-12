@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.data.DataComponents;
 import com.circulation.prototype_eng.api.gui.MachineGuiRegistry;
@@ -79,7 +80,7 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 @ZenRegister
 @ZenClass("mods.prototype_eng.MachineType")
-@SuppressWarnings("unused") // Public entry points are resolved by ZenScript's registered type.
+@SuppressWarnings("unused")
 public final class ZenMachineType {
     private final ResourceLocation id;
     private final MachineType.Builder builder;
@@ -347,16 +348,26 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeOutputs(ZenRecipeOutputHandler handler) {
+        return onRecipeOutputs(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeOutputs(boolean async, ZenRecipeOutputHandler handler) {
         open();
-        builder.onEvent(RecipeOutputEvent.class,
+        builder.onEvent(RecipeOutputEvent.class, CallbackThread.fromAsync(async),
             event -> handler.handle(new ZenRecipeOutputEvent(event)));
         return this;
     }
 
     @ZenMethod
     public ZenMachineType onRecipePreCheck(ZenRecipeCheckHandler handler) {
+        return onRecipePreCheck(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePreCheck(boolean async, ZenRecipeCheckHandler handler) {
         open();
-        builder.onEvent(RecipeCheckEvent.class, event -> {
+        builder.onEvent(RecipeCheckEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeCheckEvent(event)).value();
         });
@@ -365,8 +376,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipePostCheck(ZenRecipeCheckHandler handler) {
+        return onRecipePostCheck(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePostCheck(boolean async, ZenRecipeCheckHandler handler) {
         open();
-        builder.onEvent(RecipeCheckEvent.class, event -> {
+        builder.onEvent(RecipeCheckEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeCheckEvent(event)).value();
         });
@@ -375,8 +391,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipePreTick(ZenRecipeTickHandler handler) {
+        return onRecipePreTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePreTick(boolean async, ZenRecipeTickHandler handler) {
         open();
-        builder.onEvent(RecipeTickEvent.class, event -> {
+        builder.onEvent(RecipeTickEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.PRE) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeTickEvent(event)).value();
         });
@@ -385,8 +406,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipePostTick(ZenRecipeTickHandler handler) {
+        return onRecipePostTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipePostTick(boolean async, ZenRecipeTickHandler handler) {
         open();
-        builder.onEvent(RecipeTickEvent.class, event -> {
+        builder.onEvent(RecipeTickEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.phase() != RecipeEvent.Phase.POST) return ProcessResult.SUCCESS;
             return handler.handle(new ZenRecipeTickEvent(event)).value();
         });
@@ -395,8 +421,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeCheck(ZenRecipeCheckHandler handler) {
+        return onRecipeCheck(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeCheck(boolean async, ZenRecipeCheckHandler handler) {
         open();
-        builder.onEvent(RecipeCheckEvent.class, event -> {
+        builder.onEvent(RecipeCheckEvent.class, CallbackThread.fromAsync(async), event -> {
             return handler.handle(new ZenRecipeCheckEvent(event)).value();
         });
         return this;
@@ -404,8 +435,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeStart(ZenRecipeStartHandler handler) {
+        return onRecipeStart(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeStart(boolean async, ZenRecipeStartHandler handler) {
         open();
-        builder.onEvent(RecipeStartEvent.class, event -> {
+        builder.onEvent(RecipeStartEvent.class, CallbackThread.fromAsync(async), event -> {
             return handler.handle(new ZenRecipeStartEvent(event)).value();
         });
         return this;
@@ -413,8 +449,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeTick(ZenRecipeTickHandler handler) {
+        return onRecipeTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeTick(boolean async, ZenRecipeTickHandler handler) {
         open();
-        builder.onEvent(RecipeTickEvent.class, event -> {
+        builder.onEvent(RecipeTickEvent.class, CallbackThread.fromAsync(async), event -> {
             return handler.handle(new ZenRecipeTickEvent(event)).value();
         });
         return this;
@@ -422,8 +463,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeFinish(ZenRecipeFinishHandler handler) {
+        return onRecipeFinish(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeFinish(boolean async, ZenRecipeFinishHandler handler) {
         open();
-        builder.onEvent(RecipeFinishEvent.class, event -> {
+        builder.onEvent(RecipeFinishEvent.class, CallbackThread.fromAsync(async), event -> {
             return handler.handle(new ZenRecipeFinishEvent(event)).value();
         });
         return this;
@@ -431,8 +477,13 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeFailure(ZenRecipeFailureHandler handler) {
+        return onRecipeFailure(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeFailure(boolean async, ZenRecipeFailureHandler handler) {
         open();
-        builder.onEvent(RecipeFailureEvent.class, event -> {
+        builder.onEvent(RecipeFailureEvent.class, CallbackThread.fromAsync(async), event -> {
             return handler.handle(new ZenRecipeFailureEvent(event)).value();
         });
         return this;
@@ -489,22 +540,37 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onMachinePreTick(ZenMachineLifecycleHandler handler) {
+        return onMachinePreTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachinePreTick(boolean async, ZenMachineLifecycleHandler handler) {
         open();
-        builder.onEvent(MachineTickEvent.Pre.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        builder.onEvent(MachineTickEvent.Pre.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenMachineLifecycleEvent(event)));
         return this;
     }
 
     @ZenMethod
     public ZenMachineType onMachineTick(ZenMachineLifecycleHandler handler) {
+        return onMachineTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachineTick(boolean async, ZenMachineLifecycleHandler handler) {
         open();
-        builder.onEvent(MachineTickEvent.Normal.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        builder.onEvent(MachineTickEvent.Normal.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenMachineLifecycleEvent(event)));
         return this;
     }
 
     @ZenMethod
     public ZenMachineType onMachinePostTick(ZenMachineLifecycleHandler handler) {
+        return onMachinePostTick(false, handler);
+    }
+
+    @ZenMethod
+    public ZenMachineType onMachinePostTick(boolean async, ZenMachineLifecycleHandler handler) {
         open();
-        builder.onEvent(MachineTickEvent.Post.class, event -> handler.handle(new ZenMachineLifecycleEvent(event)));
+        builder.onEvent(MachineTickEvent.Post.class, CallbackThread.fromAsync(async), event -> handler.handle(new ZenMachineLifecycleEvent(event)));
         return this;
     }
 
@@ -519,6 +585,11 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onEvent(String name, ZenMachineEventCallback callback) {
+        return onEvent(name, false, callback);
+    }
+
+    @ZenMethod
+    public ZenMachineType onEvent(String name, boolean async, ZenMachineEventCallback callback) {
         open();
         if (!controllerContext) {
             builder.component(ZenControllerContext.TYPE);
@@ -535,10 +606,10 @@ public final class ZenMachineType {
             });
             case "structureUpdate" -> builder.onEvent(MachineStructureUpdateEvent.class, event ->
                 callback.accept(event.machine().components().get(ZenControllerContext.TYPE), Boolean.toString(event.formed())));
-            case "broken" -> simpleEvent(MachineLifecycleEvent.ControllerBroken.class, name, callback);
-            case "preTick" -> simpleEvent(MachineTickEvent.Pre.class, name, callback);
-            case "tick" -> simpleEvent(MachineTickEvent.Normal.class, name, callback);
-            case "postTick" -> simpleEvent(MachineTickEvent.Post.class, name, callback);
+            case "broken" -> simpleEvent(MachineLifecycleEvent.ControllerBroken.class, name, false, callback);
+            case "preTick" -> simpleEvent(MachineTickEvent.Pre.class, name, async, callback);
+            case "tick" -> simpleEvent(MachineTickEvent.Normal.class, name, async, callback);
+            case "postTick" -> simpleEvent(MachineTickEvent.Post.class, name, async, callback);
             default -> throw new IllegalArgumentException("Unknown machine event: " + name);
         }
         return this;
@@ -546,9 +617,14 @@ public final class ZenMachineType {
 
     @ZenMethod
     public ZenMachineType onRecipeEvent(String name, ZenExecutionCallback callback) {
+        return onRecipeEvent(name, false, callback);
+    }
+
+    @ZenMethod
+    public ZenMachineType onRecipeEvent(String name, boolean async, ZenExecutionCallback callback) {
         open();
         var kind = RecipeExecutionEvent.Kind.valueOf(name.toUpperCase(Locale.ROOT));
-        builder.onEvent(RecipeExecutionEvent.class, event -> {
+        builder.onEvent(RecipeExecutionEvent.class, CallbackThread.fromAsync(async), event -> {
             if (event.kind() != kind) return;
             var context = new ZenRecipeEventContext(event.process(), event.stage());
             switch (event.result()) {
@@ -562,8 +638,8 @@ public final class ZenMachineType {
         return this;
     }
 
-    private <E extends MachineEvent> void simpleEvent(Class<E> type, String name, ZenMachineEventCallback callback) {
-        builder.onEvent(type, event -> callback.accept(event.machine().components().get(ZenControllerContext.TYPE), name));
+    private <E extends MachineEvent> void simpleEvent(Class<E> type, String name, boolean async, ZenMachineEventCallback callback) {
+        builder.onEvent(type, CallbackThread.fromAsync(async), event -> callback.accept(event.machine().components().get(ZenControllerContext.TYPE), name));
     }
 
     @ZenMethod

@@ -64,9 +64,66 @@ public RequirementThreading threading(MyInput payload, RecipeStage stage) {
 
 `Step` 是 `RequirementThreading` 的内部枚举。若物理存储本身必须在主线程访问，创建时使用 `new StorageContext(onChanged, true)`。调度器在获取物理锁之前选择线程，同一存储域的检查、应用、完成与回滚在同一线程处理。生命源质和恶魔意志按实际输入、每刻转移或输出选择主线程预留，存储结算也在主线程进行。普通资源、能量和同组其他需求可继续异步。
 
-若异步需求或监听器仅有一次操作必须访问世界，可以使用 `RecipeOwnerCalls.call(supplier)` 取回结果，或使用 `RecipeOwnerCalls.run(action)` 执行操作。这两个方法仅用于调度器管理的配方执行和机器回调，在批次外直接调用传入的函数，禁止从自行创建的线程或纯计算任务中调用它们访问世界。
+## ZS 回调线程
 
-主线程在等待配方批次时处理指定回调。发起调用的工作线程等待回调退出，随后继续原有事务。禁止持有物理存储锁时请求主线程，禁止回调等待同一配方线程或下一刻。取消和超时后仍须等待已开始的回调与补偿退出，之后才允许保存和卸载。
+ZS 在回调前增加一个 `async as bool` 参数。`true` 允许在当前工作线程执行，`false` 要求使用服务端主线程。它遵循控制器的执行策略。扫描时的最终准入、试运行和显式同步策略仍可能在主线程调用允许异步的回调。省略参数时保留旧脚本的行为。
+
+| 注册位置 | 用法 | 省略时 |
+| --- | --- | --- |
+| MachineType、Builder、Pool | `onRecipeStart(async, handler)` 等全部类型化配方事件，含 PRE、POST 和输出 | 主线程 |
+| MachineType | `onMachinePreTick(async, handler)`、`onMachineTick(async, handler)`、`onMachinePostTick(async, handler)` | 主线程 |
+| MachineType | `onEvent("tick", async, callback)`、`onRecipeEvent(kind, async, callback)` | 主线程 |
+| Builder | `onResults(async, callback)` | 主线程 |
+| Builder、Pool | `event(id, stage, async, callback)` | 随控制器策略执行 |
+| Requirement | `condition(id, reason, async, check)`、`inventoryInput(id, reason, async, check, consumption)` | 主线程 |
+| SelectiveModifier | `create(id, async, callback)` | 主线程 |
+| 允许附加事务的配方事件 | `event.transaction(async, transaction)` | 沿用添加事务时的执行线程 |
+
+`inventoryInput` 的两个回调共享同一个开关。字符串形式的机器事件只有 `preTick`、`tick`、`postTick` 参与工作线程调度。加载、卸载、结构更新、控制器破坏和 GUI 在原调用位置执行。
+
+## 向主线程提交任务
+
+Java 使用 `com.circulation.prototype_eng.api.scheduler.Sync`，ZS 导入 `mods.prototype_eng.Sync`。任务提交和同步调用的时机不同。
+
+| 方法 | 执行时机 | 返回值 |
+| --- | --- | --- |
+| `Sync.addSyncTask(action)` | 异步线程提交后立即继续。调度器等待已接受的工作实际退出，在下一个可执行的主线程边界按入队顺序处理。嵌套提交排到队尾。主线程空闲时提交可以立即处理 | 无 |
+| `Sync.runSync(action)` | 当前机器或配方回调等待主线程执行完这一段，再从原线程继续 | 无 |
+| `Sync.callSync(supplier)` | 与 `runSync` 相同，同时返回计算结果 | Java 为 `T`，ZS 为 `crafttweaker.data.IData` |
+
+排队任务独立于配方事务。即使配方随后失败或取消，已提交的任务仍会执行。必须在排队前保存需要的不可变数据，禁止在任务里继续操作已结束的事件、库存预留或临时产物列表。需要随配方撤销的修改必须注册事务。排队任务抛出运行时异常时记录错误并继续处理后续任务，等待式调用的异常会传回发起者。
+
+`runSync` 和 `callSync` 在主线程直接执行。在异步线程中，仅支持 PE 调度器管理的机器 tick 和配方执行回调。禁止持有物理存储锁等待主线程，禁止主线程回调等待同一工作线程或下一刻。普通后台线程在服务端运行期间可用 `addSyncTask`，没有活动调度器时提交会抛出异常。纯计算任务、库存检查和准入试运行禁止发布副作用。
+
+~~~zenscript
+import mods.prototype_eng.Sync;
+import mods.prototype_eng.recipe.Builder;
+import mods.prototype_eng.recipe.Result;
+
+var builder = Builder.create("example:async", 200);
+builder.onRecipeStart(true, function(event) {
+    val id = event.recipeId;
+    val count = Sync.callSync(function() {
+        return event.parallelism as crafttweaker.data.IData;
+    }) as int;
+    if (count > 1) {
+        Sync.addSyncTask(function() { print(id); });
+    }
+    return Result.success();
+});
+~~~
+
+上例用并行数演示 ZS 返回值转换。实际脚本可以在异步事件中直接读取 `event.parallelism`，只在需要读取主线程数据时使用 `callSync`。
+
+~~~java
+import com.circulation.prototype_eng.api.scheduler.Sync;
+
+int light = Sync.callSync(() -> world.getLight(pos));
+if (light > 0) {
+    var target = pos.toImmutable();
+    Sync.addSyncTask(() -> world.checkLight(target));
+}
+~~~
 
 ## 环境快照
 

@@ -8,6 +8,10 @@ import java.util.function.Consumer;
 public enum CallbackThread {
     OWNER, ASYNC;
 
+    public static CallbackThread fromAsync(boolean async) {
+        return async ? ASYNC : OWNER;
+    }
+
     public <E> void accept(Consumer<E> listener, E event) {
         if (this == OWNER) RecipeOwnerCalls.run(() -> listener.accept(event));
         else listener.accept(event);

@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveModifierDescriptor;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveModifiers;
 import crafttweaker.annotations.ZenRegister;
@@ -8,7 +9,6 @@ import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
 
 
-// ZenScript discovers these entry points through annotations rather than Java call sites.
 @SuppressWarnings("unused")
 @ZenRegister
 @ZenClass("mods.prototype_eng.recipe.SelectiveModifier")
@@ -16,7 +16,12 @@ public record ZenSelectiveModifier(SelectiveModifierDescriptor value) {
 
     @ZenMethod
     public static ZenSelectiveModifier create(String id, ZenSelectiveCallback callback) {
-        return new ZenSelectiveModifier(new SelectiveModifierDescriptor(ZenRecipeSupport.id(id),
+        return create(id, false, callback);
+    }
+
+    @ZenMethod
+    public static ZenSelectiveModifier create(String id, boolean async, ZenSelectiveCallback callback) {
+        return new ZenSelectiveModifier(new SelectiveModifierDescriptor(ZenRecipeSupport.id(id), CallbackThread.fromAsync(async),
             context -> callback.apply(new ZenSelectiveContext(context))));
     }
 

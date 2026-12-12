@@ -200,6 +200,8 @@ var recipe = new MachineRecipe(
 
 这里的主线程为服务器主线程。机器 tick、配方事件和结果事件可按监听器指定 `CallbackThread.OWNER` 或 `CallbackThread.ASYNC`，详见[回调声明与局部主线程调用](docs/recipe-execution-policy.md#需求与事件的线程选择)。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可用 [threading(payload, stage)](docs/recipe-execution-policy.md#需求与事件的线程选择) 分别指定准备、计算、预留、提交和清理线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
 
+ZS 使用[布尔参数](docs/recipe-execution-policy.md#zs-回调线程)选择线程。Java 和 ZS 都可通过 [Sync](docs/recipe-execution-policy.md#向主线程提交任务) 排队提交主线程任务，或在异步回调内等待一段主线程操作完成并取回结果。
+
 ### 模板、子结构与可变长度结构
 
 `StructurePattern` 使用 `com.circulation.prototype_eng.util.BlockPos2ObjectMap<StructurePredicate>` 保存相对坐标及方块条件。表直接借用且必须保持只读；用 `put(BlockPos, predicate)` 或 `put(BlockPos2ObjectMap.toLong(x, y, z), predicate)` 写入声明，后者不创建坐标对象。遍历使用 `fastIterator()` 的 long 键或原始 long 回调，禁止使用对象 keySet/entrySet/forEach 视图。`StructurePredicates.state(...)` 要求精确方块状态，`blocks(...)` 接受给定方块集合，组合条件可表达同时满足或满足任一条件。

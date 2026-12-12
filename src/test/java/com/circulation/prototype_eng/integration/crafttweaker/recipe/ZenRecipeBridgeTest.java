@@ -1,5 +1,12 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
+import com.circulation.prototype_eng.scheduler.planned.PlannedRecipeCoordinator;
+import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken;
+import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
+import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
+import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
@@ -148,6 +155,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -186,7 +196,8 @@ class ZenRecipeBridgeTest {
             ZenRecipeUpdateCallback.class, IData.class, Harness.class)) {
             registry.registerNativeClass(type);
         }
-        for (var type : List.of(ZenRecipeBuilder.class, ZenRecipeCreateCallback.class,
+        for (var type : List.of(ZenRecipeBuilder.class, ZenRecipeCreateCallback.class, ZenRecipeCheck.class,
+            ZenResultCallback.class, ZenInventoryCheck.class, ZenInventoryConsumption.class,
             ZenRecipeEventAction.class, ZenRecipeEventCallback.class, ZenRecipeEventContext.class, ZenRecipeEventTransaction.class,
             ZenInscriberImportCallback.class, ZenCrystalAssemblerImportCallback.class, ZenEntropyImportCallback.class,
             ZenFurnaceImportCallback.class, ZenIc2ImportCallback.class,
@@ -384,7 +395,7 @@ class ZenRecipeBridgeTest {
         var recipe = Objects.requireNonNull(Harness.editedRecipe).recipe();
         var display = DefaultRecipeDisplays.describe(recipe, new RecipeJeiDisplays());
         assertTrue(display.resources().isEmpty());
-        assertEquals(List.of(25, 2, 70), display.starlight().stream().map(icon -> icon.amount()).toList());
+        assertEquals(List.of(25, 2, 70), display.starlight().stream().map(JeiRecipeDisplay.Starlight::amount).toList());
         assertEquals(6, Harness.importedFactories.size());
         assertInstanceOf(ZenAltarRecipePool.class, Harness.importedFactories.get(1));
         assertInstanceOf(ZenLightwellRecipePool.class, Harness.importedFactories.get(2));
@@ -568,6 +579,89 @@ class ZenRecipeBridgeTest {
     }
 
     @Test
+    void compiledBooleanSelectsEachCallbackAndTransactionIndependently() throws Exception {
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Builder;
+            import mods.prototype_eng.recipe.Pool;
+            import mods.prototype_eng.recipe.Result;
+            import mods.prototype_eng.recipe.Resource;
+            import mods.prototype_eng.recipe.Requirement;
+            import mods.prototype_eng.recipe.EventTransaction;
+            import tests.prototype_eng.Harness;
+            var recipe = Builder.create("async_zs:recipe", 1)
+                .addRequirement(Requirement.condition("async_zs:condition", "blocked", true, function(ctx, count) {
+                    Harness.mark("check");
+                    return true;
+                }))
+                .addRequirement(Requirement.inventoryInput("async_zs:stock", "blocked", true, function(stock, count) {
+                    Harness.mark("stock");
+                    return true;
+                }, function(stock, count) {
+                    Harness.mark("consume");
+                    return [] as Resource[];
+                }))
+                .onRecipeStart(true, function(event) {
+                    Harness.mark("start");
+                    event.transaction(false, EventTransaction.create(function() {
+                        Harness.mark("commit");
+                    }, function() { Harness.mark("rollback"); }));
+                    return Result.success();
+                })
+                .onResults(true, function(ctx, inputs, outputs) { Harness.mark("results"); })
+                .onRecipeOutputs(false, function(event) { Harness.mark("outputs"); })
+                .onRecipePreTick(function(event) {
+                    Harness.mark("default");
+                    return Result.success();
+                })
+                .event("async_zs:event", "END", false, function(ctx) {
+                    Harness.mark("end");
+                    return EventTransaction.success();
+                }).build("v1");
+            Harness.captureConfiguredFactory(Pool.create("async_zs:pool", "title", [recipe])
+                .onRecipeFinish(true, function(event) {
+                    Harness.mark("finish");
+                    return Result.success();
+                }));
+            """, "thread_flags.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        var recipe = Harness.configuredFactory.value().recipes().getFirst();
+        var machine = new MachineInstance();
+        machine.components().put(MachineHatches.TYPE, new MachineHatches(List.of(), List.of(), List.of()));
+        var host = new MachineWorkSlots(machine, List.of());
+        assertTrue(host.start(new RecipeProcess(machine, recipe, 53)));
+        var threads = Harness.callbackThreads;
+        threads.clear();
+        var calls = new RecipeOwnerCalls();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var executor = new PlannedTaskExecutor(worker, new ExecutorService[]{worker});
+            var deadline = PlannedDeadline.after(Duration.ofSeconds(5));
+            var job = new PlannedTaskExecutor.Job<>(null, () -> {
+                calls.runLane(() -> {
+                    var coordinator = new PlannedRecipeCoordinator(executor.synchronous(), List.of(host), deadline,
+                        new PlannedCancellationToken(), () -> true);
+                    assertTrue(coordinator.advance(deadline));
+                    if (coordinator.failure() != null) throw new AssertionError(coordinator.failure());
+                });
+                return Thread.currentThread();
+            });
+            var batch = executor.runPrepare(List.of(job), deadline, _ -> {}, calls);
+            batch.awaitQuiescence();
+            var result = Objects.requireNonNull(batch.results()).getFirst();
+            if (result instanceof PlannedTaskExecutor.Failure<Thread>(var cause)) throw new AssertionError(cause);
+            var lane = assertInstanceOf(PlannedTaskExecutor.Success.class, result).value();
+            assertNotSame(Thread.currentThread(), lane);
+            for (var name : List.of("start", "check", "stock", "consume", "results", "finish"))
+                assertSame(lane, threads.get(name), name);
+            for (var name : List.of("commit", "default", "outputs", "end"))
+                assertSame(Thread.currentThread(), threads.get(name), name);
+            assertFalse(threads.containsKey("rollback"));
+        } finally {
+            threads.clear();
+        }
+    }
+
+    @Test
     void typedCallbacksAndNativePacketWritersExecuteFromRealZenScript() throws Exception {
         var compiled = compile("""
             import mods.prototype_eng.recipe.Builder;
@@ -612,7 +706,7 @@ class ZenRecipeBridgeTest {
         assertEquals(TextFormatting.RED, translation.getStyle().getColor());
         var packet = new PacketBuffer(Unpooled.wrappedBuffer(Harness.packetWritten));
         try {
-            var payload = assertInstanceOf(TextComponentTranslation.class, TextComponents.readFromPacket(packet));
+            var payload = assertInstanceOf(TextComponentTranslation.class, Objects.requireNonNull(TextComponents.readFromPacket(packet)));
             assertEquals("typed_zs.packet", payload.getKey());
             assertTrue(payload.getStyle().getBold());
             assertEquals(1234567890123L, packet.readLong());
@@ -1420,6 +1514,13 @@ class ZenRecipeBridgeTest {
         private static AuxiliaryPools auxiliary;
         private static int importReads;
         private static int importCalls;
+        private static final Object2ObjectOpenHashMap<String, Thread> callbackThreads = new Object2ObjectOpenHashMap<>();
+
+        @ZenMethod
+        public static void mark(String name) {
+            callbackThreads.put(name, Thread.currentThread());
+        }
+
         private static int eventCommits;
         private static int eventRollbacks;
         private static ZenRecipePool deferredPool;

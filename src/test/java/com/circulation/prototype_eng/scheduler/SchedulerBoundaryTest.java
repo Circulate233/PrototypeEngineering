@@ -1,10 +1,12 @@
 package com.circulation.prototype_eng.scheduler;
 
+import com.circulation.prototype_eng.api.scheduler.Sync;
 import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import com.circulation.prototype_eng.api.scheduler.ScheduledTask;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
@@ -52,6 +54,31 @@ class SchedulerBoundaryTest {
     @SuppressWarnings("ResultOfMethodCallIgnored")
     private static void clearInterrupt() {
         Thread.interrupted();
+    }
+
+    @Test
+    void syncTasksWaitForWorkerExitAndNestedTasksKeepSubmissionOrder() {
+        var owner = Thread.currentThread();
+        for (var strategy : SchedulerConfig.WorkerStrategy.values()) {
+            var log = new ConcurrentLinkedQueue<String>();
+            var settings = new SchedulerConfig.Settings(1, 1, Duration.ofSeconds(5), false, 200, 400)
+                .withWorkerStrategy(strategy);
+            try (var scheduler = new TaskScheduler(owner, settings)) {
+                scheduler.register(new Task(ExecutionMode.CONCURRENT, () -> {
+                    Sync.addSyncTask(() -> {
+                        assertSame(owner, Thread.currentThread());
+                        log.add("first");
+                        Sync.addSyncTask(() -> log.add("nested"));
+                        assertSame(owner, Sync.callSync(Thread::currentThread));
+                    });
+                    Sync.addSyncTask(() -> log.add("second"));
+                    assertThrows(IllegalStateException.class, () -> Sync.runSync(() -> fail("No rendezvous in ordinary work")));
+                    log.add("exit");
+                }));
+                scheduler.tick();
+                assertEquals(List.of("exit", "first", "second", "nested"), List.copyOf(log));
+            }
+        }
     }
 
     @Test

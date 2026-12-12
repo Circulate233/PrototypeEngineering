@@ -1,5 +1,10 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventHandler;
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.attribute.AttributeModifier;
@@ -13,7 +18,24 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 final class ZenRecipeSupport {
+    private static final RequirementThreading OWNER_EVENT = RequirementThreading.onOwner(
+        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.ROLLBACK);
+
     private ZenRecipeSupport() {
+    }
+
+    static RecipeEventHandler event(boolean async, ZenRecipeEventCallback callback) {
+        return new RecipeEventHandler() {
+            @Override
+            public RequirementThreading threading() {
+                return async ? RequirementThreading.ASYNC : OWNER_EVENT;
+            }
+
+            @Override
+            public RequirementTransaction acquire(RecipeProcess process, RecipeStage stage) {
+                return callback.acquire(new ZenRecipeEventContext(process, stage)).value();
+            }
+        };
     }
 
     static ResourceLocation id(String value) {

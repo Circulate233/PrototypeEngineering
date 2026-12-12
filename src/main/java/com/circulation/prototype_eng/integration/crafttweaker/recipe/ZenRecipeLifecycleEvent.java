@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.crafttweaker.recipe;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenControllerContext;
 import crafttweaker.annotations.ZenRegister;
@@ -65,6 +66,11 @@ public class ZenRecipeLifecycleEvent {
     @ZenMethod
     public void transaction(ZenRecipeEventTransaction transaction) {
         event.addTransaction(transaction.value());
+    }
+
+    @ZenMethod
+    public void transaction(boolean async, ZenRecipeEventTransaction transaction) {
+        event.addTransaction(CallbackThread.fromAsync(async), transaction.value());
     }
 
 }

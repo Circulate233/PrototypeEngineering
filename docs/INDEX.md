@@ -4,6 +4,8 @@
 
 ## 当前检查点
 
+- 2026-12-12 ZS 用单个布尔参数指定回调线程，Java 与 ZS 支持排队提交和等待式主线程调用。见[ZS 回调线程](recipe-execution-policy.md#zs-回调线程)、[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)和[验证记录](implementation-status.md#2026-12-12-zs-回调线程与主线程任务)。下一步在整合包里测量并发机器大量提交任务时的主线程耗时。
+
 - 2026-12-12 机器 tick、配方监听器、需求步骤和物理存储可分别指定线程，环境条件使用不可变快照。见[需求与事件的线程选择](recipe-execution-policy.md#需求与事件的线程选择)、[环境快照](recipe-execution-policy.md#环境快照)和[验证记录](implementation-status.md#2026-12-12-配方分阶段线程控制)。下一步在整合包里测量多台机器同时操作同一宝珠网络时的主线程耗时。
 
 - 2026-12-12 构建器复用连续相同的取物结果、已结清的本地扣料记录和回收用 AEKey。见[取物与回收对照](defensive-programming-audit.md#2026-12-12-逐格取物与拆卸回收)和[验证记录](implementation-status.md#2026-12-12-结构取物与回收分配)。下一步在实际整合包中分别测量采掘回调、ME 访问和批次结束后的区块更新。

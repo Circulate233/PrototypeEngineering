@@ -496,6 +496,8 @@ ZS 机器声明的 `onEvent` 接受 `loaded/unloaded/formed/unformed/structureUp
 
 ## 类型化配方事件与原生消息
 
+ZS 可以在回调前加一个布尔参数。例如 `builder.onRecipePreTick(true, handler)` 允许异步，`builder.onRecipePreTick(false, handler)` 指定主线程。见[各入口的默认值](recipe-execution-policy.md#zs-回调线程)和[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)。
+
 Java 的 MachineType.Builder、RecipeBuilder 和 RecipeConfiguration.Builder 均使用 onEvent(EventClass.class, handler)。配方池使用 withEvent(EventClass.class, handler)。注册按声明顺序执行，机器处理器先于配方处理器；控制事件拒绝当前阶段后停止后续同次事件处理器。配方复制、配置合并和池冻结保留具体回调。存在可改写开始行为的事件时，库存索引保留候选并交由实际准入检查。
 
 | Java 事件类 | 调用位置 | ZS 直接方法 |

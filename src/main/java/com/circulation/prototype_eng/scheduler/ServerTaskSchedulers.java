@@ -29,6 +29,12 @@ public final class ServerTaskSchedulers {
     private ServerTaskSchedulers() {
     }
 
+    static TaskScheduler active() {
+        var current = session;
+        if (current == null) throw new IllegalStateException("No running PE server scheduler");
+        return current.scheduler;
+    }
+
     public static synchronized void start(MinecraftServer server) {
         if (!server.isCallingFromMinecraftThread()) {
             throw new IllegalStateException("Scheduler startup requires the server thread");

@@ -1,5 +1,9 @@
 package com.circulation.prototype_eng.integration.crafttweaker;
 
+import com.circulation.prototype_eng.integration.crafttweaker.recipe.ZenRecipeEventAction;
+import com.circulation.prototype_eng.scheduler.TaskScheduler;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineController;
 import ae2.api.stacks.AEKeyTypes;
 import ae2.helpers.externalstorage.GenericStackInv;
 import com.circulation.prototype_eng.api.data.DataComponents;
@@ -258,6 +262,49 @@ class ZenMachineFactoryBridgeTest {
     }
 
     @Test
+    void compiledTickHandlersReturnToTheWorkerAfterAnOwnerCallback() throws Exception {
+        Harness.machines.clear();
+        Harness.callbacks.clear();
+        var module = compile("""
+            import mods.prototype_eng.MachineType;
+            import mods.prototype_eng.MachineFactory;
+            import tests.prototype_eng.FactoryHarness;
+            import mods.prototype_eng.Sync;
+            FactoryHarness.machine(MachineType.create("test:async", "test.async", "test:shape")
+                .factory(MachineFactory.multithreaded()).executionPolicy("FULL_ASYNC")
+                .onMachineTick(true, function(event) {
+                    FactoryHarness.markThread();
+                    Sync.addSyncTask(function() { FactoryHarness.markThread(); });
+                    Sync.runSync(function() { FactoryHarness.markThread(); });
+                    var value = Sync.callSync(function() {
+                        FactoryHarness.markThread();
+                        return 42 as crafttweaker.data.IData;
+                    });
+                    if ((value as int) == 42) FactoryHarness.markThread();
+                })
+                .onMachineTick(false, function(event) { FactoryHarness.markThread(); })
+                .onEvent("tick", true, function(controller, detail) { FactoryHarness.markThread(); }));
+            """);
+        Objects.requireNonNull(module.getMain()).run();
+        var assembly = Harness.machines.getFirst().buildAssembly("v1");
+        var owner = Thread.currentThread();
+        try (var scheduler = new TaskScheduler(owner, 1, 1)) {
+            var controller = new MachineController(assembly, new Host(assembly.type()), scheduler, new MachineLifecycleRegistry());
+            controller.load(null);
+            try {
+                Objects.requireNonNull(Objects.requireNonNull(controller.machine()).lifecycle()).form(new MachineHatches(List.of(), List.of(), List.of()));
+                scheduler.tick();
+                var worker = Harness.callbacks.getFirst();
+                assertNotSame(owner, worker);
+                assertEquals(List.of(worker, owner, owner, worker, owner, worker, owner), List.copyOf(Harness.callbacks));
+            } finally {
+                controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                Harness.callbacks.clear();
+            }
+        }
+    }
+
+    @Test
     void compiledGuiHandlersAppendLiteralAndTranslatedLinesFromMachineState() throws Exception {
         Harness.machines.clear();
         var module = compile("""
@@ -301,6 +348,8 @@ class ZenMachineFactoryBridgeTest {
             ZenControllerContext.class, ZenControllerInventorySize.class, ZenComponentData.class, ZenControllerSlotVisitor.class,
             ZenResourceKey.class, ZenControllerInventoryCallback.class, ZenResource.class,
             ZenMachineGuiInfoEvent.class, ZenMachineGuiInfoHandler.class, ZenText.class,
+            ZenMachineLifecycleEvent.class, ZenMachineLifecycleHandler.class, ZenMachineEventCallback.class,
+            ZenSync.class, ZenSyncValue.class, ZenRecipeEventAction.class,
             ZenRecipeBindings.class, ZenRecipe.class, ZenRecipePool.class, ZenParallelismSelection.class, ZenParallelismCallback.class, IData.class, Harness.class))
             registry.registerNativeClass(type);
         for (var expansion : List.of(ExpandAnyDict.class, ExpandDataStringDict.class, ExpandInt.class, ExpandBool.class, ExpandString.class))
@@ -318,6 +367,13 @@ class ZenMachineFactoryBridgeTest {
     @ZenClass("tests.prototype_eng.FactoryHarness")
     @SuppressWarnings("unused") // Real compiled script fixture.
     public static final class Harness {
+        private static final ObjectArrayList<Thread> callbacks = new ObjectArrayList<>();
+
+        @ZenMethod
+        public static void markThread() {
+            callbacks.add(Thread.currentThread());
+        }
+
         private static final ObjectArrayList<ZenMachineType> machines = new ObjectArrayList<>();
         private static ZenRecipeBindings names;
         private static ZenRecipe recipe;
