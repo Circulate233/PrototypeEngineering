@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
@@ -336,13 +338,23 @@ public final class RecipeBuilder {
 
     public <E extends RecipeEvent> RecipeBuilder onEvent(
         Class<E> type, RecipeCallback<E> callback) {
-        events.add(RecipeEventBinding.control(type, callback));
+        return onEvent(type, CallbackThread.OWNER, callback);
+    }
+
+    public <E extends RecipeEvent> RecipeBuilder onEvent(
+        Class<E> type, CallbackThread thread, RecipeCallback<E> callback) {
+        events.add(RecipeEventBinding.control(type, thread, callback));
         return this;
     }
 
     public RecipeBuilder onEvent(Class<RecipeOutputEvent> type,
                                  Consumer<RecipeOutputEvent> callback) {
-        events.add(RecipeEventBinding.observer(type, callback));
+        return onEvent(type, CallbackThread.OWNER, callback);
+    }
+
+    public RecipeBuilder onEvent(Class<RecipeOutputEvent> type,
+                                 CallbackThread thread, Consumer<RecipeOutputEvent> callback) {
+        events.add(RecipeEventBinding.observer(type, thread, callback));
         return this;
     }
 
@@ -362,6 +374,23 @@ public final class RecipeBuilder {
     public RecipeBuilder randomOutput(ResourceLocation id, AEKey key, long minimum, long maximum) {
         return addRequirement(RecipeRequirements.RANDOM_AMOUNT.requirement(id,
             new RandomResourceAmount(key, minimum, maximum, false)));
+    }
+
+    @SuppressWarnings("unused")
+    public RecipeBuilder onResults(CallbackThread thread, RecipeResultEvent callback) {
+        Objects.requireNonNull(thread);
+        Objects.requireNonNull(callback);
+        return onResults(new RecipeResultEvent() {
+            @Override
+            public CallbackThread thread() {
+                return thread;
+            }
+
+            @Override
+            public void prepare(RecipeProcess process, List<GenericStack> inputs, List<GenericStack> outputs) {
+                callback.prepare(process, inputs, outputs);
+            }
+        });
     }
 
     public RecipeBuilder onResults(RecipeResultEvent callback) {

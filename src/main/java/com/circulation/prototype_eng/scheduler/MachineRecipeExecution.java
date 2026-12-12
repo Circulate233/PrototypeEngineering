@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.scheduler;
 
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -302,6 +303,7 @@ final class MachineRecipeExecution implements PlannedExecution {
     }
 
     private void dispatchCallbackGroups() {
+        var calls = new RecipeOwnerCalls();
         var jobs = new ObjectArrayList<PlannedTaskExecutor.Job<Boolean>>(Math.min(workerClaims.size(), callbackGroups.size()));
         for (int i = 0; i < callbackGroups.size(); i++) {
             var first = callbackGroups.get(i);
@@ -310,12 +312,12 @@ final class MachineRecipeExecution implements PlannedExecution {
             var ready = first;
             jobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> {
                 for (var entry = ready; entry != null; entry = entry.next) {
-                    if (entry.worker != null && workerAllowed(entry)) entry.worker.run();
+                    if (entry.worker != null && workerAllowed(entry)) calls.runLane(entry.worker);
                 }
                 return true;
             }));
         }
-        tasks.runPrepare(jobs, forwardDeadline, batch -> workerBatch = batch);
+        tasks.runPrepare(jobs, forwardDeadline, batch -> workerBatch = batch, calls);
     }
 
     @Nullable
@@ -398,6 +400,7 @@ final class MachineRecipeExecution implements PlannedExecution {
     private boolean settlePolicyWork(PlannedDeadline cleanupDeadline) {
         var delegated = workerClaims;
         ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> jobs = null;
+        var calls = new RecipeOwnerCalls();
         Throwable failure = null;
         try {
             for (int index17 = 0; index17 < entries.size(); index17++) {
@@ -411,12 +414,12 @@ final class MachineRecipeExecution implements PlannedExecution {
                     entry.worker = action;
                     if (jobs == null) jobs = new ObjectArrayList<>(entries.size());
                     jobs.add(new PlannedTaskExecutor.SourceJob<>(entry.affinity, new PlannedTaskExecutor.Job<>(null, () -> {
-                        action.run();
+                        calls.runLane(action);
                         return work.complete;
                     })));
                 } else handle.cleanup(() -> work.advance(cleanupDeadline));
             }
-            if (jobs != null) tasks.runOnSourceLanes(jobs, cleanupDeadline, batch -> workerBatch = batch);
+            if (jobs != null) tasks.runOnSourceLanes(jobs, cleanupDeadline, batch -> workerBatch = batch, calls);
         } catch (RuntimeException | Error observed) {
             failure = observed;
         } finally {
@@ -597,7 +600,7 @@ final class MachineRecipeExecution implements PlannedExecution {
                 scan.slices.add(slice);
                 scan.computation = computation;
                 try {
-                    tasks.runPrepare(List.of(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice))),
+                    tasks.runPrepare(List.of(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice), null, computation.requiresOwnerThread())),
                         forwardDeadline, barrier -> scan.barrier = barrier);
                 } catch (RuntimeException | Error failure) {
                     record(failure);
@@ -621,7 +624,7 @@ final class MachineRecipeExecution implements PlannedExecution {
                     scan.sources.add(source);
                     scan.slices.add(slice);
                     jobs.add(new PlannedTaskExecutor.SourceJob<>(source.affinity(), new PlannedTaskExecutor.Job<>(
-                        resolving ? null : cancellation, () -> resolving ? source.resolveWithinBudget(slice) : source.applyWithinBudget(slice))));
+                        resolving ? null : cancellation, () -> resolving ? source.resolveWithinBudget(slice) : source.applyWithinBudget(slice), null, source.context().requiresOwnerThread())));
                 }
                 if (!jobs.isEmpty()) {
                     try {
@@ -897,21 +900,8 @@ final class MachineRecipeExecution implements PlannedExecution {
             this.entry = entry;
             this.host = host;
             hosts = entry.candidate.machine instanceof CrossRecipeController ? entry.candidate.machine.recipeHosts() : List.of(host);
-            boolean workAsync = entry.candidate.policy.workAsync();
-            boolean ownerRequired = workAsync && requiresOwnerThread(hosts);
-            asynchronous = workAsync && !ownerRequired;
-            runner = !workAsync ? tasks.synchronous() : ownerRequired ? tasks : tasks.synchronousSources();
-        }
-
-        private static boolean requiresOwnerThread(List<MachineWorkSlots> hosts) {
-            for (int hostIndex = 0; hostIndex < hosts.size(); hostIndex++) {
-                var slots = hosts.get(hostIndex).slots();
-                for (int slotIndex = 0; slotIndex < slots.size(); slotIndex++) {
-                    var process = slots.get(slotIndex).process();
-                    if (process != null && process.requiresOwnerThread()) return true;
-                }
-            }
-            return false;
+            asynchronous = entry.candidate.policy.workAsync();
+            runner = asynchronous ? tasks.synchronousSources() : tasks.synchronous();
         }
 
         private void advance(PlannedDeadline cleanupDeadline) {

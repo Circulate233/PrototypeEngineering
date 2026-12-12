@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe.selective;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.machine.attribute.AttributeModifier;
 import com.circulation.prototype_eng.api.machine.attribute.NumericAttributeModifier;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
@@ -38,6 +39,6 @@ public final class SelectiveModifiers {
     }
 
     private static SelectiveModifierDescriptor processSpeed(ResourceLocation id, NumericAttributeModifier modifier) {
-        return new SelectiveModifierDescriptor(id, context -> context.putProcessAttributeModifier(StandardMachineAttributes.PROCESS_SPEED, modifier));
+        return new SelectiveModifierDescriptor(id, CallbackThread.ASYNC, context -> context.putProcessAttributeModifier(StandardMachineAttributes.PROCESS_SPEED, modifier));
     }
 }

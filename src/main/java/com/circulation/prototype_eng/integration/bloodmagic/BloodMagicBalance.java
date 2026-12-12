@@ -8,7 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 final class BloodMagicBalance {
     private final StorageContext context = new StorageContext(() -> {
-    });
+    }, true);
     private final ObjectArrayList<Token> holds = new ObjectArrayList<>(2);
 
     StorageContext context() {

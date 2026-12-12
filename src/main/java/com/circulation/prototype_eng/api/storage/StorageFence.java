@@ -83,6 +83,36 @@ public final class StorageFence {
         return CURRENT_ACCESS.get() != null || CURRENT_SOURCE_WORK.get() != null;
     }
 
+    // Transfer only the logical batch capability. Physical locks stay on their acquiring thread.
+    static <T> Supplier<T> borrowRecipeAccess(Supplier<T> action) {
+        requireOutsideSourceWork();
+        StorageContext.requireNoLocks();
+        var access = CURRENT_ACCESS.get();
+        if (access == null) return action;
+        if (!access.budgetOwner) throw new IllegalStateException("Cannot transfer a physically locked storage scope");
+        return () -> {
+            requireOutsideAccess();
+            CURRENT_ACCESS.set(access);
+            Throwable primary = null;
+            try {
+                return action.get();
+            } catch (RuntimeException | Error failure) {
+                primary = failure;
+                throw failure;
+            } finally {
+                CURRENT_ACCESS.remove();
+                var locks = access.explicitLocks;
+                if (locks != null && !locks.isEmpty()) {
+                    for (var context : locks) context.finishExplicitAccess();
+                    locks.clear();
+                    var leak = new IllegalStateException("Recipe callback leaked a physical storage lock");
+                    if (primary == null) throw leak;
+                    primary.addSuppressed(leak);
+                }
+            }
+        };
+    }
+
     static boolean budgetOwnerAccess() {
         var access = CURRENT_ACCESS.get();
         return access != null && access.budgetOwner;

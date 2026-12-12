@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.api.recipe.event;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.event.MachineEvent;
@@ -18,7 +20,10 @@ public abstract class RecipeEvent implements MachineEvent, RequirementTransactio
     private final RecipeProcess process;
     private final Phase phase;
     private final RecipeStage stage;
-    private final List<RequirementTransaction> effects = new ArrayList<>();
+    private record Effect(CallbackThread thread, RequirementTransaction transaction) {
+    }
+
+    private final List<Effect> effects = new ArrayList<>();
     private ProcessResult result = ProcessResult.SUCCESS;
     private boolean stopped;
     protected RecipeEvent(RecipeProcess process, Phase phase, RecipeStage stage) {
@@ -73,31 +78,43 @@ public abstract class RecipeEvent implements MachineEvent, RequirementTransactio
     }
 
     public void addTransaction(RequirementTransaction transaction) {
-        effects.add(Objects.requireNonNull(transaction));
+        addTransaction(RecipeOwnerCalls.onWorker() ? CallbackThread.ASYNC : CallbackThread.OWNER, transaction);
+    }
+
+    public void addTransaction(CallbackThread thread, RequirementTransaction transaction) {
+        effects.add(new Effect(Objects.requireNonNull(thread), Objects.requireNonNull(transaction)));
     }
 
     @Override
     public ProcessResult result() {
         if (result != ProcessResult.SUCCESS) return result;
-        for (var effect : effects) if (effect.result() != ProcessResult.SUCCESS) return effect.result();
+        for (var effect : effects) {
+            var tx = effect.transaction;
+            var outcome = effect.thread == CallbackThread.OWNER ? RecipeOwnerCalls.call(tx::result) : tx.result();
+            if (outcome != ProcessResult.SUCCESS) return outcome;
+        }
         return ProcessResult.SUCCESS;
     }
 
     @Override
     public final List<ResourceReservation> reservations() {
+        if (effects.isEmpty()) return List.of();
         var tokens = new ArrayList<ResourceReservation>();
-        for (var effect : effects) tokens.addAll(effect.reservations());
+        for (var effect : effects) {
+            var tx = effect.transaction;
+            tokens.addAll(effect.thread == CallbackThread.OWNER ? RecipeOwnerCalls.call(tx::reservations) : tx.reservations());
+        }
         return tokens;
     }
 
     @Override
     public final void commit() {
-        for (var effect : effects) effect.commit();
+        for (var effect : effects) effect.thread.accept(RequirementTransaction::commit, effect.transaction);
     }
 
     @Override
     public final void complete() {
-        for (var effect : effects) effect.complete();
+        for (var effect : effects) effect.thread.accept(RequirementTransaction::complete, effect.transaction);
     }
 
     @Override
@@ -105,7 +122,8 @@ public abstract class RecipeEvent implements MachineEvent, RequirementTransactio
         Throwable failure = null;
         for (int index = effects.size() - 1; index >= 0; index--) {
             try {
-                effects.get(index).rollback();
+                var effect = effects.get(index);
+                effect.thread.accept(RequirementTransaction::rollback, effect.transaction);
             } catch (RuntimeException | Error observed) {
                 if (failure == null) failure = observed;
                 else if (observed != failure) failure.addSuppressed(observed);

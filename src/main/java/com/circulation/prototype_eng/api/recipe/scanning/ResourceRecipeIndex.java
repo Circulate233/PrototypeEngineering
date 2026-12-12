@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe.scanning;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
@@ -118,7 +119,9 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
     }
 
     private static List<GenericStack> fixedInputs(MachineRecipe recipe) {
-        if (!recipe.events().isEmpty()) return ObjectLists.emptyList();
+        var events = recipe.events();
+        for (int i = 0; i < events.size(); i++)
+            if (events.get(i).type().isAssignableFrom(RecipeCheckEvent.class)) return ObjectLists.emptyList();
         var inputs = new ObjectArrayList<GenericStack>(6);
         var elements7 = recipe.orderedRequirements();
         for (int index7 = 0; index7 < elements7.size(); index7++) {

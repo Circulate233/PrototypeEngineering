@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.bloodmagic;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
@@ -19,6 +21,9 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class BloodMagicRequirementSystems {
+    private static final RequirementThreading TRANSFER = RequirementThreading.onOwner(
+        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.CONTEXT);
+
     private BloodMagicRequirementSystems() {
     }
 
@@ -92,8 +97,13 @@ public final class BloodMagicRequirementSystems {
         }
 
         @Override
-        public boolean requiresOwnerThread() {
-            return true;
+        public RequirementThreading threading(LifeEssence payload, RecipeStage stage) {
+            boolean transfer = switch (stage) {
+                case START -> payload.input() != 0;
+                case TICK -> payload.inputPerTick() != 0 || payload.outputPerTick() != 0;
+                case END -> payload.output() != 0;
+            };
+            return transfer ? TRANSFER : RequirementThreading.ASYNC;
         }
 
         @Override
@@ -150,8 +160,9 @@ public final class BloodMagicRequirementSystems {
         }
 
         @Override
-        public boolean requiresOwnerThread() {
-            return true;
+        public RequirementThreading threading(DemonWill payload, RecipeStage stage) {
+            boolean transfer = stage == (payload.output() ? RecipeStage.END : RecipeStage.START);
+            return transfer ? TRANSFER : RequirementThreading.ASYNC;
         }
 
         @Override

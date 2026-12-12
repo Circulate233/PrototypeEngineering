@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.scheduler.planned;
 
+import com.circulation.prototype_eng.api.storage.StorageFence;
+import com.circulation.prototype_eng.api.storage.StorageContext;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken.Reason;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -36,6 +40,50 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class PlannedTaskExecutorTest {
+    @Test
+    void cancelledRecipeLaneWaitsForMainThreadCompensationAndReleasesItsFence() {
+        var owner = Thread.currentThread();
+        var calls = new RecipeOwnerCalls();
+        var cancel = new PlannedCancellationToken();
+        var context = new StorageContext(() -> {});
+        var trace = new ConcurrentLinkedQueue<String>();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var tasks = new PlannedTaskExecutor(executor, new ExecutorService[]{executor});
+            var job = new Job<>(cancel, () -> {
+                calls.runLane(() -> {
+                    var fence = Objects.requireNonNull(StorageFence.tryAcquire(List.of(context)));
+                    try {
+                        assertTrue(fence.tryAccessWithinBudget(() -> RecipeOwnerCalls.run(() -> {
+                            assertSame(owner, Thread.currentThread());
+                            context.lock();
+                            try {
+                                trace.add("begin");
+                                cancel.cancel(Reason.WORLD_UNLOAD);
+                                trace.add("end");
+                            } finally {
+                                context.unlock();
+                            }
+                        })));
+                        RecipeOwnerCalls.run(() -> {
+                            assertSame(owner, Thread.currentThread());
+                            trace.add("undo");
+                        });
+                    } finally {
+                        fence.release();
+                    }
+                    trace.add("exit");
+                });
+                return true;
+            });
+            var batch = tasks.runOnSourceLanes(List.of(new SourceJob<>("recipe", job)),
+                PlannedDeadline.after(Duration.ofSeconds(5)), _ -> {}, calls);
+            batch.awaitQuiescence();
+            assertEquals(Reason.WORLD_UNLOAD, batch.stopReason());
+            assertEquals(List.of("begin", "end", "undo", "exit"), List.copyOf(trace));
+            Objects.requireNonNull(StorageFence.tryAcquire(List.of(context))).release();
+        }
+    }
+
     private static PlannedDeadline deadline() {
         return PlannedDeadline.after(Duration.ofSeconds(5L));
     }

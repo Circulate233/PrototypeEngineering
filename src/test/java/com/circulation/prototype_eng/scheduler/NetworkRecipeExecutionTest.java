@@ -802,7 +802,8 @@ class NetworkRecipeExecutionTest {
 
                 @Override
                 public RequirementTransaction start(RecipeProcess process, RecipeRequirement<String> requirement) {
-                    requireOwner(); // This fixture also installs owner-only PN budget requirements.
+                    if (process.probing()) requireOwner();
+                    else requireWorkThread(process.owner());
                     var worker = Objects.requireNonNull(workers.get(process.owner()));
                     var token = Objects.requireNonNull(worker.energy.reserveExtractEnergy(worker.energy.energySnapshot(), 10).reservation());
                     if (!process.probing()) {
@@ -840,7 +841,7 @@ class NetworkRecipeExecutionTest {
 
                 @Override
                 public RequirementTransaction tick(RecipeProcess process, RecipeRequirement<String> requirement) {
-                    requireOwner();
+                    requireWorkThread(process.owner());
                     return RequirementTransaction.SUCCESS;
                 }
             };
@@ -1047,13 +1048,13 @@ class NetworkRecipeExecutionTest {
 
                 @Override
                 public void onPreTick(RecipeProcess ownerProcess, Object component) {
-                    requireOwner();
+                    requireWorkThread(ownerProcess.owner());
                     worker.processPre.incrementAndGet();
                 }
 
                 @Override
                 public void onPostTick(RecipeProcess ownerProcess, Object component) {
-                    requireOwner();
+                    requireWorkThread(ownerProcess.owner());
                     worker.processPost.incrementAndGet();
                 }
             })), process);

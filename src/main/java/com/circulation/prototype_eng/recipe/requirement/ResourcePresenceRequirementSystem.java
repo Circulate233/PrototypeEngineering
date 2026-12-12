@@ -8,11 +8,6 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequ
 
 public final class ResourcePresenceRequirementSystem implements RecipeRequirementSystem<ResourcePresenceRequirement> {
     @Override
-    public boolean requiresOwnerThread() {
-        return true;
-    }
-
-    @Override
     public Object crossRecipeTickIo(ResourcePresenceRequirement payload) {
         return null;
     }

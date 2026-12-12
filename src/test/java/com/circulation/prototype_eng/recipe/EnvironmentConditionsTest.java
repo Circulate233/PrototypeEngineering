@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.recipe;
 
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
@@ -31,12 +32,12 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.concurrent.Executors;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnvironmentConditionsTest {
     private static final ResourceLocation CONDITION = new ResourceLocation("fixture", "condition");
@@ -59,6 +60,21 @@ class EnvironmentConditionsTest {
     }
 
     @Test
+    void capturedConditionsCanRunOnWorkersAfterTheWorldChanges() throws Exception {
+        Bootstrap.register();
+        var world = new EnvironmentWorld();
+        var host = new Host(world, new MachineIdentity(CONDITION, 17, CONTROLLER), Thread.currentThread());
+        world.time = 200;
+        var captured = EnvironmentSnapshot.capture(host);
+        world.time = 14000;
+        var condition = assertInstanceOf(EnvironmentConditions.Declared.class, EnvironmentConditions.time(CONDITION, 100, 300).payload());
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            assertSame(ProcessResult.SUCCESS, worker.submit(() -> condition.check(captured)).get());
+        }
+        assertInstanceOf(ProcessResult.Blocked.class, condition.check(EnvironmentSnapshot.capture(host)));
+    }
+
+    @Test
     void coordinatePresetsUseTheControllerAndNeedNoHatches() {
         Bootstrap.register();
         var world = new EnvironmentWorld();
@@ -67,7 +83,6 @@ class EnvironmentConditionsTest {
             EnvironmentConditions.biome(CONDITION, Objects.requireNonNull(Biomes.DESERT.getRegistryName())),
             EnvironmentConditions.height(new ResourceLocation("fixture", "height"), 74, 74),
             EnvironmentConditions.dimension(new ResourceLocation("fixture", "dimension"), 0, 17));
-        assertTrue(process.requiresOwnerThread());
         assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process));
         assertEquals(CONTROLLER, world.biomeQuery);
         assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.execute(process, RecipeStage.START));

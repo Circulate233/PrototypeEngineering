@@ -13,4 +13,20 @@ public interface RecipePureComputation {
      * False retains the cursor and every partial value privately; no acquisition may consume it.
      */
     boolean advance(RecipeWorkBudget budget);
+
+    record OnOwner(RecipePureComputation original) implements RecipePureComputation {
+        @Override
+        public boolean requiresOwnerThread() {
+            return true;
+        }
+
+        @Override
+        public boolean advance(RecipeWorkBudget budget) {
+            return original.advance(budget);
+        }
+    }
+
+    default boolean requiresOwnerThread() {
+        return false;
+    }
 }

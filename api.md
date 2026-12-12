@@ -198,7 +198,7 @@ var recipe = new MachineRecipe(
 | `ASYNC_WORK`  | 主线程   | 工作线程           |
 | `SYNCHRONOUS` | 主线程   | 主线程             |
 
-这里的主线程为服务器主线程。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可以通过 `requiresOwnerThread()` 要求其工作也留在主线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
+这里的主线程为服务器主线程。机器 tick、配方事件和结果事件可按监听器指定 `CallbackThread.OWNER` 或 `CallbackThread.ASYNC`，详见[回调声明与局部主线程调用](docs/recipe-execution-policy.md#需求与事件的线程选择)。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可用 [threading(payload, stage)](docs/recipe-execution-policy.md#需求与事件的线程选择) 分别指定准备、计算、预留、提交和清理线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
 
 ### 模板、子结构与可变长度结构
 
@@ -414,7 +414,8 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 | `tick(process, requirement)`  | 工作期间处理持续消耗、输出或条件。                     |
 | `end(process, requirement)`   | 配方完成时准备产出或结束效果。                         |
 | `cancel(...)`                 | 清理本需求仍持有的持续状态；可能在开始尚未成功时调用。 |
-| `requiresOwnerThread()`       | 返回 true 时要求相关工作留在拥有机器的主线程。         |
+| `requiresOwnerThread()` | 返回 true 时默认保留主线程操作，允许独立的纯计算异步。 |
+| `threading(payload, stage)` | 按阶段返回 `RequirementThreading`，只有指定操作需要主线程。 |
 | `crossRecipeTickIo(payload)`  | 描述逐 tick IO 是否相同，供跨配方控制器决定能否合批。  |
 
 包装需求通过 `children(payload)` 声明不可变的完整结构子需求，用于能力判断和嵌套存档绑定，该方法不执行子需求。会有序取得后续步骤的系统必须在取得前用 `continuedAcquisition(payload)` 声明；事务的 `continuation()` 返回稳定且无副作用的游标，`acquireNext()` 返回下一事务或以 null 结束。外层执行器拥有每一步的取得、可撤销提交、完成与反序撤销，扩展不能自行结算所返回的资源令牌或后续事务。`reservations()` 必须交付全部已取得令牌，包括拒绝前取得的部分，返回后保持稳定只读。
@@ -427,7 +428,7 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 
 `MachineAttributes.LocalAttribute.baseOverride()` 使用原始 double，`Double.NaN` 表示未设置，必须用 `Double.isNaN` 判断；实际基础值、默认值和计算结果必须有限。`EnergyRequirementPatch(long inputsPerTick, long outputsPerTick, int voidExcessOutputs)` 的数量以 `-1` 保留原值、`0` 清零。它与 `ResourceRequirementPatch` 的布尔覆盖均使用 int，`-1` 保留、`0` 关闭、`1` 开启；调用方必须使用这三个选项值。对象字段继续用 null 保留，空资源列表清空。
 
-大计算可通过 `prepare(process, requirement, stage)` 捕获不可变输入并返回纯计算任务，把计算交给工作线程。`prepare` 本身不能扣料或修改世界；需要保留主线程的需求仍应声明 `requiresOwnerThread()`。如果自定义需求还访问结构仓室之外的物理存储，必须用 `storageContexts(...)` 提前声明完整范围，让执行器统一协调这些存储；禁止开始取得资源后再临时添加未声明的存储。
+用 `prepare(process, requirement, stage)` 捕获不可变输入，禁止在准备时扣料或修改世界。环境条件可以使用 [EnvironmentSnapshot](docs/recipe-execution-policy.md#环境快照)。访问结构仓室之外的存储时，必须通过 `storageContexts(...)` 提前声明完整范围，禁止在取得资源后临时添加未声明的存储。物理存储源需要主线程时使用 `new StorageContext(onChanged, true)`。
 
 资源不足返回 `ProcessResult.Blocked`，不可恢复的业务失败返回 `ProcessResult.Failure`。没有逐 tick IO 的需求可让 `crossRecipeTickIo` 返回 `null`；有 IO 时，只有相同返回值确实表示相同单位输入输出，才能允许合批。需要随批次时间重分配 IO 的扩展，还必须正确实现重计量规则，才可声明 `crossRecipeRetimesTickIo`。
 

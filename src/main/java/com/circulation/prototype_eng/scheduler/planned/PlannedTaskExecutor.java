@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.scheduler.planned;
 
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken.Reason;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
@@ -112,9 +113,14 @@ public final class PlannedTaskExecutor {
      */
     public <T> Batch<T> runPrepare(List<Job<T>> jobs, PlannedDeadline deadline,
                                    Consumer<Batch<T>> beforeDispatch) {
+        return runPrepare(jobs, deadline, beforeDispatch, null);
+    }
+
+    public <T> Batch<T> runPrepare(List<Job<T>> jobs, PlannedDeadline deadline,
+                                   Consumer<Batch<T>> beforeDispatch, @Nullable RecipeOwnerCalls ownerCalls) {
         var entries = new ObjectArrayList<Entry<T>>(jobs.size());
         for (int i = 0; i < jobs.size(); i++) entries.add(new Entry<>(jobs.get(i)));
-        return run(entries, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS, null);
+        return run(entries, deadline, beforeDispatch, mode == DispatchMode.SYNCHRONOUS, null, ownerCalls);
     }
 
     /**
@@ -132,6 +138,11 @@ public final class PlannedTaskExecutor {
      */
     public <T> Batch<T> runOnSourceLanes(List<SourceJob<T>> jobs, PlannedDeadline deadline,
                                          Consumer<Batch<T>> beforeDispatch) {
+        return runOnSourceLanes(jobs, deadline, beforeDispatch, null);
+    }
+
+    public <T> Batch<T> runOnSourceLanes(List<SourceJob<T>> jobs, PlannedDeadline deadline,
+                                        Consumer<Batch<T>> beforeDispatch, @Nullable RecipeOwnerCalls ownerCalls) {
         var entries = new ObjectArrayList<Entry<T>>(jobs.size());
         var lanes = mode == DispatchMode.ASYNC ? new ExecutorService[jobs.size()] : null;
         for (int i = 0; i < jobs.size(); i++) {
@@ -139,13 +150,13 @@ public final class PlannedTaskExecutor {
             if (lanes != null) lanes[i] = sourceLanes[laneIndex(source.affinity())];
             entries.add(new Entry<>(source.job()));
         }
-        return run(entries, deadline, beforeDispatch, mode != DispatchMode.ASYNC, lanes);
+        return run(entries, deadline, beforeDispatch, mode != DispatchMode.ASYNC, lanes, ownerCalls);
     }
 
     @SuppressWarnings("DataFlowIssue")
     private <T> Batch<T> run(ObjectList<Entry<T>> entries, PlannedDeadline deadline,
-                             Consumer<Batch<T>> beforeDispatch, boolean synchronous, ExecutorService @Nullable [] lanes) {
-        var batch = new Batch<>(entries, deadline, nanoTime, synchronous);
+                             Consumer<Batch<T>> beforeDispatch, boolean synchronous, ExecutorService @Nullable [] lanes, @Nullable RecipeOwnerCalls ownerCalls) {
+        var batch = new Batch<>(entries, deadline, nanoTime, synchronous, ownerCalls);
         Reference2ObjectOpenHashMap<PlannedCancellationToken, PlannedCancellationToken.Registration> otherRegistrations = null;
         boolean interrupted = Thread.interrupted();
         try {
@@ -170,7 +181,7 @@ public final class PlannedTaskExecutor {
                         continue;
                     }
                     try {
-                        if (synchronous) {
+                        if (synchronous || entry.job.ownerOnly()) {
                             batch.execute(entry);
                             if (Thread.interrupted()) {
                                 interrupted = true;
@@ -229,9 +240,13 @@ public final class PlannedTaskExecutor {
      * A null per-job deadline preserves the original batch-wide planned execution policy.
      */
     public record Job<T>(@Nullable PlannedCancellationToken cancellation, Supplier<? extends T> action,
-                         @Nullable PlannedDeadline deadline) {
+                         @Nullable PlannedDeadline deadline, boolean ownerOnly) {
+        public Job(@Nullable PlannedCancellationToken cancellation, Supplier<? extends T> action, @Nullable PlannedDeadline deadline) {
+            this(cancellation, action, deadline, false);
+        }
+
         public Job(@Nullable PlannedCancellationToken cancellation, Supplier<? extends T> action) {
-            this(cancellation, action, null);
+            this(cancellation, action, null, false);
         }
 
     }
@@ -267,6 +282,7 @@ public final class PlannedTaskExecutor {
         private final LongSupplier nanoTime;
         private final boolean synchronous;
         private final boolean individualDeadlines;
+        private final @Nullable RecipeOwnerCalls ownerCalls;
         private int unfinished;
         private int runningOrEligible;
         @Nullable
@@ -274,7 +290,8 @@ public final class PlannedTaskExecutor {
         @Nullable
         private volatile ObjectList<Result<T>> results;
 
-        private Batch(ObjectList<Entry<T>> entries, PlannedDeadline deadline, LongSupplier nanoTime, boolean synchronous) {
+        private Batch(ObjectList<Entry<T>> entries, PlannedDeadline deadline, LongSupplier nanoTime, boolean synchronous, @Nullable RecipeOwnerCalls ownerCalls) {
+            this.ownerCalls = ownerCalls;
             this.deadline = deadline;
             this.nanoTime = nanoTime;
             this.synchronous = synchronous;
@@ -328,7 +345,11 @@ public final class PlannedTaskExecutor {
             boolean done = false;
             while (!done) {
                 try {
-                    exited.await();
+                    if (ownerCalls == null) exited.await();
+                    else {
+                        while (!quiescent()) ownerCalls.service(Long.MAX_VALUE);
+                        if (Thread.interrupted()) throw new InterruptedException();
+                    }
                     done = true;
                 } catch (InterruptedException failure) {
                     if (interrupted == null) {
@@ -391,7 +412,7 @@ public final class PlannedTaskExecutor {
             }
             Result<T> result;
             try {
-                result = new Success<>(entry.job.action().get());
+                result = new Success<>(entry.job.ownerOnly() ? RecipeOwnerCalls.call(entry.job.action()) : entry.job.action().get());
             } catch (Throwable failure) {
                 result = new Failure<>(failure);
             }
@@ -433,7 +454,7 @@ public final class PlannedTaskExecutor {
         }
 
         private void awaitTerminal() throws InterruptedException {
-            if (individualDeadlines) {
+            if (individualDeadlines || ownerCalls != null) {
                 awaitIndividualDeadlines();
                 return;
             }
@@ -456,7 +477,7 @@ public final class PlannedTaskExecutor {
                         stopLocked(Reason.WORKER_TIMEOUT);
                         return;
                     }
-                    for (int index7 = 0; index7 < entries.size(); index7++) {
+                    for (int index7 = 0; individualDeadlines && index7 < entries.size(); index7++) {
                         var entry = entries.get(index7);
                         if (entry.result != null || entry.job.deadline() == null) continue;
                         long local = entry.job.deadline().remainingNanos(now);
@@ -465,7 +486,8 @@ public final class PlannedTaskExecutor {
                     }
                     if (unfinished == 0) return;
                 }
-                if (terminal.await(remaining, TimeUnit.NANOSECONDS)) return;
+                if (ownerCalls != null) ownerCalls.service(remaining);
+                else if (terminal.await(remaining, TimeUnit.NANOSECONDS)) return;
             }
         }
 
@@ -506,7 +528,7 @@ public final class PlannedTaskExecutor {
             if (entry.result != null) return;
             boolean running = entry.stage == Stage.RUNNING;
             publish(entry, new Stopped<>(reason, running));
-            if (running && !synchronous) {
+            if (running && !synchronous && !entry.job.ownerOnly()) {
                 // Pin the exact running entry under the lock until interrupt has been delivered.
                 entry.thread.interrupt();
             } else if (!running) finish(entry);
@@ -529,6 +551,7 @@ public final class PlannedTaskExecutor {
             entry.result = result;
             if (--unfinished == 0) {
                 terminal.countDown();
+                if (ownerCalls != null) ownerCalls.signal();
             }
         }
 
@@ -540,6 +563,7 @@ public final class PlannedTaskExecutor {
             entry.batch = null;
             if (--runningOrEligible == 0) {
                 exited.countDown();
+                if (ownerCalls != null) ownerCalls.signal();
             }
         }
 

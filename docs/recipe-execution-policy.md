@@ -13,9 +13,66 @@
 
 Java 在机器创建声明中调用 `MachineType.Builder.executionPolicy(ControllerExecutionPolicy.ASYNC_SCAN)`；CT 对应 `.executionPolicy("ASYNC_SCAN")`，其余三个枚举名相同。scheduling组件保存Policy；策略由作者配置，属于内部调度，不在玩家GUI或tooltip中显示。旧存档只有Mode时按原ExecutionMode恢复，不擅自改变已有机器的执行位置。非空policy由原正式planner承接，`ExecutionMode`仍用于普通任务及旧声明，不新增另一套线程池或机器调度器。
 
-异步允许作者把自己的事件放到worker，不能使原生World/TE API自动获得线程安全。已知只能由owner处理的需求通过 `RecipeRequirementSystem.requiresOwnerThread()` 声明；默认false，扩展作者可显式覆盖。声明须稳定并覆盖系统可引入的全部结构child。首次执行时按进程实际冻结需求（包含机器提供者和嵌套child）缓存该事实；同工位宿主存在owner-only需求时，其整批配方结算保留owner，避免跨需求/进程事务被拆开。PN的`NetworkRecipeWorkSystem`明确声明true，许可、身份/来源证明和团队预算账本的owner检查保留；FULL_ASYNC下这类结算的纯prepare和来源动作仍走原workers/lanes。用户任意事件的可异步性不由框架猜测。
+## 需求与事件的线程选择
 
-选择同步工作时，原coordinator使用`PlannedTaskExecutor.synchronous()`，prepare和source都在caller执行；异步工作时，coordinator在稳定source lane上创建并原线程续办，`synchronousSources()`保留纯prepare worker并发、source在当前lane执行，避免同lane嵌套等待。取消、deadline、UNKNOWN补偿、post和实际退出证明仍由原coordinator持有。普通组件和生命周期使用一次性独占worker claim，主线程在真实退出后收回，不能在等待期间保存/卸载或重入dispatch；共享affinity key的控制器保持传递分组、组内稳定顺序串行，独立组可并发。
+生命周期、GUI 信息和结构更新事件在各自的调用位置执行。只注册这些事件不改变配方工作线程。机器 tick、配方执行通知、配方检查、开始、运行、完成、失败和产物回调按监听器选择线程。注册父事件类型会匹配对应子类。
+
+Java 的 `MachineType.Builder.onEvent`、`RecipeBuilder.onEvent`、`RecipeConfiguration.Builder.onEvent` 和 `RecipePool.withEvent` 在事件类和回调之间接受 `CallbackThread` 参数。`RecipeBuilder.onResults` 的第一个参数也可以填写该枚举。旧签名默认在主线程调用监听器。直接实现 `RecipeResultEvent` 可以覆盖 `thread()`。使用 `CallbackThread.ASYNC` 必须保证回调只读取线程安全的数据或操作当前独占的配方状态。该选项沿用调用方的执行策略，同步策略和主线程准入不会额外派发任务。
+
+```java
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+
+builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, event -> {
+    var snapshot = event.process().environment();
+    return checkStart(snapshot, event.parallelism());
+});
+builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
+    return checkWorld(event.machine());
+});
+```
+
+监听器按注册顺序执行，先机器再配方。主线程回调结束后，后续异步监听器回到原工作线程。可拒绝的事件返回失败时停止后续监听器。`event.addTransaction(transaction)` 沿用添加事务时的执行线程，也可用 `event.addTransaction(CallbackThread.OWNER, transaction)` 单独指定。提交按添加顺序执行，回滚按相反顺序执行。旧式 `RecipeEventHandler` 可通过 `threading()` 单独指定各步骤，默认随控制器策略执行。
+
+`new InventoryInputRequirement(checkThread, check, consumptionThread, consumption)` 分别指定可用性检查和消耗选择的线程。`new SelectiveModifierDescriptor(id, thread, modifier)` 指定选择器或催化剂的单个修改器线程。两个构造器省略线程参数时，自定义回调默认在主线程执行。库存汇总、资源检查、催化剂匹配和内置速度修改器可在工作线程执行。
+
+`RecipeRequirementSystem.threading(payload, stage)` 分别为 `START`、`TICK`、`END` 声明线程。声明在创建需求定义时计算，运行时覆盖数量和属性沿用定义的声明。选择 `RequirementThreading.ASYNC` 允许调度器使用工作线程，`OWNER` 要求全部步骤在主线程，`OWNER_EFFECTS` 允许纯计算在工作线程。旧实现覆盖 `requiresOwnerThread()` 并返回 true 时默认采用 `OWNER_EFFECTS`。同步策略不会因为需求允许异步而启动工作线程。
+
+| `RequirementThreading.Step` | 作用范围 |
+| --- | --- |
+| `PREPARE` | 在当前需求到达时捕获输入，取得计算任务，保留和撤回计算结果 |
+| `COMPUTE` | `RecipePureComputation.advance`。计算对象自身也可用 `requiresOwnerThread()` 指定主线程 |
+| `ACQUIRE` | `start`、`tick`、`end` 或 `RequirementPreparation.acquire` 及有序后续操作 |
+| `COMMIT` | 业务提交前检查、提交及提交后验证 |
+| `COMPLETE` | 提交已确认，释放撤销信息 |
+| `ROLLBACK` | 撤销预留或业务修改 |
+| `CANCEL` | 配方取消时解除长期效果 |
+| `CONTEXT` | 枚举可能访问的存储域 |
+
+`CONTEXT` 与 `CANCEL` 只要有一个阶段要求主线程就会生效。其余步骤只约束所声明的阶段。`RecipeProcess.requiresOwnerThread()` 汇总需求阶段和事件的声明，不能据此推断整组调度位置。需求内部还可以局部调用主线程。
+
+以下声明让开始阶段在主线程读取外部数据、提交、完成和回滚，纯计算和基于快照的预留可在工作线程执行。若预留也要读写原生对象，必须加入 `Step.ACQUIRE`。
+
+```java
+private static final RequirementThreading START_THREADS = RequirementThreading.onOwner(
+    Step.PREPARE, Step.COMMIT, Step.COMPLETE, Step.ROLLBACK);
+
+@Override
+public RequirementThreading threading(MyInput payload, RecipeStage stage) {
+    return stage == RecipeStage.START ? START_THREADS : RequirementThreading.ASYNC;
+}
+```
+
+`Step` 是 `RequirementThreading` 的内部枚举。若物理存储本身必须在主线程访问，创建时使用 `new StorageContext(onChanged, true)`。调度器在获取物理锁之前选择线程，同一存储域的检查、应用、完成与回滚在同一线程处理。生命源质和恶魔意志按实际输入、每刻转移或输出选择主线程预留，存储结算也在主线程进行。普通资源、能量和同组其他需求可继续异步。
+
+若异步需求或监听器仅有一次操作必须访问世界，可以使用 `RecipeOwnerCalls.call(supplier)` 取回结果，或使用 `RecipeOwnerCalls.run(action)` 执行操作。这两个方法仅用于调度器管理的配方执行和机器回调，在批次外直接调用传入的函数，禁止从自行创建的线程或纯计算任务中调用它们访问世界。
+
+主线程在等待配方批次时处理指定回调。发起调用的工作线程等待回调退出，随后继续原有事务。禁止持有物理存储锁时请求主线程，禁止回调等待同一配方线程或下一刻。取消和超时后仍须等待已开始的回调与补偿退出，之后才允许保存和卸载。
+
+## 环境快照
+
+`EnvironmentSnapshot.capture(host)` 在主线程读取控制器坐标、维度、群系注册名、世界时间、昼夜、月相、降雨和雷暴。记录中不持有世界或方块实体。工作线程可直接读取该记录，也可用 `EnvironmentConditions.Declared.check(snapshot)` 求值。配方回调可以调用 `process.environment()`，未绑定生命周期时返回 null。扫描试运行与正式执行分别按需捕获，各自复用快照。正式开始时重新读取，避免沿用扫描时已经过期的天气或时间。
+
+普通 `RecipeCondition` 默认使用主线程。仅使用不可变数据或环境快照的自定义条件可以覆盖 `RecipeCondition.requiresOwnerThread()` 返回 false。Java 和 ZS 内置环境预设自动使用快照。
 
 共享仓室的安全基础是物理StorageContext的预留/版本/事务，分组串行用于减少冲突；只读扫描仍可并发。当前准入没有长期保留物料，多个控制器可能按同一时点库存选中较高并行，实际阶段不足的一方等待且不推进，不把扫描建议当成共享库存配额。四策略的真实共仓验证及全局准入分配的设计边界见[共享仓室](storage-redesign.md#共享仓室的并发与并行边界2026-11-12)。
 

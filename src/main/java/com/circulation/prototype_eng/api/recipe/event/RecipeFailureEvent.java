@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe.event;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
@@ -88,7 +89,7 @@ public final class RecipeFailureEvent extends RecipeEvent {
     }
 
     @Override
-    public void addTransaction(RequirementTransaction transaction) {
+    public void addTransaction(CallbackThread thread, RequirementTransaction transaction) {
         throw new IllegalStateException("Failure notification follows rollback and cannot acquire effects");
     }
 }

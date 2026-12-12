@@ -1072,7 +1072,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
                 active.slices.add(slice);
                 active.receipts.add(active.pendingReceipt);
                 active.submitted.add(source);
-                active.jobs.add(new PlannedTaskExecutor.SourceJob<>(source.affinity(), new PlannedTaskExecutor.Job<>(null, () -> source.resolveWithinBudget(slice))));
+                active.jobs.add(new PlannedTaskExecutor.SourceJob<>(source.affinity(), new PlannedTaskExecutor.Job<>(null, () -> source.resolveWithinBudget(slice), null, source.context().requiresOwnerThread())));
                 active.pendingSource = null;
                 active.pendingSlice = null;
                 active.pendingReceipt = new RecipeWorkBudget(0);
@@ -1162,7 +1162,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
             prepareOwners.add(pendingPrepareOwner);
             prepareSlices.add(slice);
             prepareReceipts.add(pendingPrepareReceipt);
-            prepareJobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice)));
+            prepareJobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice), null, computation.requiresOwnerThread()));
             pendingComputation = null;
             pendingPrepareOwner = null;
             pendingPrepareSlice = null;
@@ -1337,7 +1337,7 @@ public final class PlannedRecipeCoordinator implements PlannedExecution {
             active.receipts.add(active.pendingReceipt);
             active.submitted.add(source);
             active.jobs.add(new PlannedTaskExecutor.SourceJob<>(source.affinity(), new PlannedTaskExecutor.Job<>(
-                resolving ? null : cancellation, resolving ? () -> source.resolveWithinBudget(slice) : () -> source.applyWithinBudget(slice))));
+                resolving ? null : cancellation, resolving ? () -> source.resolveWithinBudget(slice) : () -> source.applyWithinBudget(slice), null, source.context().requiresOwnerThread())));
             active.pendingSource = null;
             active.pendingSlice = null;
             active.pendingReceipt = new RecipeWorkBudget(0);

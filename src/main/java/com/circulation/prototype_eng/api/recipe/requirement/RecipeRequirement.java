@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.api.recipe.requirement;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading.Step;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.recipe.overlay.RecipeOverlays;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.process.RequirementPath;
@@ -13,6 +15,9 @@ public final class RecipeRequirement<C> {
     private final C payload;
     private final RequirementPath rootPath;
     private final RecipeRequirement<C> definition;
+    private final RequirementThreading startThreads;
+    private final RequirementThreading tickThreads;
+    private final RequirementThreading endThreads;
 
     RecipeRequirement(ResourceLocation id, RecipeRequirementType<C> type, C payload) {
         this.id = id;
@@ -20,14 +25,86 @@ public final class RecipeRequirement<C> {
         this.payload = payload;
         rootPath = new RequirementPath(null, type.id(), id);
         definition = this;
+        var system = type.system();
+        startThreads = system.threading(payload, RecipeStage.START);
+        tickThreads = system.threading(payload, RecipeStage.TICK);
+        endThreads = system.threading(payload, RecipeStage.END);
     }
 
     private RecipeRequirement(RecipeRequirement<C> definition, C payload) {
         this.definition = definition;
+        startThreads = definition.startThreads;
+        tickThreads = definition.tickThreads;
+        endThreads = definition.endThreads;
         id = definition.id;
         type = definition.type;
         rootPath = definition.rootPath;
         this.payload = payload;
+    }
+
+    public RequirementThreading threading(RecipeStage stage) {
+        return switch (stage) {
+            case START -> startThreads;
+            case TICK -> tickThreads;
+            case END -> endThreads;
+        };
+    }
+
+    public boolean requiresOwner(Step step) {
+        return startThreads.requiresOwner(step) || tickThreads.requiresOwner(step) || endThreads.requiresOwner(step);
+    }
+
+    private @Nullable RequirementPreparation capture(RecipeProcess process, RecipeStage stage) {
+        var policy = threading(stage);
+        var binding = policy.requiresOwner(Step.PREPARE)
+            ? RecipeOwnerCalls.call(() -> type.system().prepare(process, this, stage))
+            : type.system().prepare(process, this, stage);
+        if (binding == null || policy == RequirementThreading.ASYNC) return binding;
+        return new RequirementPreparation() {
+            private final @Nullable RecipePureComputation computation = captureComputation();
+
+            private @Nullable RecipePureComputation captureComputation() {
+                var kernel = policy.requiresOwner(Step.PREPARE) ? RecipeOwnerCalls.call(binding::computation) : binding.computation();
+                return kernel != null && policy.requiresOwner(Step.COMPUTE) ? new RecipePureComputation.OnOwner(kernel) : kernel;
+            }
+
+            @Override
+            public @Nullable RecipePureComputation computation() {
+                return computation;
+            }
+
+            @Override
+            public RequirementTransaction acquire() {
+                return policy.requiresOwner(Step.ACQUIRE) ? RecipeOwnerCalls.call(binding::acquire) : binding.acquire();
+            }
+
+            @Override
+            public boolean ownerWorkMetered() {
+                return binding.ownerWorkMetered();
+            }
+
+            @Override
+            public boolean captureOnlyPreparation() {
+                return binding.captureOnlyPreparation();
+            }
+
+            @Override
+            public void retainPureFacts() {
+                if (policy.requiresOwner(Step.PREPARE)) RecipeOwnerCalls.run(binding::retainPureFacts);
+                else binding.retainPureFacts();
+            }
+
+            @Override
+            public void withdrawPureFacts(RecipePureComputation expected) {
+                var original = unwrap(expected);
+                if (policy.requiresOwner(Step.PREPARE)) RecipeOwnerCalls.run(() -> binding.withdrawPureFacts(original));
+                else binding.withdrawPureFacts(original);
+            }
+        };
+    }
+
+    private static RecipePureComputation unwrap(RecipePureComputation computation) {
+        return computation instanceof RecipePureComputation.OnOwner(var original) ? original : computation;
     }
 
     private static RequirementPreparation ownerFacts(RecipeProcess process, RecipeStage stage, RequirementPreparation prepared) {
@@ -59,7 +136,7 @@ public final class RecipeRequirement<C> {
 
             @Override
             public void withdrawPureFacts(RecipePureComputation expected) {
-                process.withdrawPureFacts(stage, expected);
+                process.withdrawPureFacts(stage, unwrap(expected));
                 prepared.withdrawPureFacts(expected);
             }
         };
@@ -118,6 +195,11 @@ public final class RecipeRequirement<C> {
     }
 
     private RequirementTransaction invoke(RecipeProcess process, RecipeStage stage) {
+        return threading(stage).requiresOwner(Step.ACQUIRE)
+            ? RecipeOwnerCalls.call(() -> invokeStage(process, stage)) : invokeStage(process, stage);
+    }
+
+    private RequirementTransaction invokeStage(RecipeProcess process, RecipeStage stage) {
         return switch (stage) {
             case START -> type.system().start(process, this);
             case TICK -> type.system().tick(process, this);
@@ -126,11 +208,11 @@ public final class RecipeRequirement<C> {
     }
 
     public RequirementTransaction acquire(RecipeProcess process, RecipeStage stage) {
-        return process.acquireRequirement(this, () -> {
+        return process.acquireRequirement(this, stage, () -> {
             var overlays = process.components().get(RecipeOverlays.TYPE);
             var effective = overlays == null ? this : overlays.resolve(this, process.requirementPath());
             if (process.usesPurePreparation()) {
-                var prepared = type.system().prepare(process, effective, stage);
+                var prepared = effective.capture(process, stage);
                 if (prepared != null) {
                     return new PreparedRequirement(ownerFacts(process, stage, prepared));
                 }
@@ -151,7 +233,7 @@ public final class RecipeRequirement<C> {
         return process.withPreparationContext(path, () -> {
             var overlays = process.components().get(RecipeOverlays.TYPE);
             var effective = overlays == null ? this : overlays.resolve(this, path);
-            var prepared = type.system().prepare(process, effective, stage);
+            var prepared = effective.capture(process, stage);
             return new RequirementPreparation() {
                 @Override
                 public boolean ownerWorkMetered() {
@@ -182,7 +264,7 @@ public final class RecipeRequirement<C> {
                 public void withdrawPureFacts(RecipePureComputation expected) {
                     if (prepared != null) {
                         process.withPreparationContext(path, () -> {
-                            process.withdrawPureFacts(stage, expected);
+                            process.withdrawPureFacts(stage, unwrap(expected));
                             prepared.withdrawPureFacts(expected);
                             return null;
                         });
@@ -191,7 +273,7 @@ public final class RecipeRequirement<C> {
 
                 @Override
                 public RequirementTransaction acquire() {
-                    return process.acquireRequirement(RecipeRequirement.this,
+                    return process.acquireRequirement(RecipeRequirement.this, stage,
                         () -> prepared == null ? process.withSynchronousRequirements(() -> effective.invoke(process, stage)) : prepared.acquire());
                 }
             };
@@ -205,7 +287,8 @@ public final class RecipeRequirement<C> {
         process.cancelRequirement(this, () -> {
             var overlays = process.components().get(RecipeOverlays.TYPE);
             var effective = overlays == null ? this : overlays.resolve(this, process.requirementPath());
-            type.system().cancel(process, effective);
+            if (requiresOwner(Step.CANCEL)) RecipeOwnerCalls.run(() -> type.system().cancel(process, effective));
+            else type.system().cancel(process, effective);
         });
     }
 }

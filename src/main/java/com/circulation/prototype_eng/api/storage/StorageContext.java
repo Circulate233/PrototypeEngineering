@@ -34,6 +34,7 @@ public final class StorageContext {
     private final long order = (long) NEXT_ORDER.getAndAdd(1L);
     private final ReentrantLock lock = new ReentrantLock();
     private final Runnable onChanged;
+    private final boolean ownerOnly;
     // Protected by the exact live descriptor's gate monitor. Every scope/work exit resets these
     // before its RELEASED release publication; replacement claim's acquire observes null/zero.
     @Nullable Thread sourceWorkOwner;
@@ -50,10 +51,20 @@ public final class StorageContext {
     private volatile StorageFence fence;
 
     public StorageContext(Runnable onChanged) {
+        this(onChanged, false);
+    }
+
+    /** Applies to the whole physical source, including validation and compensation under its lock. */
+    public StorageContext(Runnable onChanged, boolean ownerOnly) {
+        this.ownerOnly = ownerOnly;
         this.onChanged = onChanged;
         if (order < 0) {
             throw new IllegalStateException("Storage lock order exhausted");
         }
+    }
+
+    public boolean requiresOwnerThread() {
+        return ownerOnly;
     }
 
     /**

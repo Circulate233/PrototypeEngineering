@@ -9,5 +9,9 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
  */
 @FunctionalInterface
 public interface RecipeEventHandler {
+    default RequirementThreading threading() {
+        return RequirementThreading.ASYNC;
+    }
+
     RequirementTransaction acquire(RecipeProcess process, RecipeStage stage);
 }

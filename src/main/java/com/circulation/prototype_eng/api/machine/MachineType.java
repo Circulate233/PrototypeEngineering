@@ -1,5 +1,8 @@
 package com.circulation.prototype_eng.api.machine;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
@@ -46,8 +49,11 @@ import java.util.function.ToIntFunction;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class MachineType {
-    private final List<Consumer<MachineEvent>> machineEvents;
+    private final List<EventHandler<?>> machineEvents;
     private final boolean guiInfoHandlers;
+    private final boolean recipeHandlers;
+    private final boolean executionHandlers;
+    private final boolean ownerRecipeHandlers;
     private final List<Consumer<NetworkDeviceEvent>> networkEvents;
     private final List<ComputerInputRecipe> computerInputRecipes;
     private final ResourceLocation id;
@@ -79,6 +85,9 @@ public final class MachineType {
     private MachineType(Builder builder) {
         machineEvents = List.copyOf(builder.machineEvents);
         guiInfoHandlers = builder.guiInfoHandlers;
+        recipeHandlers = builder.recipeHandlers;
+        executionHandlers = builder.executionHandlers;
+        ownerRecipeHandlers = builder.ownerRecipeHandlers;
         networkEvents = builder.networkEvents;
         computerInputRecipes = builder.computerInputRecipes;
         id = builder.id;
@@ -133,8 +142,32 @@ public final class MachineType {
         return recipeScanner;
     }
 
+    private record EventHandler<E extends MachineEvent>(Class<E> type, CallbackThread thread, Consumer<E> handler) {
+        private void accept(MachineEvent event) {
+            if (type.isInstance(event)) thread.accept(handler, type.cast(event));
+        }
+    }
+
+    public boolean handles(Class<? extends MachineEvent> event) {
+        for (int i = 0; i < machineEvents.size(); i++)
+            if (machineEvents.get(i).type().isAssignableFrom(event)) return true;
+        return false;
+    }
+
     public boolean hasMachineEvents() {
         return !machineEvents.isEmpty();
+    }
+
+    public boolean hasRecipeEvents() {
+        return recipeHandlers;
+    }
+
+    public boolean hasExecutionEvents() {
+        return executionHandlers;
+    }
+
+    public boolean hasOwnerRecipeEvents() {
+        return ownerRecipeHandlers;
     }
 
     public boolean hasGuiInfoHandlers() {
@@ -246,8 +279,8 @@ public final class MachineType {
         private final List<Consumer<NetworkDeviceEvent>> networkEvents = new ObjectArrayList<>();
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
 
-        private final List<Consumer<MachineEvent>> machineEvents = new ObjectArrayList<>();
-        private boolean guiInfoHandlers;
+        private final List<EventHandler<?>> machineEvents = new ObjectArrayList<>();
+        private boolean guiInfoHandlers, recipeHandlers, executionHandlers, ownerRecipeHandlers;
         private final ResourceLocation id;
         private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
         private final LocalizationEnum displayName;
@@ -283,17 +316,30 @@ public final class MachineType {
         @SuppressWarnings("UnusedReturnValue")
         public <E extends RecipeEvent> Builder onEvent(
             Class<E> type, RecipeCallback<E> callback) {
+            return onEvent(type, CallbackThread.OWNER, callback);
+        }
+
+        @SuppressWarnings("UnusedReturnValue")
+        public <E extends RecipeEvent> Builder onEvent(Class<E> type, CallbackThread thread, RecipeCallback<E> callback) {
             Objects.requireNonNull(callback);
-            return onEvent(type, (Consumer<E>) event -> event.acceptResult(callback.handle(event)));
+            return onEvent(type, thread, (Consumer<E>) event -> event.acceptResult(callback.handle(event)));
         }
 
         @SuppressWarnings("UnusedReturnValue")
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, Consumer<E> handler) {
+            return onEvent(eventType, CallbackThread.OWNER, handler);
+        }
+
+        @SuppressWarnings("UnusedReturnValue")
+        public <E extends MachineEvent> Builder onEvent(Class<E> eventType, CallbackThread thread, Consumer<E> handler) {
             if (machineEvents.isEmpty()) component(MachineEventHandlers.TYPE);
             guiInfoHandlers |= eventType.isAssignableFrom(MachineGuiInfoEvent.class);
-            machineEvents.add(event -> {
-                if (eventType.isInstance(event)) handler.accept(eventType.cast(event));
-            });
+            boolean recipe = RecipeEvent.class.isAssignableFrom(eventType) || eventType.isAssignableFrom(RecipeEvent.class);
+            recipeHandlers |= recipe;
+            executionHandlers |= eventType.isAssignableFrom(RecipeExecutionEvent.class);
+            ownerRecipeHandlers |= thread == CallbackThread.OWNER && (recipe || eventType.isAssignableFrom(RecipeExecutionEvent.class)
+                || eventType.isAssignableFrom(RecipeOutputEvent.class));
+            machineEvents.add(new EventHandler<>(eventType, Objects.requireNonNull(thread), Objects.requireNonNull(handler)));
             return this;
         }
 

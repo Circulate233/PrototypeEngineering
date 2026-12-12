@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.astralsorcery;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
@@ -110,9 +112,17 @@ public final class StarlightRequirements {
             return new Transfer(result, reservations == null ? List.of() : reservations);
         }
 
+        private static final RequirementThreading TRANSFER = RequirementThreading.onOwner(
+            RequirementThreading.Step.CONTEXT, RequirementThreading.Step.ACQUIRE);
+
         @Override
-        public boolean requiresOwnerThread() {
-            return true;
+        public RequirementThreading threading(Starlight value, RecipeStage stage) {
+            boolean transfer = switch (stage) {
+                case START -> value.input() > 0;
+                case TICK -> value.inputPerTick() > 0 || value.outputPerTick() > 0;
+                case END -> value.output() > 0;
+            };
+            return transfer ? TRANSFER : RequirementThreading.ASYNC;
         }
 
         @Override

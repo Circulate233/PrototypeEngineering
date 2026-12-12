@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.machine;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.recipe.requirement.MachineRecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
@@ -35,7 +36,8 @@ public abstract class RecipeController extends MachineInstance {
 
     @Override
     public boolean supportsStableFixedInputLowerBounds() {
-        if (type() != null && type().hasMachineEvents()) return false;
+        var type = type();
+        if (type != null && type.handles(RecipeCheckEvent.class)) return false;
         var scanners = recipeScanners();
         if (scanners.isEmpty()) return false;
         for (int index = 0; index < scanners.size(); index++) {

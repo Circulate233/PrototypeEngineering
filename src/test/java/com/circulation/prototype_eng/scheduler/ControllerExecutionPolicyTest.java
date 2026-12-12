@@ -1,5 +1,22 @@
 package com.circulation.prototype_eng.scheduler;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuation;
+import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
+import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
+import com.circulation.prototype_eng.api.storage.ResourceReservation;
+import com.circulation.prototype_eng.api.storage.StorageContext;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputation;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading.Step;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementPreparation;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import ae2.api.config.Actionable;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.component.ComponentType;
@@ -54,6 +71,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.function.Consumer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -263,6 +282,281 @@ class ControllerExecutionPolicyTest {
         }
     }
 
+    @Test
+    void guiAndStructureListenersDoNotPinRecipesAndExecutionEventsSeeTheOwner() {
+        var owner = Thread.currentThread();
+        try (var scheduler = new TaskScheduler(owner, 2, 2)) {
+            for (boolean execution : new boolean[]{false, true}) {
+                var events = new ArrayList<String>();
+                var fixture = new Fixture(scheduler, ControllerExecutionPolicy.FULL_ASYNC, true, false, List.of(), builder -> {
+                    builder.onEvent(MachineGuiInfoEvent.class, _ -> assertSame(owner, Thread.currentThread()));
+                    builder.onEvent(MachineStructureUpdateEvent.class, _ -> assertSame(owner, Thread.currentThread()));
+                    builder.onEvent(MachineLifecycleEvent.Loaded.class, _ -> assertSame(owner, Thread.currentThread()));
+                    if (execution) builder.onEvent(RecipeOutputEvent.class, _ -> {
+                        assertSame(owner, Thread.currentThread());
+                        events.add("outputs");
+                    });
+                    if (execution) builder.onEvent(RecipeExecutionEvent.class, event -> {
+                        assertSame(owner, Thread.currentThread());
+                        if (event.kind() == RecipeExecutionEvent.Kind.FINISHED) events.add("finished");
+                    });
+                });
+                try {
+                    scheduler.tick();
+                    fixture.assertCompleted();
+                    assertEquals(execution, fixture.created.element().requiresOwnerThread());
+                    if (execution) assertEquals(List.of("outputs", "finished"), events);
+                } finally {
+                    fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                }
+            }
+        }
+    }
+
+    @Test
+    void mixedListenersKeepOrderAndRollbackOnTheirDeclaredThreads() {
+        var owner = Thread.currentThread();
+        try (var scheduler = new TaskScheduler(owner, 2, 2)) {
+            for (boolean reject : new boolean[]{false, true}) {
+                var events = new ArrayList<String>();
+                var inventory = new InventoryInputRequirement(CallbackThread.OWNER, (_, _) -> {
+                    assertSame(owner, Thread.currentThread());
+                    return ProcessResult.SUCCESS;
+                }, CallbackThread.ASYNC, (_, _, _) -> {
+                    if (Thread.currentThread() != owner) events.add("select");
+                });
+                var fixture = new Fixture(scheduler, ControllerExecutionPolicy.FULL_ASYNC, false, false,
+                    List.of(RecipeRequirements.INVENTORY_INPUT.requirement(id("inventory"), inventory)), builder -> {
+                        builder.onEvent(MachineTickEvent.Pre.class, _ -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("pre");
+                        });
+                        builder.onEvent(MachineTickEvent.Pre.class, CallbackThread.ASYNC, _ -> {
+                            assertNotSame(owner, Thread.currentThread());
+                            events.add("worker-pre");
+                        });
+                        builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, event -> {
+                            assertNotSame(owner, Thread.currentThread());
+                            events.add("worker-start");
+                            event.addTransaction(effect("worker", events));
+                            return ProcessResult.SUCCESS;
+                        });
+                    }, builder -> {
+                        builder.onResults(CallbackThread.ASYNC, (_, _, _) -> {
+                            assertNotSame(owner, Thread.currentThread());
+                            events.add("results");
+                        });
+                        builder.onEvent(RecipeOutputEvent.class, _ -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("output");
+                        });
+                        builder.onEvent(RecipeStartEvent.class, event -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("owner-start");
+                            event.addTransaction(effect("owner", events));
+                            return reject ? RecipeText.Cancelled.blocked() : ProcessResult.SUCCESS;
+                        });
+                        builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, _ -> {
+                            assertNotSame(owner, Thread.currentThread());
+                            events.add("after");
+                            return ProcessResult.SUCCESS;
+                        });
+                    });
+                try {
+                    scheduler.tick();
+                    var expected = new ArrayList<>(List.of("pre", "worker-pre", "select", "worker-start", "owner-start"));
+                    if (reject) {
+                        expected.addAll(List.of("owner-rollback", "worker-rollback"));
+                        assertEquals(6, Objects.requireNonNull(fixture.resources.input()).amount(fixture.raw));
+                    } else {
+                        fixture.assertCompleted();
+                        expected.addAll(List.of("after", "worker-commit", "owner-commit", "results", "output"));
+                    }
+                    assertEquals(expected, events);
+                } finally {
+                    fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                }
+            }
+        }
+    }
+
+    private static RequirementTransaction effect(String name, List<String> events) {
+        var caller = Thread.currentThread();
+        return new RequirementTransaction() {
+            @Override
+            public ProcessResult result() {
+                assertSame(caller, Thread.currentThread());
+                return ProcessResult.SUCCESS;
+            }
+
+            @Override
+            public void commit() {
+                assertSame(caller, Thread.currentThread());
+                events.add(name + "-commit");
+            }
+
+            @Override
+            public void rollback() {
+                assertSame(caller, Thread.currentThread());
+                events.add(name + "-rollback");
+            }
+        };
+    }
+
+    @Test
+    void mixedRecipeKeepsWorkerCallbacksAndIsolatesTheOwnerOnlySource() {
+        runMixedRecipe(false);
+        runMixedRecipe(true);
+    }
+
+    private static void runMixedRecipe(boolean reject) {
+        var owner = Thread.currentThread();
+        var observations = new ConcurrentLinkedQueue<Observation>();
+        var context = new StorageContext(() -> {}, true);
+        var special = new RecipeRequirementType<>(id("mixed"), new RecipeRequirementSystem<String>() {
+            @Override
+            public RequirementThreading threading(String payload, RecipeStage stage) {
+                if (stage != RecipeStage.TICK) return RequirementThreading.ASYNC;
+                return reject ? RequirementThreading.onOwner(Step.COMPUTE, Step.ROLLBACK, Step.CONTEXT)
+                    : RequirementThreading.onOwner(Step.PREPARE, Step.COMMIT, Step.CONTEXT);
+            }
+
+            @Override
+            public List<StorageContext> storageContexts(RecipeProcess process, RecipeRequirement<String> requirement) {
+                assertSame(owner, Thread.currentThread());
+                return List.of(context);
+            }
+
+            @Override
+            @SuppressWarnings("ReturnOfInnerClass") // The test binds observations to each acquisition.
+            public RequirementPreparation prepare(RecipeProcess process, RecipeRequirement<String> requirement, RecipeStage stage) {
+                if (stage != RecipeStage.TICK) return null;
+                observations.add(new Observation("prepare", Thread.currentThread()));
+                return new RequirementPreparation() {
+                    @Override
+                    public RecipePureComputation computation() {
+                        return budget -> {
+                            if (!budget.take()) return false;
+                            observations.add(new Observation("compute", Thread.currentThread()));
+                            return true;
+                        };
+                    }
+
+                    @Override
+                    @SuppressWarnings("ReturnOfInnerClass") // One reservation belongs to this transaction.
+                    public RequirementTransaction acquire() {
+                        observations.add(new Observation("acquire", Thread.currentThread()));
+                        return new RequirementTransaction() {
+                            @Override
+                            public ProcessResult result() {
+                                return ProcessResult.SUCCESS;
+                            }
+
+                            @Override
+                            public RequirementContinuation continuation() {
+                                return new RequirementContinuation() {
+                                    private final RecipePureComputation kernel = budget -> {
+                                        if (!budget.take()) return false;
+                                        observations.add(new Observation("tail-compute", Thread.currentThread()));
+                                        return true;
+                                    };
+
+                                    @Override
+                                    public boolean preparationPending() {
+                                        return true;
+                                    }
+
+                                    @Override
+                                    public RecipePureComputation computation() {
+                                        observations.add(new Observation("tail-prepare", Thread.currentThread()));
+                                        return kernel;
+                                    }
+
+                                    @Override
+                                    public RequirementTransaction acquireNext() {
+                                        observations.add(new Observation("tail-acquire", Thread.currentThread()));
+                                        return null;
+                                    }
+                                };
+                            }
+
+                            @Override
+                            public List<? extends ResourceReservation> reservations() {
+                                return List.of(new ResourceReservation() {
+                                    @Override
+                                    public StorageContext context() {
+                                        return context;
+                                    }
+
+                                    @Override
+                                    public boolean canApply() {
+                                        context.requireLock();
+                                        return Thread.currentThread() == owner;
+                                    }
+
+                                    @Override
+                                    public void apply() {
+                                        context.requireLock();
+                                        observations.add(new Observation("apply", Thread.currentThread()));
+                                    }
+
+                                    @Override
+                                    public void complete() {
+                                        context.requireLock();
+                                        observations.add(new Observation("release", Thread.currentThread()));
+                                    }
+
+                                    @Override
+                                    public void rollback() {
+                                        context.requireLock();
+                                        observations.add(new Observation("refund", Thread.currentThread()));
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public void commit() {
+                                observations.add(new Observation("commit", Thread.currentThread()));
+                            }
+
+                            @Override
+                            public boolean validateCommit() {
+                                return !reject;
+                            }
+
+                            @Override
+                            public void complete() {
+                                observations.add(new Observation("complete", Thread.currentThread()));
+                            }
+
+                            @Override
+                            public void rollback() {
+                                observations.add(new Observation("rollback", Thread.currentThread()));
+                            }
+                        };
+                    }
+                };
+            }
+        }).requirement(id("phase"), "test");
+        try (var scheduler = new TaskScheduler(owner, 2, 2)) {
+            var fixture = new Fixture(scheduler, ControllerExecutionPolicy.FULL_ASYNC, false, false, List.of(special), _ -> {});
+            try {
+                scheduler.tick();
+                if (!reject) fixture.assertCompleted();
+                var expected = reject ? Set.of("prepare", "compute", "acquire", "tail-prepare", "tail-compute", "tail-acquire", "apply", "commit", "rollback", "refund")
+                    : Set.of("prepare", "compute", "acquire", "tail-prepare", "tail-compute", "tail-acquire", "apply", "commit", "complete", "release");
+                assertEquals(expected, Set.copyOf(observations.stream().map(Observation::operation).toList()));
+                var main = reject ? Set.of("compute", "tail-compute", "apply", "rollback", "refund") : Set.of("prepare", "tail-prepare", "apply", "commit", "release");
+                for (var observation : observations) {
+                    if (main.contains(observation.operation)) assertSame(owner, observation.thread, observation.operation);
+                    else assertNotSame(owner, observation.thread, observation.operation);
+                }
+            } finally {
+                fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+            }
+        }
+    }
+
     private record Observation(String operation, Thread thread) {
     }
 
@@ -295,6 +589,16 @@ class ControllerExecutionPolicyTest {
         }
 
         private Fixture(TaskScheduler scheduler, ControllerExecutionPolicy policy, boolean cross, boolean ownerRequired) {
+            this(scheduler, policy, cross, ownerRequired, List.of(), _ -> {});
+        }
+
+        private Fixture(TaskScheduler scheduler, ControllerExecutionPolicy policy, boolean cross, boolean ownerRequired,
+                        List<RecipeRequirement<?>> extra, Consumer<MachineType.Builder> configure) {
+            this(scheduler, policy, cross, ownerRequired, extra, configure, _ -> {});
+        }
+
+        private Fixture(TaskScheduler scheduler, ControllerExecutionPolicy policy, boolean cross, boolean ownerRequired,
+                        List<RecipeRequirement<?>> extra, Consumer<MachineType.Builder> configure, Consumer<RecipeBuilder> configureRecipe) {
             this.scheduler = scheduler;
             this.policy = policy;
             this.ownerRequired = ownerRequired;
@@ -335,10 +639,15 @@ class ControllerExecutionPolicyTest {
             RecipeRequirement<?> observed = observer.requirement(id("observed"), "state");
             if (ownerRequired)
                 observed = RecipeRequirements.SELECTIVE.requirement(id("nested"), new SelectiveRequirement(List.of(observed)));
-            var recipe = new MachineRecipe(id("recipe"), 1, List.of(observed,
+            var requirements = new ArrayList<>(List.of(observed,
                 RecipeRequirements.RESOURCES.requirement(id("resource"), new ResourceRequirement(
                     List.of(new GenericStack(raw, 2)), List.of(new GenericStack(raw, 1)), List.of(), List.of(new GenericStack(product, 3)), false)),
-                RecipeRequirements.ENERGY.requirement(id("energy"), new EnergyRequirement(2, 3, 0, 1, false))), Set.of(), 1, selection);
+                RecipeRequirements.ENERGY.requirement(id("energy"), new EnergyRequirement(2, 3, 0, 1, false))));
+            requirements.addAll(extra);
+            var definitionBuilder = new RecipeBuilder(id("recipe"), 1).requirements(requirements)
+                .maxConcurrentThreads(1).parallelismSelection(selection);
+            configureRecipe.accept(definitionBuilder);
+            var recipe = definitionBuilder.build();
             definition = recipe;
             var pool = new ObservedPool(id("pool"), "test.pool", List.of(recipe), List.of(), this);
             var catalog = new RecipeCatalog(List.of(pool));
@@ -378,9 +687,11 @@ class ControllerExecutionPolicyTest {
                     record("post");
                 }
             }));
-            var type = MachineType.builder(id(policy.name().toLowerCase(Locale.ROOT) + (cross ? "_cross" : "_thread")), RecipeText.Cancelled, id("shape"))
+            var builder = MachineType.builder(id(policy.name().toLowerCase(Locale.ROOT) + (cross ? "_cross" : "_thread")), RecipeText.Cancelled, id("shape"))
                                   .executionPolicy(policy).recipePool(pool.id()).component(phases).component(MachineWorkSlots.TYPE).component(scanning)
-                                  .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 1).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 1).build();
+                                  .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 1).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 1);
+            configure.accept(builder);
+            var type = builder.build();
             var assembly = MachineAssembly.builder(type, "policy-v1").recreated(phases, scanning)
                                           .workSlots(new MachineWorkSlotsNbt("slots-v1", List.of()))
                                           .instanceFactory(cross ? CrossRecipeController::new : MultithreadController::new).build();

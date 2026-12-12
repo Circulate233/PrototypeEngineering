@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey2LongMap;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -21,9 +23,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class ItemProcessingSystem implements RecipeRequirementSystem<ItemProcessingRequirement> {
+    private static final RequirementThreading INPUT = RequirementThreading.onOwner(RequirementThreading.Step.ACQUIRE);
+
     @Override
-    public boolean requiresOwnerThread() {
-        return true;
+    public RequirementThreading threading(ItemProcessingRequirement payload, RecipeStage stage) {
+        return stage == RecipeStage.START ? INPUT : RequirementThreading.ASYNC;
     }
 
     @Override

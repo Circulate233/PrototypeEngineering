@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.recipe;
 
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
@@ -22,10 +23,20 @@ public final class RecipeEvents {
 
     public static boolean present(RecipeProcess process) {
         var type = process.owner().type();
-        return !process.recipe().events().isEmpty() || type != null && type.hasMachineEvents();
+        return !process.recipe().events().isEmpty() || type != null && type.hasRecipeEvents();
+    }
+
+    public static boolean handles(RecipeProcess process, Class<? extends MachineEvent> event) {
+        var type = process.owner().type();
+        if (type != null && type.handles(event)) return true;
+        var handlers = process.recipe().events();
+        for (int i = 0; i < handlers.size(); i++)
+            if (handlers.get(i).type().isAssignableFrom(event)) return true;
+        return false;
     }
 
     public static <E extends RecipeEvent> E dispatch(E event) {
+        if (!handles(event.process(), event.getClass())) return event;
         try {
             var type = event.machine().type();
             if (type != null) type.dispatchEvent(event);

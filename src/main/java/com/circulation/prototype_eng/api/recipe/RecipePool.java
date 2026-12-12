@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
@@ -52,6 +53,16 @@ public interface RecipePool {
     default RecipePool withEvent(Class<RecipeOutputEvent> type,
                                  Consumer<RecipeOutputEvent> handler) {
         return withConfiguration(RecipeConfiguration.builder().onEvent(type, handler).build());
+    }
+
+    @SuppressWarnings("unused")
+    default <E extends RecipeEvent> RecipePool withEvent(Class<E> type, CallbackThread thread, RecipeCallback<E> handler) {
+        return withConfiguration(RecipeConfiguration.builder().onEvent(type, thread, handler).build());
+    }
+
+    @SuppressWarnings("unused")
+    default RecipePool withEvent(Class<RecipeOutputEvent> type, CallbackThread thread, Consumer<RecipeOutputEvent> handler) {
+        return withConfiguration(RecipeConfiguration.builder().onEvent(type, thread, handler).build());
     }
 
     default RecipePool withEvent(ResourceLocation eventId, RecipeStage stage, RecipeEventHandler handler) {

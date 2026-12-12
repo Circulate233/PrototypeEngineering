@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeEventRequirement;
@@ -11,6 +12,11 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransacti
 import java.util.Objects;
 
 public final class RecipeEventRequirementSystem implements RecipeRequirementSystem<RecipeEventRequirement> {
+    @Override
+    public RequirementThreading threading(RecipeEventRequirement payload, RecipeStage stage) {
+        return payload.stage() == stage ? payload.handler().threading() : RequirementThreading.ASYNC;
+    }
+
     private static RequirementTransaction acquire(RecipeProcess process, RecipeRequirement<RecipeEventRequirement> requirement,
                                                   RecipeStage stage) {
         if (process.probing() || requirement.payload().stage() != stage) return RequirementTransaction.SUCCESS;

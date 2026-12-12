@@ -18,11 +18,6 @@ import java.util.List;
 
 public final class CatalystRequirementSystem implements RecipeRequirementSystem<CatalystRequirement> {
     @Override
-    public boolean requiresOwnerThread() {
-        return true;
-    }
-
-    @Override
     public @Nullable Object crossRecipeTickIo(CatalystRequirement payload) {
         return null;
     }

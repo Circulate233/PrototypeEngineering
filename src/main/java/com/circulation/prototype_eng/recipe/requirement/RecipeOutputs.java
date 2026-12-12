@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
@@ -100,10 +102,16 @@ public final class RecipeOutputs {
         for (var root : process.orderedRequirements())
             collect(process, root, null, paths, outputs, voidable);
         var callbacks = process.recipe().resultEvents();
-        if (paths.isEmpty() && callbacks.isEmpty() && !RecipeEvents.present(process)) return;
+        boolean publish = !callbacks.isEmpty() || RecipeEvents.handles(process, RecipeOutputEvent.class);
+        if (paths.isEmpty() && !publish) return;
         var inputs = process.heldInputs();
-        for (var callback : callbacks) callback.prepare(process, inputs, outputs);
-        RecipeEvents.output(new RecipeOutputEvent(process, inputs, outputs));
+        if (publish) {
+            for (var callback : callbacks) {
+                if (callback.thread() == CallbackThread.OWNER) RecipeOwnerCalls.run(() -> callback.prepare(process, inputs, outputs));
+                else callback.prepare(process, inputs, outputs);
+            }
+            RecipeEvents.output(new RecipeOutputEvent(process, inputs, outputs));
+        }
         ResourceRequirement.validateStacks(outputs);
         var policy = new BitSet(outputs.size());
         for (int i = 0; i < outputs.size(); i++) if (voidable.contains(outputs.get(i))) policy.set(i);

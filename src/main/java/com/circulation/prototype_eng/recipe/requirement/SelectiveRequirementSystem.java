@@ -932,7 +932,7 @@ public final class SelectiveRequirementSystem implements RecipeRequirementSystem
             var descriptor = modifiers.get(index);
             var context = new Context(process, path, selection, descriptor.id(), index);
             try {
-                descriptor.modifier().apply(context);
+                descriptor.thread().accept(descriptor.modifier()::apply, context);
             } finally {
                 context.close();
             }

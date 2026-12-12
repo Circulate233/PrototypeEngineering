@@ -1,5 +1,10 @@
 package com.circulation.prototype_eng.api.recipe.process;
 
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading.Step;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
@@ -98,6 +103,7 @@ public final class RecipeProcess {
     private TickSession activeSession;
     @Nullable
     private RecipeStageExecutor.Probe activeProbe;
+    private @Nullable EnvironmentSnapshot probeEnvironment;
     @Nullable
     private MachineWorkSlots host;
     @Nullable
@@ -526,21 +532,36 @@ public final class RecipeProcess {
         return definitionIndex;
     }
 
-    /**
-     * Read once at the quiescent owner handoff, including machine-supplied roots and every nested
-     * structural child. This reads only immutable capability/shape metadata and invokes no stage.
-     */
+    /** A scan never supplies a stale environment to the admitted process. */
+    public @Nullable EnvironmentSnapshot environment() {
+        var session = activeSession;
+        if (session != null && session.environment != null) return session.environment;
+        if (probeEnvironment != null) return probeEnvironment;
+        var lifecycle = owner.lifecycle();
+        if (lifecycle == null) return null;
+        var captured = RecipeOwnerCalls.call(() -> EnvironmentSnapshot.capture(lifecycle.host()));
+        if (session != null) session.environment = captured;
+        else if (activeProbe != null) probeEnvironment = captured;
+        return captured;
+    }
+
+    /** True if at least one declared callback needs the scheduler owner. Other callbacks can still run asynchronously. */
     public boolean requiresOwnerThread() {
-        if (!recipe.resultEvents().isEmpty() || RecipeEvents.present(this)) return true;
+        var type = owner.type();
+        if (type != null && type.hasOwnerRecipeEvents()) return true;
+        for (var event : recipe.events()) if (event.thread() == CallbackThread.OWNER) return true;
+        for (var event : recipe.resultEvents()) if (event.thread() == CallbackThread.OWNER) return true;
         if (ownerThreadRequirement == 0) {
             var pending = new ObjectArrayList<>(orderedRequirements);
             var visited = new ReferenceOpenHashSet<RecipeRequirement<?>>();
             while (!pending.isEmpty()) {
                 var requirement = pending.removeLast();
                 if (!visited.add(requirement)) continue;
-                if (requirement.type().system().requiresOwnerThread()) {
-                    ownerThreadRequirement = 2;
-                    return true;
+                for (var stage : RecipeStage.VALUES) {
+                    if (requirement.threading(stage) != RequirementThreading.ASYNC) {
+                        ownerThreadRequirement = 2;
+                        return true;
+                    }
                 }
                 pending.addAll(structuralChildren(requirement));
             }
@@ -716,6 +737,7 @@ public final class RecipeProcess {
             throw new IllegalStateException("Probe still owns callbacks or transactions");
         }
         activeProbe = null;
+        probeEnvironment = null;
     }
 
     /**
@@ -771,7 +793,7 @@ public final class RecipeProcess {
 
     private void publishExecution(RecipeExecutionEvent.Kind kind, @Nullable RecipeStage stage, ProcessResult result) {
         var type = owner.type();
-        if (type != null && type.hasMachineEvents())
+        if (type != null && type.hasExecutionEvents())
             type.dispatchEvent(new RecipeExecutionEvent(this, kind, stage, result));
     }
 
@@ -828,6 +850,10 @@ public final class RecipeProcess {
     }
 
     public RequirementTransaction acquireRequirement(RecipeRequirement<?> requirement, Supplier<RequirementTransaction> acquisition) {
+        return acquireRequirement(requirement, RecipeStage.START, acquisition);
+    }
+
+    public RequirementTransaction acquireRequirement(RecipeRequirement<?> requirement, RecipeStage stage, Supplier<RequirementTransaction> acquisition) {
         requireAcquisitionBoundary();
         if (state.lifecycle().isTerminal()) {
             throw new IllegalStateException("Cannot acquire requirements on a terminal process");
@@ -838,7 +864,7 @@ public final class RecipeProcess {
             return transaction;
         }
         acquiredTransactions = Math.incrementExact(acquiredTransactions);
-        return new ScopedRequirement(this, path, transaction);
+        return new ScopedRequirement(this, path, transaction, requirement.threading(stage));
     }
 
     /**
@@ -909,6 +935,8 @@ public final class RecipeProcess {
     }
 
     private <C> List<StorageContext> storageDeclarations(RecipeRequirement<C> requirement) {
+        if (requirement.requiresOwner(Step.CONTEXT))
+            return RecipeOwnerCalls.call(() -> requirement.type().system().storageContexts(this, requirement));
         return requirement.type().system().storageContexts(this, requirement);
     }
 
@@ -922,7 +950,7 @@ public final class RecipeProcess {
 
     private <C> void collectStorageContexts(RecipeRequirement<C> requirement, List<StorageContext> contexts) {
         withRequirementPath(requirement.path(activeRequirement), () -> {
-            contexts.addAll(requirement.type().system().storageContexts(this, requirement));
+            contexts.addAll(storageDeclarations(requirement));
 
             var elements = requirement.type().system().children(requirement.payload());
             for (int index1 = 0; index1 < elements.size(); index1++) {
@@ -1255,7 +1283,10 @@ public final class RecipeProcess {
         private boolean uncertain;
         private boolean closed;
 
-        private ScopedRequirement(RecipeProcess process, RequirementPath path, RequirementTransaction delegate) {
+        private final RequirementThreading policy;
+
+        private ScopedRequirement(RecipeProcess process, RequirementPath path, RequirementTransaction delegate, RequirementThreading policy) {
+            this.policy = policy;
             this.process = process;
             this.path = path;
             this.delegate = delegate;
@@ -1278,93 +1309,79 @@ public final class RecipeProcess {
             if (!continuationRead) {
                 var tail = scoped(delegate::continuation);
                 continuationRead = true;
-                if (tail instanceof RequirementAlternatives alternatives) {
-                    continuation = new RequirementAlternatives() {
-                        @Override
-                        public boolean ownerWorkMetered() {
-                            return scoped(tail::ownerWorkMetered);
-                        }
-
-                        @Override
-                        public boolean captureOnlyPreparation() {
-                            return scoped(tail::captureOnlyPreparation);
-                        }
-
-                        @Override
-                        public void retainPureFacts() {
-                            scoped(tail::retainPureFacts);
-                        }
-
-                        @Override
-                        public void withdrawPureFacts(RecipePureComputation expected) {
-                            scoped(() -> tail.withdrawPureFacts(expected));
-                        }
-
-                        @Override
-                        public boolean preparationPending() {
-                            return scoped(tail::preparationPending);
-                        }
-
-                        @Override
-                        public @Nullable RecipePureComputation computation() {
-                            return scoped(tail::computation);
-                        }
-
-                        @Override
-                        public boolean startsAlternative() {
-                            return scoped(alternatives::startsAlternative);
-                        }
-
-                        @Override
-                        public void rejectAlternative(ProcessResult rejected) {
-                            scoped(() -> alternatives.rejectAlternative(rejected));
-                        }
-
-                        @Override
-                        public @Nullable RequirementTransaction acquireNext() {
-                            return advanceContinuation(tail);
-                        }
-                    };
-                } else if (tail != null) {
-                    continuation = new RequirementContinuation() {
-                        @Override
-                        public boolean ownerWorkMetered() {
-                            return scoped(tail::ownerWorkMetered);
-                        }
-
-                        @Override
-                        public boolean captureOnlyPreparation() {
-                            return scoped(tail::captureOnlyPreparation);
-                        }
-
-                        @Override
-                        public void retainPureFacts() {
-                            scoped(tail::retainPureFacts);
-                        }
-
-                        @Override
-                        public void withdrawPureFacts(RecipePureComputation expected) {
-                            scoped(() -> tail.withdrawPureFacts(expected));
-                        }
-
-                        @Override
-                        public boolean preparationPending() {
-                            return scoped(tail::preparationPending);
-                        }
-
-                        @Override
-                        public @Nullable RecipePureComputation computation() {
-                            return scoped(tail::computation);
-                        }
-
-                        @Override
-                        public @Nullable RequirementTransaction acquireNext() {
-                            return advanceContinuation(tail);
-                        }
-                    };
-                }
+                if (tail instanceof RequirementAlternatives alternatives) continuation = new ScopedAlternatives(alternatives);
+                else if (tail != null) continuation = new ScopedContinuation(tail);
             }
             return continuation;
+        }
+
+        private class ScopedContinuation implements RequirementContinuation {
+            private final RequirementContinuation tail;
+            private @Nullable RecipePureComputation.OnOwner ownerComputation;
+
+            private ScopedContinuation(RequirementContinuation tail) {
+                this.tail = tail;
+            }
+
+            @Override
+            public boolean ownerWorkMetered() {
+                return scoped(tail::ownerWorkMetered);
+            }
+
+            @Override
+            public boolean captureOnlyPreparation() {
+                return scoped(tail::captureOnlyPreparation);
+            }
+
+            @Override
+            public void retainPureFacts() {
+                settle(Step.PREPARE, tail::retainPureFacts);
+            }
+
+            @Override
+            public void withdrawPureFacts(RecipePureComputation expected) {
+                var original = ownerComputation != null && expected == ownerComputation ? ownerComputation.original() : expected;
+                settle(Step.PREPARE, () -> tail.withdrawPureFacts(original));
+            }
+
+            @Override
+            public boolean preparationPending() {
+                return scoped(tail::preparationPending);
+            }
+
+            @Override
+            public @Nullable RecipePureComputation computation() {
+                var kernel = settle(Step.PREPARE, tail::computation);
+                if (kernel == null || !policy.requiresOwner(Step.COMPUTE) || kernel.requiresOwnerThread()) return kernel;
+                // Probe receipts compare the captured calculation by identity across budget slices.
+                if (ownerComputation == null || ownerComputation.original() != kernel)
+                    ownerComputation = new RecipePureComputation.OnOwner(kernel);
+                return ownerComputation;
+            }
+
+            @Override
+            public @Nullable RequirementTransaction acquireNext() {
+                return advanceContinuation(tail);
+            }
+        }
+
+        private final class ScopedAlternatives extends ScopedContinuation implements RequirementAlternatives {
+            private final RequirementAlternatives alternatives;
+
+            private ScopedAlternatives(RequirementAlternatives alternatives) {
+                super(alternatives);
+                this.alternatives = alternatives;
+            }
+
+            @Override
+            public boolean startsAlternative() {
+                return scoped(alternatives::startsAlternative);
+            }
+
+            @Override
+            public void rejectAlternative(ProcessResult rejected) {
+                settle(Step.ROLLBACK, () -> alternatives.rejectAlternative(rejected));
+            }
         }
 
         private @Nullable RequirementTransaction advanceContinuation(RequirementContinuation tail) {
@@ -1374,10 +1391,12 @@ public final class RecipeProcess {
             continuing = true;
             try {
                 return scoped(() -> {
-                    var next = tail.acquireNext();
-                    if (tail.preparationPending() && next != null && next != RequirementTransaction.SUCCESS && !(next instanceof ScopedRequirement)) {
+                    var next = policy.requiresOwner(Step.ACQUIRE) && !(tail instanceof PreparedRequirement)
+                        ? RecipeOwnerCalls.call(tail::acquireNext) : tail.acquireNext();
+                    if ((tail.preparationPending() || policy != RequirementThreading.ASYNC)
+                        && next != null && next != RequirementTransaction.SUCCESS && !(next instanceof ScopedRequirement)) {
                         process.acquiredTransactions = Math.incrementExact(process.acquiredTransactions);
-                        return new ScopedRequirement(process, path, next);
+                        return new ScopedRequirement(process, path, next, policy);
                     }
                     return next;
                 });
@@ -1394,7 +1413,7 @@ public final class RecipeProcess {
             preparationAttempted = true;
             preparing = true;
             try {
-                preparationAccepted = scoped(delegate::prepareCommit);
+                preparationAccepted = settle(Step.COMMIT, delegate::prepareCommit);
                 return preparationAccepted;
             } catch (RuntimeException | Error failure) {
                 process.persistenceFailure = true;
@@ -1412,7 +1431,7 @@ public final class RecipeProcess {
             }
             commitAttempted = true;
             try {
-                scoped(delegate::commit);
+                settle(Step.COMMIT, delegate::commit);
             } catch (RuntimeException | Error failure) {
                 process.persistenceFailure = true;
                 throw failure;
@@ -1438,7 +1457,7 @@ public final class RecipeProcess {
             budgetPreparation = true;
             preparing = true;
             try {
-                var result = scopedBudget(budget, () -> delegate.prepareCommitWithinBudget(budget));
+                var result = scopedBudget(Step.COMMIT, budget, () -> delegate.prepareCommitWithinBudget(budget));
                 if (result != BudgetResult.YIELDED) {
                     preparationAccepted = result == BudgetResult.ACCEPTED;
                     budgetPreparation = false;
@@ -1461,7 +1480,7 @@ public final class RecipeProcess {
             commitAttempted = true;
             commitPending = true;
             try {
-                boolean done = scopedBudget(budget, () -> delegate.commitWithinBudget(budget));
+                boolean done = scopedBudget(Step.COMMIT, budget, () -> delegate.commitWithinBudget(budget));
                 if (done) commitPending = false;
                 return done;
             } catch (RuntimeException | Error failure) {
@@ -1480,7 +1499,7 @@ public final class RecipeProcess {
             budgetValidation = true;
             validating = true;
             try {
-                var result = scopedBudget(budget, () -> delegate.validateCommitWithinBudget(budget));
+                var result = scopedBudget(Step.COMMIT, budget, () -> delegate.validateCommitWithinBudget(budget));
                 if (result != BudgetResult.YIELDED) budgetValidation = false;
                 return result;
             } catch (RuntimeException | Error failure) {
@@ -1509,7 +1528,7 @@ public final class RecipeProcess {
             if (closed) return terminal;
             queryExecuting = true;
             try {
-                var actual = scopedBudget(budget, () -> delegate.resolutionWithinBudget(budget));
+                var actual = scopedBudget(recoveryStep(), budget, () -> delegate.resolutionWithinBudget(budget));
                 if (actual != null && uncertain && actual == intendedTerminal) confirmTerminal(actual);
                 return actual;
             } finally {
@@ -1537,7 +1556,7 @@ public final class RecipeProcess {
             intendedTerminal = expected;
             terminalExecuting = true;
             try {
-                boolean done = scopedBudget(budget, () -> expected == Resolution.COMPLETED
+                boolean done = scopedBudget(expected == Resolution.COMPLETED ? Step.COMPLETE : Step.ROLLBACK, budget, () -> expected == Resolution.COMPLETED
                     ? delegate.completeWithinBudget(budget) : delegate.rollbackWithinBudget(budget));
                 if (done) confirmTerminal(expected);
                 return done;
@@ -1550,8 +1569,27 @@ public final class RecipeProcess {
             }
         }
 
-        private <T> T scopedBudget(RecipeWorkBudget budget, Supplier<T> action) {
-            return scoped(() -> {
+        private Step recoveryStep() {
+            if (intendedTerminal == Resolution.ROLLED_BACK) return Step.ROLLBACK;
+            if (intendedTerminal == Resolution.COMPLETED) return Step.COMPLETE;
+            return Step.COMMIT;
+        }
+
+        private void settle(Step step, Runnable action) {
+            settle(step, () -> {
+                action.run();
+                return null;
+            });
+        }
+
+        private <T> T settle(Step step, Supplier<T> action) {
+            if (policy.requiresOwner(step) && !(delegate instanceof PreparedRequirement))
+                return scoped(() -> RecipeOwnerCalls.call(action));
+            return scoped(action);
+        }
+
+        private <T> T scopedBudget(Step step, RecipeWorkBudget budget, Supplier<T> action) {
+            return settle(step, () -> {
                 var previous = process.preparationWork;
                 process.preparationWork = budget;
                 try {
@@ -1570,7 +1608,7 @@ public final class RecipeProcess {
             validationAttempted = true;
             validating = true;
             try {
-                return scoped(delegate::validateCommit);
+                return settle(Step.COMMIT, delegate::validateCommit);
             } catch (RuntimeException | Error failure) {
                 process.persistenceFailure = true;
                 throw failure;
@@ -1589,7 +1627,7 @@ public final class RecipeProcess {
             }
             queryExecuting = true;
             try {
-                var actual = scoped(delegate::resolution);
+                var actual = settle(recoveryStep(), delegate::resolution);
                 if (uncertain && actual == intendedTerminal) {
                     confirmTerminal(actual);
                 }
@@ -1625,7 +1663,7 @@ public final class RecipeProcess {
             try {
                 terminalExecuting = true;
                 try {
-                    scoped(action);
+                    settle(expected == Resolution.COMPLETED ? Step.COMPLETE : Step.ROLLBACK, action);
                 } finally {
                     terminalExecuting = false;
                 }
@@ -1654,13 +1692,6 @@ public final class RecipeProcess {
             process.acquiredTransactions--;
         }
 
-        private void scoped(Runnable action) {
-            scoped(() -> {
-                action.run();
-                return null;
-            });
-        }
-
         private <T> T scoped(Supplier<T> action) {
             return process.withCallbackScope(() -> {
                 Tick previous = process.activeTick;
@@ -1683,6 +1714,7 @@ public final class RecipeProcess {
     public static final class TickSession {
         private final RecipeProcess process;
         private final Thread ownerThread = Thread.currentThread();
+        private @Nullable EnvironmentSnapshot environment;
         @Nullable
         private final MachineWorkSlots host;
         @Nullable

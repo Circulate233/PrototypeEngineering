@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
@@ -20,11 +22,6 @@ import java.util.Objects;
 
 public final class InventoryInputSystem implements RecipeRequirementSystem<InventoryInputRequirement> {
     @Override
-    public boolean requiresOwnerThread() {
-        return true;
-    }
-
-    @Override
     public @Nullable Object crossRecipeTickIo(InventoryInputRequirement payload) {
         return null;
     }
@@ -39,10 +36,14 @@ public final class InventoryInputSystem implements RecipeRequirementSystem<Inven
             inventory.add(new GenericStack(entry.getKey(), entry.getLongValue()));
         var available = List.copyOf(inventory);
         int parallelism = RecipeParallelism.effective(process);
-        var check = Objects.requireNonNull(requirement.payload().check().evaluate(available, parallelism));
+        var input = requirement.payload();
+        var check = Objects.requireNonNull(input.checkThread() == CallbackThread.OWNER
+            ? RecipeOwnerCalls.call(() -> input.check().evaluate(available, parallelism)) : input.check().evaluate(available, parallelism));
         if (check != ProcessResult.SUCCESS) return new ReservedRequirement(check, List.of());
         var selected = new ObjectArrayList<GenericStack>();
-        requirement.payload().consumption().select(available, parallelism, selected);
+        if (input.consumptionThread() == CallbackThread.OWNER)
+            RecipeOwnerCalls.run(() -> input.consumption().select(available, parallelism, selected));
+        else input.consumption().select(available, parallelism, selected);
         amounts.clear();
         for (var stack : selected) {
             if (stack.amount() <= 0) throw new IllegalArgumentException("Inventory input must be positive");

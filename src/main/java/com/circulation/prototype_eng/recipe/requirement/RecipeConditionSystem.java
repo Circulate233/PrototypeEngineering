@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
@@ -13,9 +15,11 @@ import java.util.Objects;
 
 public final class RecipeConditionSystem implements RecipeRequirementSystem<RecipeCondition> {
     @Override
-    public boolean requiresOwnerThread() {
-        return true;
+    public RequirementThreading threading(RecipeCondition payload, RecipeStage stage) {
+        return stage == RecipeStage.START && payload.requiresOwnerThread() ? OWNER_CHECK : RequirementThreading.ASYNC;
     }
+
+    private static final RequirementThreading OWNER_CHECK = RequirementThreading.onOwner(RequirementThreading.Step.ACQUIRE);
 
     @Override
     public @Nullable Object crossRecipeTickIo(RecipeCondition payload) {

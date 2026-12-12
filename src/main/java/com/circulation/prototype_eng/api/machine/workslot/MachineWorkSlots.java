@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.machine.workslot;
 
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.CrossRecipeBatch;
@@ -625,7 +626,7 @@ public final class MachineWorkSlots {
         if (activeBatch != null && activeBatch.group != null) {
             activeBatch.group.requireProcessOperation(process);
         }
-        if (activeBatch != null && (activeBatch.ownerThread != Thread.currentThread()
+        if (activeBatch != null && (!RecipeOwnerCalls.represents(activeBatch.ownerThread)
             || executing && activeBatch.permitted != process)) {
             throw new IllegalStateException("Recipe operation overlaps a different work-slot callback");
         }
@@ -1132,7 +1133,8 @@ public final class MachineWorkSlots {
         }
 
         private void requireProcessOperation(RecipeProcess process) {
-            requireLive();
+            if (finished || !RecipeOwnerCalls.represents(ownerThread))
+                throw new IllegalStateException("Stale work-slot group or incorrect callback owner");
             var host = process.host();
             if (!processes.contains(process) || host == null || host.activeBatch == null || host.activeBatch.group != this) {
                 throw new IllegalStateException("Work-slot group lost its exact process lease");

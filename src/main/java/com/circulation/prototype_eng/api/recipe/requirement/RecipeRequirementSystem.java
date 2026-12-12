@@ -27,6 +27,14 @@ public interface RecipeRequirementSystem<C> {
     }
 
     /**
+     * Immutable per-definition policy. Context discovery and cancellation are not tied to a
+     * particular stage, so an owner declaration at any stage covers those two operations.
+     */
+    default RequirementThreading threading(C payload, RecipeStage stage) {
+        return requiresOwnerThread() ? RequirementThreading.OWNER_EFFECTS : RequirementThreading.ASYNC;
+    }
+
+    /**
      * Immutable equality key for opaque TICK IO when grouping cross-recipe work. The default keeps
      * different payloads apart. Return null only when this system has no TICK IO; equal nonnull
      * keys must describe identical per-parallel inputs and outputs. Opaque IO retains its original

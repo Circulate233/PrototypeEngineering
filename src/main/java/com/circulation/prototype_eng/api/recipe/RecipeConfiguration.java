@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
@@ -114,7 +116,11 @@ public final class RecipeConfiguration {
     }
 
     boolean matches(MachineRecipe recipe, List<RecipeRequirement<?>> additions) {
-        if (!recipe.events().containsAll(events)) return false;
+        if (!events.isEmpty()) {
+            var registered = recipe.events();
+            if (registered.isEmpty()) return false;
+            for (int i = 0; i < events.size(); i++) if (!registered.contains(events.get(i))) return false;
+        }
         if (durationTicks >= 0 && recipe.durationTicks() != durationTicks
             || recipeGroups != null && (recipe.recipeGroups().size() != recipeGroups.size() || !recipe.recipeGroups().containsAll(recipeGroups))
             || maxConcurrentThreads > 0 && recipe.maxConcurrentThreads() != maxConcurrentThreads
@@ -126,7 +132,7 @@ public final class RecipeConfiguration {
     }
 
     boolean preservesInputDiscovery() {
-        if (!events.isEmpty()) return false;
+        for (var event : events) if (event.type().isAssignableFrom(RecipeCheckEvent.class)) return false;
         if (parallelismSelection != null && parallelismSelection != RecipeParallelismSelection.NONE) return false;
         for (var requirement : requirements) {
             if (requirement.type() != RecipeRequirements.RESOURCES && requirement.type() != RecipeRequirements.ENERGY)
@@ -195,13 +201,23 @@ public final class RecipeConfiguration {
 
         public <E extends RecipeEvent> Builder onEvent(
             Class<E> type, RecipeCallback<E> handler) {
-            events.add(RecipeEventBinding.control(type, handler));
+            return onEvent(type, CallbackThread.OWNER, handler);
+        }
+
+        public <E extends RecipeEvent> Builder onEvent(
+            Class<E> type, CallbackThread thread, RecipeCallback<E> handler) {
+            events.add(RecipeEventBinding.control(type, thread, handler));
             return this;
         }
 
         public Builder onEvent(Class<RecipeOutputEvent> type,
                                Consumer<RecipeOutputEvent> handler) {
-            events.add(RecipeEventBinding.observer(type, handler));
+            return onEvent(type, CallbackThread.OWNER, handler);
+        }
+
+        public Builder onEvent(Class<RecipeOutputEvent> type,
+                               CallbackThread thread, Consumer<RecipeOutputEvent> handler) {
+            events.add(RecipeEventBinding.observer(type, thread, handler));
             return this;
         }
 
