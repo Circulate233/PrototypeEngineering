@@ -173,8 +173,8 @@ class MachineDeclarationExecutionTest {
         var implicitSlots = implicit.components().create(MachineWorkSlots.TYPE, implicit);
         implicitLifecycle.load(MachineLifecycleEvent.LoadBoundary.FRESH);
         implicitLifecycle.form(new MachineHatches(List.of(), List.of(), List.of()));
-        assertFalse(implicitSlots.startIn("main", process(implicit, groupB)));
-        assertTrue(implicitSlots.startIn("main", process(implicit, groupA)));
+        assertFalse(implicitSlots.startIn("#0", process(implicit, groupB)));
+        assertTrue(implicitSlots.startIn("#0", process(implicit, groupA)));
         implicitLifecycle.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
     }
 }

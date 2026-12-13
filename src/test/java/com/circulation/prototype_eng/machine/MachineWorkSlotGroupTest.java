@@ -275,7 +275,7 @@ class MachineWorkSlotGroupTest {
         assertEquals(RecipeProcess.Lifecycle.NEW, blocked.state().lifecycle());
         assertSame(blockedResult, blocked.state().result());
         assertNull(failed.host());
-        assertSame(failureResult, failedHost.requireSlot("main").result());
+        assertSame(failureResult, failedHost.requireSlot("#0").result());
         assertNull(successful.host());
         assertEquals(3, events.stream().filter(event -> event.startsWith("post:")).count());
         blockedHost.snapshot();

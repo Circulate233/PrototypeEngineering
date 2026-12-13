@@ -576,6 +576,26 @@ class RecipeControllersTest {
     }
 
     @Test
+    void runtimeDisplayNumbersIgnoreExplicitNamesAndContinueAfterRestore() {
+        var owner = new CrossRecipeController();
+        var host = owner.createRecipeHost(List.of(new WorkSlotDefinition("#0")), Set.of());
+        var explicit = host.requireSlot("#0");
+        var recipe = recipe("numbered", 1, 1, Set.of());
+        var first = Objects.requireNonNull(host.appendRuntimeSlot(recipe));
+        assertEquals("#0", first.displayName());
+        assertSame(first, host.requireSlot(first.name()));
+        assertSame(explicit, host.requireSlot("#0"));
+        var codec = new MachineWorkSlotsNbt("v1", List.of());
+        var restoredOwner = new CrossRecipeController();
+        var restored = restoredOwner.createRecipeHost(List.of(new WorkSlotDefinition("#0")), Set.of());
+        codec.restore(restored, codec.encode(host));
+        var second = Objects.requireNonNull(restored.appendRuntimeSlot(recipe));
+        assertEquals("#1", second.displayName());
+        assertSame(second, restored.requireSlot(second.name()));
+        assertEquals(first.definition(), restored.requireSlot(first.name()).definition());
+    }
+
+    @Test
     void dynamicCodecRoundTripsSeveralProcessesAndRejectsCounterWithoutPublishing() {
         var owner = new CrossRecipeController();
         allowance(owner, 3, 1);

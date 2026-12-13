@@ -126,8 +126,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             var entry = entries.get(row);
             if (!translated && row < previous.size()) {
                 var old = previous.get(row);
-                if (old.status() == entry.status() && old.messageJson().equals(entry.messageJson())
-                    && old.reason().equals(entry.reason()) && old.arguments().equals(entry.arguments())) continue;
+                if (old.status() == entry.status() && old.messageJson().equals(entry.messageJson())) continue;
             }
             var component = entry.message();
             messages[row] = component;
@@ -160,14 +159,13 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     public void drawFG(int x, int y, int mouseX, int mouseY) {
         GuiLabel.draw(fontRenderer, container.getGuiTitle().getFormattedText(), 144, 13, 228, 10, 0xffffff, true);
         var snapshot = container.snapshot;
-        var details = snapshot.details();
         drawInfo(snapshot);
         for (int row = 0; row < snapshot.entries().size(); row++) {
             var entry = snapshot.entries().get(row);
             int top = LIST_Y + row * ROW_HEIGHT;
             boolean idle = entry.recipe().isEmpty();
             boolean error = entry.status() == WorkSlotStatus.FAILED || entry.status() == WorkSlotStatus.BLOCKED;
-            String label = details.crossRecipe() ? entry.recipe().substring(entry.recipe().indexOf(':') + 1) : MachineGuiText.ThreadRow.getLocal(I18n.format(entry.name()));
+            String label = I18n.format(entry.name());
             fontRenderer.drawString(fontRenderer.trimStringToWidth(label, idle ? 81 : 51), LIST_X + 4, top + 4, 0xffffff);
             if (!idle) {
                 String percent = entry.percent() + "%";

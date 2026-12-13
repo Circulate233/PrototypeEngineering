@@ -71,7 +71,7 @@ public final class MachineWorkSlots {
     }
 
     /**
-     * An empty layout uses PM's implicit main slot; empty machine-level groups add no group filter.
+     * An empty layout uses an implicit #0 slot; empty machine-level groups add no group filter.
      * The default group set is borrowed and must remain unchanged for this host's lifetime.
      */
     public MachineWorkSlots(MachineInstance owner, List<WorkSlotDefinition> definitions, Set<ResourceLocation> defaultGroups,
@@ -85,7 +85,7 @@ public final class MachineWorkSlots {
         this.executor = executor;
         this.dynamicRoster = dynamicRoster;
         dynamicGroups = defaultGroups;
-        var declared = !dynamicRoster && definitions.isEmpty() ? List.of(new WorkSlotDefinition("main", defaultGroups)) : definitions;
+        var declared = !dynamicRoster && definitions.isEmpty() ? List.of(new WorkSlotDefinition("#0", defaultGroups)) : definitions;
         declaredSlotCount = declared.size();
         byName = new Object2ObjectOpenHashMap<>(declaredSlotCount);
         var workSlots = new ObjectArrayList<WorkSlot>(declared.size());
@@ -104,7 +104,7 @@ public final class MachineWorkSlots {
     }
 
     /**
-     * Explicit cross-recipe binding; legacy public constructors keep their complete fixed layout.
+     * Cross-recipe binding with declared slots and additional runtime slots.
      */
     public static MachineWorkSlots crossRecipe(MachineInstance owner, List<WorkSlotDefinition> definitions, Set<ResourceLocation> groups) {
         return new MachineWorkSlots(owner, definitions, groups, RecipeExecutor.DEFAULT, true);
@@ -182,12 +182,16 @@ public final class MachineWorkSlots {
             return null;
         String name = "pe_cross/" + nextRuntimeSlot;
         long next = Math.incrementExact(nextRuntimeSlot);
-        var slot = new WorkSlot(new WorkSlotDefinition(name, dynamicGroups, false, WorkSlotRestartPolicy.LOCKED_RETRY));
+        var slot = runtimeSlot(new WorkSlotDefinition(name, dynamicGroups, false, WorkSlotRestartPolicy.LOCKED_RETRY));
         owner.recordRecipeHostLayoutChange(this);
         nextRuntimeSlot = next;
         slots.add(slot);
         byName.put(name, slot);
         return slot;
+    }
+
+    private static WorkSlot runtimeSlot(WorkSlotDefinition definition) {
+        return new WorkSlot(definition, "#" + definition.name().substring("pe_cross/".length()));
     }
 
     public boolean acceptsRestoredDefinition(int index, WorkSlotDefinition definition) {
@@ -781,7 +785,7 @@ public final class MachineWorkSlots {
                 byName.clear();
                 for (int index8 = 0; index8 < snapshot.size(); index8++) {
                     var saved = snapshot.get(index8);
-                    var slot = new WorkSlot(saved.definition());
+                    var slot = index8 < declaredSlotCount ? new WorkSlot(saved.definition()) : runtimeSlot(saved.definition());
                     slots.add(slot);
                     byName.put(slot.name(), slot);
                 }

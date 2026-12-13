@@ -12,6 +12,7 @@ import java.util.Set;
  */
 public final class WorkSlot {
     private final WorkSlotDefinition definition;
+    private final String displayName;
     @Nullable
     private RecipeProcess process;
     @Nullable
@@ -19,7 +20,12 @@ public final class WorkSlot {
     private ProcessResult lastResult = ProcessResult.SUCCESS;
 
     public WorkSlot(WorkSlotDefinition definition) {
+        this(definition, definition.name());
+    }
+
+    WorkSlot(WorkSlotDefinition definition, String displayName) {
         this.definition = definition;
+        this.displayName = displayName;
     }
 
     public WorkSlotDefinition definition() {
@@ -28,6 +34,10 @@ public final class WorkSlot {
 
     public String name() {
         return definition.name();
+    }
+
+    public String displayName() {
+        return displayName;
     }
 
     public Set<ResourceLocation> allowedRecipeGroups() {

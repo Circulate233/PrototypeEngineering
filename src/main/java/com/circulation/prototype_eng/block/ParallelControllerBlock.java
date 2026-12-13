@@ -42,7 +42,7 @@ public class ParallelControllerBlock extends AEBaseTileBlock<ParallelControllerB
         this.type = type;
         setTileEntity(ParallelControllerBlockEntity.class);
         setRegistryName(type.id());
-        setTranslationKey(type.displayName().getTranslationKey());
+        setTranslationKey(type.controllerName().getTranslationKey());
         setCreativeTab(PrototypeCreativeTab.INSTANCE);
         setHardness(5);
         setResistance(10);
@@ -76,13 +76,13 @@ public class ParallelControllerBlock extends AEBaseTileBlock<ParallelControllerB
 
     @Override
     public @NotNull String getTranslationKey() {
-        return type.displayName().getTranslationKey();
+        return type.controllerName().getTranslationKey();
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public @NotNull String getLocalizedName() {
-        return type.displayName().getLocal();
+        return type.controllerName().getLocal();
     }
 
     @Override

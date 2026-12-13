@@ -1460,7 +1460,7 @@ public final class ServerResearch {
                     var identity = identities.get(index);
                     if (!(identity.runtimeIdentity() instanceof MachineInstance machine) || !(machine instanceof DataCenter database)
                         || !membership.members().contains(identity.identity().ownerId()) || !machine.lifecycle().formed()) continue;
-                    databases.add(database.dataCenterStorage().snapshot(), machine.type().displayName().text().getUnformattedText(), shown);
+                    databases.add(database.dataCenterStorage().snapshot(), machine.type().displayName().getTranslationKey(), shown);
                 }
             }
             var plan = ServerNetworkRuntime.forServer(current.server).plan();
@@ -1564,7 +1564,7 @@ public final class ServerResearch {
             var environment = new ResearchOverviewPacket.Environment(playerView.team().id(), membership.accepted() ? teamTitle(actor, membership.teamId()) : "",
                 admission.networkCenterLevel(), highestStation, activeId, station.canManage(), playerView.savePending(),
                 editing, visible, pickerLevel,
-                picker == null ? "" : picker.type().displayName().text().getUnformattedText(), pickerView == null ? 0 : pickerView.contents().storedResearch().size(),
+                picker == null ? "" : picker.type().displayName().getTranslationKey(), pickerView == null ? 0 : pickerView.contents().storedResearch().size(),
                 pickerView == null ? 0 : pickerView.contents().capacity(), actor.getUniqueID(), queueRows.size());
             if (!authority.getAsBoolean() || !ownerCurrent.getAsBoolean()) {
                 result.accept(unavailableOverview(current, actor, previousTeam, ownerCurrent));

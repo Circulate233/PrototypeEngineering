@@ -34,7 +34,6 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
     public static final int MAX_ROWS = 7;
     public static final MachineGuiSnapshot EMPTY = new MachineGuiSnapshot(false, false, 0, 0, List.of());
     private static final int MAX_TEXT = 1024;
-    private static final int MAX_ARGUMENTS = 16;
 
     public MachineGuiSnapshot {
         if (offset < 0 || offset > totalSlots || entries.size() > MAX_ROWS || entries.size() > totalSlots - offset) {
@@ -174,15 +173,11 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             boolean sameRecipe = old != null && Objects.equals(old.recipe, recipe);
             boolean sameResult = old != null && old.result.equals(result);
             if (sameRecipe && sameResult && old.entry.percent == percent && old.entry.parallelism == amount
-                && old.entry.status == status && old.entry.name.equals(slot.name())) return old.entry;
+                && old.entry.status == status && old.entry.name.equals(slot.displayName())) return old.entry;
             String id = sameRecipe ? old.entry.recipe : recipe == null ? "" : recipe.toString();
             String message = sameResult ? old.entry.messageJson : result == ProcessResult.SUCCESS ? ""
                 : ITextComponent.Serializer.componentToJson(result.message());
-            var entry = switch (result) {
-                case ProcessResult.Success ignored -> new Entry(slot.name(), id, status, percent, "", List.of(), amount);
-                case ProcessResult.Blocked blocked -> new Entry(slot.name(), id, status, percent, blocked.reason(), blocked.arguments(), amount, message);
-                case ProcessResult.Failure failure -> new Entry(slot.name(), id, status, percent, failure.reason(), failure.arguments(), amount, message);
-            };
+            var entry = new Entry(slot.displayName(), id, status, percent, amount, message);
             if (cache != null) cache[row] = new CachedRow(recipe, result, entry);
             return entry;
         }
@@ -218,18 +213,9 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
                 throw new IllegalArgumentException("Invalid work-slot status");
             }
             int percent = packet.readUnsignedByte();
-            String reason = packet.readString(MAX_TEXT);
-            int size = packet.readUnsignedByte();
-            if (size > MAX_ARGUMENTS) {
-                throw new IllegalArgumentException("Too many reason arguments");
-            }
-            List<String> arguments = size == 0 ? List.of() : new ObjectArrayList<>(size);
-            for (int j = 0; j < size; j++) {
-                arguments.add(packet.readString(MAX_TEXT));
-            }
             int parallelism = packet.readInt();
             String message = packet.readBoolean() ? ITextComponent.Serializer.componentToJson(readMessage(packet)) : "";
-            entries.add(new Entry(name, recipe, WorkSlotStatus.VALUES[status], percent, reason, arguments, parallelism, message));
+            entries.add(new Entry(name, recipe, WorkSlotStatus.VALUES[status], percent, parallelism, message));
         }
         return entries;
     }
@@ -265,11 +251,6 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
             var entry = entries.get(index5);
             packet.writeString(entry.name).writeString(entry.recipe);
             packet.writeByte(entry.status.ordinal()).writeByte(entry.percent);
-            packet.writeString(entry.reason).writeByte(entry.arguments.size());
-            for (int index4 = 0; index4 < entry.arguments.size(); index4++) {
-                var argument = entry.arguments.get(index4);
-                packet.writeString(argument);
-            }
             packet.writeInt(entry.parallelism);
             packet.writeBoolean(!entry.messageJson.isEmpty());
             if (!entry.messageJson.isEmpty()) TextComponents.writeToPacket(packet, entry.message());
@@ -307,30 +288,12 @@ public record MachineGuiSnapshot(boolean formed, boolean active, int totalSlots,
         }
     }
 
-    public record Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason,
-                        List<String> arguments, int parallelism, String messageJson) {
-        public Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason, List<String> arguments, int parallelism) {
-            this(name, recipe, status, percent, reason, arguments, parallelism, "");
-        }
-
-        public Entry(String name, String recipe, WorkSlotStatus status, int percent, String reason, List<String> arguments) {
-            this(name, recipe, status, percent, reason, arguments, recipe.isEmpty() ? 0 : 1);
-        }
-
+    public record Entry(String name, String recipe, WorkSlotStatus status, int percent, int parallelism, String messageJson) {
         public Entry {
             name = bounded(name);
             recipe = bounded(recipe);
-            reason = bounded(reason);
             if (percent < 0 || percent > 100 || parallelism < 0) {
                 throw new IllegalArgumentException("Invalid recipe progress");
-            }
-            int size = Math.min(MAX_ARGUMENTS, arguments.size());
-            if (size == 0) {
-                arguments = List.of();
-            } else {
-                var copy = new ObjectArrayList<String>(size);
-                for (int i = 0; i < size; i++) copy.add(bounded(arguments.get(i)));
-                arguments = copy;
             }
         }
 

@@ -131,8 +131,8 @@ class ProcessCancellationTest {
             long energy = env.energy.storedEnergy();
             assertTrue(process.cancel(REASON));
             assertNull(process.host());
-            assertNull(env.host.requireSlot("main").process());
-            assertSame(REASON, env.host.requireSlot("main").result());
+            assertNull(env.host.requireSlot("#0").process());
+            assertSame(REASON, env.host.requireSlot("#0").result());
             assertEquals(before.progress(), process.state().progress());
             assertEquals(before.successfulTicks(), process.state().successfulTicks());
             assertEquals(before.started(), process.state().started());
@@ -198,7 +198,7 @@ class ProcessCancellationTest {
             assertFalse(process.cancel());
             assertEquals(1, listeners[0]);
             assertEquals(1, cancelledRequirements[0]);
-            assertSame(REASON, env.host.requireSlot("main").result());
+            assertSame(REASON, env.host.requireSlot("#0").result());
             process.requirePersistenceBoundary();
         }
     }
@@ -234,7 +234,7 @@ class ProcessCancellationTest {
         assertSame(primary, assertThrows(IllegalStateException.class, process::cancel));
         assertEquals(List.of("requirement-z", "requirement-a", "dependent", "base"), events);
         assertEquals(List.of(dependentFailure, baseFailure), List.of(primary.getSuppressed()));
-        assertSame(process, env.host.requireSlot("main").process());
+        assertSame(process, env.host.requireSlot("#0").process());
         assertThrows(IllegalStateException.class, process::requirePersistenceBoundary);
         assertThrows(IllegalStateException.class, process::tick);
         assertThrows(IllegalStateException.class, env.host::snapshot);
@@ -300,7 +300,7 @@ class ProcessCancellationTest {
         assertEquals(17, env.input.availableAmount(MATERIAL));
         assertThrows(IllegalStateException.class, process::cancel);
         assertEquals(RecipeProcess.Lifecycle.NEW, process.state().lifecycle());
-        assertSame(process, env.host.requireSlot("main").process());
+        assertSame(process, env.host.requireSlot("#0").process());
         ResourceTransactions.rollback(held.reservations(), held::rollback);
         assertTrue(process.cancel(REASON));
         assertTrue(env.host.snapshot().stream().allMatch(slot -> slot.process() == null));

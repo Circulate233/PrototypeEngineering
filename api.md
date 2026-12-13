@@ -86,7 +86,11 @@ public final class ExampleRecipeRegistration {
 | `requiresNetwork(boolean)` | 显式设置普通控制器是否必须接入逻辑队伍网络才能执行配方。 |
 | `controllerModel(modelId)` | 选择控制器使用的模型声明。                               |
 
-工作槽的 `WorkSlotDefinition.name` 同时用作稳定标识和客户端名称翻译 key。例如 `new WorkSlotDefinition("thread.example.smelting")` 配合客户端语言文件中的 `thread.example.smelting=熔炼`，控制器 GUI 和 TOP 会按玩家语言显示名称。没有对应翻译时显示原名称。服务端、同步数据和存档保留原 key，禁止因语言切换修改工位标识。
+工作槽的 `WorkSlotDefinition.name` 同时用作稳定标识和客户端名称翻译 key。例如 `new WorkSlotDefinition("thread.example.smelting")` 配合客户端语言文件中的 `thread.example.smelting=熔炼`，控制器 GUI 和 TOP 会按玩家语言显示名称。没有对应翻译时显示原名称。名称直接显示，不附加“线程”前缀。空布局的默认工位名为 `#0`，跨配方动态工位的显示编号从 `#0` 开始，与显式声明的常驻工位独立。服务端、同步数据和存档保留原 key，禁止因语言切换修改工位标识。
+
+机器声明的 `controllerName(translationKey)` 覆盖生成控制器物品和方块的完整名称 key，默认使用 `displayName`。Java 也接受 `LocalizationEnum`。例如在 `MachineType.builder(...)` 后调用 `.controllerName("tile.example.machine_controller.name")`，语言文件定义 `tile.example.machine_controller.name=机器控制器`。GUI 标题仍由 `displayName` 决定。名称在注册前确定，所有该类型的控制器共用，不改变机器或方块注册 ID。
+
+Java 的 `ParallelControllerType` 五参数构造可通过末尾的 `LocalizationEnum controllerName` 覆盖物品与方块名称，四参数构造沿用 `displayName`。ZS 的 `MachineType` 与 `ParallelController` 均提供 `controllerName(translationKey)` 链式方法，在 `register()` 前调用。
 
 默认控制器左下角提供16个 AE 通用资源格。`controllerInventorySlots(int)` 设置开放数量，默认0；函数重载按当前机器计算，优先于固定值。函数缺失、被设为null、机器尚未装配或已注销时使用固定值；合法范围为0到16，越界抛出IllegalArgumentException。动态函数在服务端工作线程结束后的边界执行，必须只读取状态，禁止修改机器、库存或世界。
 

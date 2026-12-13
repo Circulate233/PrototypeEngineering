@@ -280,9 +280,9 @@ class MachineRecipePoolsTest {
         assertTrue(restoredProcess.state().progress() > process.state().progress());
         slots(machine).detach(process);
         var selection = catalog.select(machine);
-        assertFalse(slots(machine).startIn("main", new RecipeProcess(machine, recipe, 99), selection));
+        assertFalse(slots(machine).startIn("#0", new RecipeProcess(machine, recipe, 99), selection));
         var direct = new RecipeProcess(machine, recipe, 100);
-        assertTrue(slots(machine).startIn("main", direct));
+        assertTrue(slots(machine).startIn("#0", direct));
         assertSame(direct, slots(machine).activeProcesses().getFirst());
     }
 

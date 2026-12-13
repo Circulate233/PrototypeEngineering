@@ -42,7 +42,9 @@ NetworkConfiguration五角色为NETWORK_CENTER、COMPUTER、RESEARCH_STATION、D
 
 ## 控制器工厂、简单池与最终并行选择
 
-`MachineType.workSlot(name, recipeGroups, isCore, restartPolicy)` 的 `name` 可以直接填写翻译 key，例如 `"thread.example.smelting"`。在语言文件定义 `thread.example.smelting=熔炼` 后，控制器 GUI 和 TOP 使用客户端语言显示名称。没有对应翻译时显示原名称。key 同时是存档中的工位标识，必须保持稳定。
+机器声明可调用 `controllerName("tile.example.machine_controller.name")`，用完整翻译 key 覆盖生成的控制器物品与方块名称，不影响 GUI 标题。默认沿用 `MachineType.create` 的名称 key。并行控制器声明 `ParallelController.create` 也支持相同方法，必须在 `register()` 前调用。更改语言时由客户端重新解释 key，注册 ID 不变。
+
+`MachineType.workSlot(name, recipeGroups, isCore, restartPolicy)` 的 `name` 可以直接填写翻译 key，例如 `"thread.example.smelting"`。在语言文件定义 `thread.example.smelting=熔炼` 后，控制器 GUI 和 TOP 使用客户端语言显示名称。没有对应翻译时显示原名称。名称直接显示，不附加“线程”前缀。空布局的默认工位名为 `#0`，跨配方动态工位的显示编号从 `#0` 开始，与显式声明的常驻工位独立。key 同时是存档中的工位标识，必须保持稳定。
 
 `MachineType.processing(names, candidates, probes)`默认创建真正的MultithreadController，扫描器和work host由实际owner提供；`factory(MachineFactory.crossRecipe())`选择CrossRecipeController，Java addon可提供自己的MachineFactory与MachineComponent句柄。装配新建与恢复共用同一factory、组件descriptor和codec；默认PLANNED_PARALLEL及显式executionMode保持。下列为声明片段，`names`、实际需求、结构与翻译由调用方提供：
 

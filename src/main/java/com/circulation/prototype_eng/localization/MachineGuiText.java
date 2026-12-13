@@ -10,7 +10,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 public enum MachineGuiText implements LocalizationEnum {
-    StructureMismatch, Idle, Running, Error, ErrorWithMessage, Status, MainPage, Structure, Formed, NotFormed, Inactive, Threads, Recipes, Parallelism, ThreadRow, RecipeParallelism;
+    StructureMismatch, Idle, Running, Error, ErrorWithMessage, Status, MainPage, Structure, Formed, NotFormed, Inactive, Threads, Recipes, Parallelism, RecipeParallelism;
 
     private final String translationKey = "gui." + Tags.MOD_ID + ".machine." + name();
 
@@ -30,18 +30,7 @@ public enum MachineGuiText implements LocalizationEnum {
     @SideOnly(Side.CLIENT)
     public static String reason(MachineGuiSnapshot.Entry entry, @Nullable ITextComponent component) {
         if (component != null) return ErrorWithMessage.getLocal(component.getFormattedText());
-        if (entry.reason().isEmpty()) {
-            return status(entry.status()).getLocal();
-        }
-        String reason = entry.arguments().isEmpty() ? entry.reason() : entry.reason() + ": " + String.join(", ", entry.arguments());
-        for (var text : RecipeText.VALUES) {
-            if (text.getTranslationKey().equals(entry.reason())) {
-                reason = text.getLocal(entry.arguments().toArray());
-                break;
-            }
-        }
-        return entry.status() == WorkSlotStatus.BLOCKED || entry.status() == WorkSlotStatus.FAILED
-            ? ErrorWithMessage.getLocal(reason) : reason;
+        return status(entry.status()).getLocal();
     }
 
     @Override

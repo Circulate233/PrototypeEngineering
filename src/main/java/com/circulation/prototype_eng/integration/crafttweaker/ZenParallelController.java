@@ -16,6 +16,7 @@ public final class ZenParallelController {
     private final ResourceLocation id;
     private final String translationKey;
     private final int maximum;
+    private String controllerName;
     @Nullable
     private ResourceLocation model;
     private boolean registered;
@@ -23,6 +24,7 @@ public final class ZenParallelController {
     private ZenParallelController(String id, String translationKey, int maximum) {
         this.id = new ResourceLocation(id);
         this.translationKey = translationKey;
+        controllerName = translationKey;
         if (maximum < 1) throw new IllegalArgumentException("Parallel maximum must be positive");
         this.maximum = maximum;
     }
@@ -30,6 +32,13 @@ public final class ZenParallelController {
     @ZenMethod
     public static ZenParallelController create(String id, String translationKey, int maximum) {
         return new ZenParallelController(id, translationKey, maximum);
+    }
+
+    @ZenMethod
+    public ZenParallelController controllerName(String translationKey) {
+        open();
+        controllerName = translationKey;
+        return this;
     }
 
     @ZenMethod
@@ -42,7 +51,7 @@ public final class ZenParallelController {
     @ZenMethod
     public void register() {
         open();
-        ParallelControllerRegistry.INSTANCE.register(new ParallelControllerType(id, () -> translationKey, maximum, model));
+        ParallelControllerRegistry.INSTANCE.register(new ParallelControllerType(id, () -> translationKey, maximum, model, () -> controllerName));
         registered = true;
     }
 

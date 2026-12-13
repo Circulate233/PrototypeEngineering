@@ -215,13 +215,13 @@ BuiltinProcessValidation 校验可证明的内置范围：路径、START 锁类�
 
 当前 [MachineWorkSlots](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/api/machine/workslot/MachineWorkSlots.java)、[WorkSlotDefinition](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/api/machine/workslot/WorkSlotDefinition.java)、[WorkSlot](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/api/machine/workslot/WorkSlot.java)、[RecipeExecutor](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/api/recipe/process/RecipeExecutor.java)、[WorkSlotProcessingSystem](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/machine/WorkSlotProcessingSystem.java) 与 [MachineWorkSlotsNbt](F:/new/PrototypeEngineering/src/main/java/com/circulation/prototype_eng/api/machine/workslot/MachineWorkSlotsNbt.java) 已接入并通过此前工作槽阶段逻辑构建、逐类 IDEA MCP 全问题检查及 MCP build_project。准确范围、数量和报告由[实施进度](implementation-status.md)维护；未进行游戏运行验证。
 
-工作槽按声明顺序建立，不允许重名；空布局建立隐式 `main`，使用传入的机器默认配方组。定义中的组保持不可变声明顺序，`isCore` 与 `restartPolicy` 保存到 runtime/NBT；两者当前只是元数据。默认 `LOCKED_RETRY` 保持阻塞进程，`RESCAN` 的冷却、丢弃与重新扫描尚未实现；旧 PM 也只声明该策略，没有运行路径，不能据枚举名称宣称已支持重扫。
+工作槽按声明顺序建立，不允许重名；空布局建立隐式 `#0`，使用传入的机器默认配方组。定义中的组保持不可变声明顺序，`isCore` 与 `restartPolicy` 保存到 runtime/NBT；两者当前只是元数据。默认 `LOCKED_RETRY` 保持阻塞进程，`RESCAN` 的冷却、丢弃与重新扫描尚未实现；旧 PM 也只声明该策略，没有运行路径，不能据枚举名称宣称已支持重扫。
 
 ```java
 var host = new MachineWorkSlots(machine, definitions, defaultGroups, RecipeProcess::tick);
 machine.components().put(MachineWorkSlots.TYPE, host);
 var process = new RecipeProcess(machine, recipe, seed);
-boolean admitted = host.startIn("main", process); // 只挂接，不执行 START
+boolean admitted = host.startIn("#0", process); // 只挂接，不执行 START
 ```
 
 `slots()` 提供有序只读列表，WorkSlot 只公开读取，修改统一经过宿主；`activeProcesses()` 返回独立只读快照。`start` 按顺序选择首个兼容空槽，`startIn` 指定槽位。两者要求进程处于稳定边界、owner 是同一机器、尚未挂接且非终态；未知槽名抛错，已占用、当前容量满或配方组不兼容返回 false。`WorkSlotDefinition.accepts` 统一直接 admission、扫描和恢复的兼容规则：非空槽位组与配方组须有交集，空白名单接受全部配方（包括无组配方）。空布局的隐式 `main` 若机器默认组也为空，使用同一全局语义。挂接同时设置 `RecipeProcess.host()`，同一进程不能被另一宿主或第二槽重复拥有。
@@ -386,7 +386,7 @@ scanner 的同步 startIn 与 bounded beginAdmission 均把准确 `RecipeCatalog
 
 普通 `MachineAttributes.ValueCapture` 只跟踪本层与读取过的祖先；兄弟进程的局部编辑不互相撤销。共享用量另捕获家族变化与整机 roster revision；变动时重捕实际用量，基础建议确实改变才重造纯 candidate tuple。纯让步只保留未发布目录、工位选择、factory/无权利 check 进度；START、预留、PN permit、source resolution 和未退出 worker 仍由原 attempt 收尾。目录穷尽前执行新的预算化 live proof，库存/绑定改变后重取候选，避免旧 subset 漏掉新增输入。
 
-跨配方宿主按需追加 `pe_cross/<counter>` 工位，公开 slots 视图不可修改；声明工位不使用该运行时命名空间。工位编解码不保存格式版本号，动态布局保存 Dynamic 与 NextSlot，先解析整组后发布，计数器保持单调；append 与公开 restore（包括恢复空列表）均撤销旧 vacancy/roster 证明。降低共享额度或工位容量不驱逐已有工作。RESCAN 与 isCore 的扩展策略仍按后续阶段处理。
+跨配方宿主按需追加内部标识为 `pe_cross/<counter>` 的工位，客户端显示为 `#0`、`#1` 等。显示编号与显式常驻工位独立，同名不会改变自动编号。公开 slots 视图不可修改。工位编解码不保存格式版本号，动态布局保存 Dynamic 与 NextSlot，先解析整组后发布，计数器保持单调；append 与公开 restore（包括恢复空列表）均撤销旧 vacancy/roster 证明。降低共享额度或工位容量不驱逐已有工作。RESCAN 与 isCore 的扩展策略仍按后续阶段处理。
 
 2026-11-12跨配方运行改为[统一批次](cross-recipe-batches.md)：本轮准入后封闭全部实际宿主，按原时长×最终并行数加权得到共同时间，运行期间不补入、所有成员共同END。TICK输入和输出两侧均相同才能合批，固定IO与FE原总量按共同时间精确分摊。START后的数量改写、共同速度、阻塞整批回滚及准确批次保存沿原planner执行；上述按目录继续准入只用于空载收集本批成员。
 
@@ -569,9 +569,9 @@ builder.onRecipeFailure(true, function(event as FailureEvent) {
 
 PRE/POST 中的外部效果必须通过 event.transaction(async, EventTransaction.create(commit, rollback)) 登记完整可回滚操作，登记后仍须返回控制结果。禁止先修改世界再遗漏撤销操作。失败回调发生在回滚完成后，禁止登记事务。业务拒绝必须返回结果；回调抛异常时记录日志并按运行故障处理。
 
-Java 的 ProcessResult.message() 返回 ITextComponent。显式文本通过原生组件构造 Blocked/Failure，旧 reason 和 arguments 构造方法保留，并通过 TextComponentTranslation 在客户端解释。ZS 可用 Result.success、Result.blocked(Text)、Result.failure(destructRecipe, Text) 创建结果包装，并读取 successful、blocked、failed、destructRecipe 和 message。EventTransaction.result(result) 可用于已有事务式事件 API。
+Java 的 ProcessResult.message() 返回 ITextComponent。显式文本通过原生组件构造 Blocked/Failure。内部原因标识和参数仍用于配方结果判定，显示时统一转为 TextComponentTranslation，在客户端解释。ZS 可用 Result.success、Result.blocked(Text)、Result.failure(destructRecipe, Text) 创建结果包装，并读取 successful、blocked、failed、destructRecipe 和 message。EventTransaction.result(result) 可用于已有事务式事件 API。
 
-消息通过 AE TextComponents.writeToPacket/readFromPacket 发送，支持 AE 自定义组件及其注册编解码器；保存时使用 Minecraft 的组件 JSON。服务端保留组件类型、翻译键和参数、兄弟组件及 Style，客户端按本地语言格式化。控制器状态行支持原生文本样式、悬停和点击事件。TOP 通过 AE 采集相同消息，再由可选原生元素传输和绘制；每条失败消息附带工位名称。Waila 在客户端格式化同一组件。
+GUI 快照仅传输一份文本组件，不再重复传输 `reason/arguments`。GUI 与探针直接解释组件，删除了旧的原因字符串显示分支和 TOP 专用失败短文映射。客户端与服务端必须使用同一版包格式。消息通过 AE TextComponents.writeToPacket/readFromPacket 发送，支持 AE 自定义组件及其注册编解码器；保存时使用 Minecraft 的组件 JSON。服务端保留组件类型、翻译键和参数、兄弟组件及 Style，客户端按本地语言格式化。控制器状态行支持原生文本样式、悬停和点击事件。TOP 通过 AE 采集相同消息，再由可选原生元素传输和绘制；每条失败消息附带工位名称。Waila 在客户端格式化同一组件。
 
 Text 提供 literal、translate、translateComponents、score、selector、keybind、fromJson/toJson、append、style/withStyle，以及颜色、字体、插入、点击与悬停的便捷方法。Style 包装提供对应字段的读取、修改、父样式和清除点击/悬停方法，所有修改方法返回独立包装值。translate 接收字符串数组，translateComponents 接收 Text 数组；任意原生 JSON 参数形式可用 fromJson 表达。
 

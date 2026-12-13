@@ -185,6 +185,7 @@ class RecipePoolLiveScannerTest {
         assertTrue(entered[0], "The first candidate must retain a selected slot while its pure factory yields");
         assertEquals(1, host.slots().size());
         assertEquals("pe_cross/0", host.slots().getFirst().name());
+        assertEquals("#0", host.slots().getFirst().displayName());
         assertTrue(host.activeProcesses().isEmpty());
         assertFalse(first.hasObligations());
         first.releasePureYield();

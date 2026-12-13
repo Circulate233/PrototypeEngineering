@@ -74,13 +74,13 @@ public abstract class MachineControllerBlock<T extends AEBaseTile & MachineContr
 
     @Override
     public @NotNull String getTranslationKey() {
-        return type.displayName().getTranslationKey();
+        return type.controllerName().getTranslationKey();
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public @NotNull String getLocalizedName() {
-        return type.displayName().getLocal();
+        return type.controllerName().getLocal();
     }
 
     @Override

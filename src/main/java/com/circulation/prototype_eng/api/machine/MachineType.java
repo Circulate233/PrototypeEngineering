@@ -63,6 +63,7 @@ public final class MachineType {
     @Nullable
     private final ComponentType<MachineInstance, RecipeScanner> recipeScanner;
     private final LocalizationEnum displayName;
+    private final LocalizationEnum controllerName;
     private final ResourceLocation structureId;
     private final List<ComponentType<MachineInstance, ?>> componentTypes;
     private final Set<ResourceLocation> recipeGroups;
@@ -94,6 +95,7 @@ public final class MachineType {
         recipeSource = builder.recipeSource;
         recipeScanner = builder.recipeScanner;
         displayName = builder.displayName;
+        controllerName = builder.controllerName;
         structureId = builder.structureId;
         componentTypes = new ObjectArrayList<>(builder.components.values());
         ComponentMap.validateTypes(componentTypes);
@@ -202,6 +204,10 @@ public final class MachineType {
         return displayName;
     }
 
+    public LocalizationEnum controllerName() {
+        return controllerName;
+    }
+
     public ResourceLocation structureId() {
         return structureId;
     }
@@ -277,6 +283,7 @@ public final class MachineType {
         private final ResourceLocation id;
         private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
         private final LocalizationEnum displayName;
+        private LocalizationEnum controllerName;
         private final ResourceLocation structureId;
         private final Object2ObjectLinkedOpenHashMap<ResourceLocation, ComponentType<MachineInstance, ?>> components = new Object2ObjectLinkedOpenHashMap<>();
         private final ObjectLinkedOpenHashSet<ResourceLocation> recipePools = new ObjectLinkedOpenHashSet<>();
@@ -300,9 +307,20 @@ public final class MachineType {
         private int controllerInventorySlots;
         @Nullable
         private ToIntFunction<MachineInstance> controllerInventorySize;
+
+        public Builder controllerName(LocalizationEnum name) {
+            controllerName = Objects.requireNonNull(name);
+            return this;
+        }
+
+        public Builder controllerName(String translationKey) {
+            return controllerName(() -> translationKey);
+        }
+
         private Builder(ResourceLocation id, LocalizationEnum displayName, ResourceLocation structureId) {
             this.id = id;
             this.displayName = displayName;
+            controllerName = displayName;
             this.structureId = structureId;
         }
 

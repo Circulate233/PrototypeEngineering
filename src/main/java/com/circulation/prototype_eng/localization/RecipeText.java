@@ -35,11 +35,6 @@ public enum RecipeText implements LocalizationEnum {
     EnvironmentRain,
     EnvironmentThunder;
 
-    /**
-     * Shared declaration order; callers must not modify this array.
-     */
-    public static final RecipeText[] VALUES = values();
-
     private final String translationKey = "recipe." + Tags.MOD_ID + "." + name();
 
     @Override

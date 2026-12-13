@@ -44,6 +44,7 @@ import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.resources.Language;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
@@ -1066,7 +1067,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
             double x = 16, y = leftTop;
             double height = 85 + pickerRules.size() * 16;
             frame(x, y, 296, height);
-            String name = container.view.databaseName();
+            String name = I18n.format(container.view.databaseName());
             double nameWidth = Math.min(130, textWidth(name, 11));
             label(tr(PickerTitle), x + 9, y + 10, 278 - nameWidth - 8, 14, TEXT);
             aligned(name, x + 287, y + 11, nameWidth, 11, SOFT);
@@ -1184,7 +1185,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
     }
 
     private void drawBanner() {
-        String banner = container.editorMode() ? tr(Editor) : container.databaseMode() ? tr(Picker, container.view.databaseName()) : tr(Overview, container.view.teamName());
+        String banner = container.editorMode() ? tr(Editor) : container.databaseMode() ? tr(Picker, I18n.format(container.view.databaseName())) : tr(Overview, container.view.teamName());
         double text = textWidth(banner, 13), w = text + 95, left = (screenW - w) / 2;
         var trapezoid = new double[]{left, 0, left + w, 0, left + w - 14, 30, left + 14, 30};
         polygon(trapezoid, container.editorMode() ? 0xddd2b6 : BASE);
@@ -1916,7 +1917,7 @@ public class GuiResearchOverview extends AEBaseGui<ContainerResearchOverview> {
                     }
                 }
                 if (result == null) result = container.view.savePending() ? tr(SavePending)
-                    : !entry.canDownload() ? tr(Denied) : tr(DownloadReady, database.name(), entry.teamLevel());
+                    : !entry.canDownload() ? tr(Denied) : tr(DownloadReady, I18n.format(database.name()), entry.teamLevel());
             }
         }
         display.downloadReason = result;

@@ -16,8 +16,18 @@ public final class ParallelControllerItem extends PrototypeBlockItem {
     }
 
     @Override
+    public @NotNull String getTranslationKey() {
+        return controller.getTranslationKey();
+    }
+
+    @Override
+    public @NotNull String getTranslationKey(@NotNull ItemStack stack) {
+        return getTranslationKey();
+    }
+
+    @Override
     @SuppressWarnings("deprecation")
     public @NotNull String getItemStackDisplayName(@NotNull ItemStack stack) {
-        return I18n.translateToLocal(controller.type().displayName().getTranslationKey());
+        return I18n.translateToLocal(getTranslationKey(stack));
     }
 }

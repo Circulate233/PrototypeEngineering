@@ -15,6 +15,9 @@ import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraft.util.text.event.ClickEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -142,14 +145,19 @@ class MachineGuiSnapshotTest {
         var host = install(machine, "main", 1);
         var process = new RecipeProcess(machine, new MachineRecipe(id("work"), 4, List.of()), 1);
         assertTrue(host.start(process));
-        assertTrue(host.cancel(process, new ProcessResult.Failure("test.reason", List.of("missing input"))));
+        var message = new TextComponentTranslation("test.reason", new TextComponentTranslation("test.input"));
+        message.getStyle().setColor(TextFormatting.RED).setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/pe help"));
+        message.appendSibling(new TextComponentString(" details").setStyle(new net.minecraft.util.text.Style().setItalic(true)));
+        assertTrue(host.cancel(process, new ProcessResult.Failure(message)));
         var snapshot = MachineGuiSnapshot.capture(machine, 0, 7);
         assertEquals(WorkSlotStatus.FAILED, snapshot.entries().getFirst().status());
-        assertEquals("test.reason", snapshot.entries().getFirst().reason());
+        assertEquals(message, snapshot.entries().getFirst().message());
         var buffer = Unpooled.buffer();
         try {
             snapshot.writeToPacket(buffer);
-            assertEquals(snapshot, new MachineGuiSnapshot(buffer));
+            var decoded = new MachineGuiSnapshot(buffer);
+            assertEquals(snapshot, decoded);
+            assertEquals(message, decoded.entries().getFirst().message());
             assertEquals(0, buffer.readableBytes());
         } finally {
             buffer.release();
@@ -171,7 +179,7 @@ class MachineGuiSnapshotTest {
     }
 
     @Test
-    void packetBoundsApplyBeforeAllocatingRowsAndArguments() {
+    void packetBoundsApplyBeforeAllocatingRows() {
         var buffer = Unpooled.buffer();
         try {
             buffer.writeBoolean(true).writeBoolean(true).writeInt(20).writeInt(0).writeByte(255);
@@ -179,12 +187,6 @@ class MachineGuiSnapshotTest {
         } finally {
             buffer.release();
         }
-        var arguments = new ObjectArrayList<String>();
-        for (int i = 0; i < 20; i++) {
-            arguments.add("a".repeat(1500));
-        }
-        var entry = new MachineGuiSnapshot.Entry("slot", "recipe", WorkSlotStatus.BLOCKED, 30, "reason", arguments);
-        assertEquals(16, entry.arguments().size());
-        assertEquals(1024, entry.arguments().getFirst().length());
+
     }
 }

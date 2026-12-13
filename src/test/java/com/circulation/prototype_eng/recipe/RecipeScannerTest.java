@@ -156,7 +156,7 @@ class RecipeScannerTest {
         assertEquals(1, admitted.candidates());
         assertEquals(1, admitted.probes());
         assertSame(ungrouped, Objects.requireNonNull(admitted.process()).recipe());
-        assertSame(admitted.process(), host.requireSlot("main").process());
+        assertSame(admitted.process(), host.requireSlot("#0").process());
     }
 
     @Test

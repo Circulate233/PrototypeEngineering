@@ -22,7 +22,6 @@ import com.circulation.prototype_eng.container.MachineGuiSnapshot;
 import com.circulation.prototype_eng.localization.GuiText;
 import com.circulation.prototype_eng.localization.MachineGuiText;
 import com.circulation.prototype_eng.localization.ProbeText;
-import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.storage.MEPatternAssemblyBlockEntity;
 import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -165,7 +164,7 @@ public final class DefaultProbeInfo {
                 if (entry.parallelism() > 1)
                     label(rows, ProbeText.RecipeParallelism, Integer.toString(entry.parallelism()));
             }
-            if (!entry.reason().isEmpty() || !entry.messageJson().isEmpty()) reason(rows, entry);
+            if (!entry.messageJson().isEmpty()) reason(rows, entry);
         }
         if (snapshot.totalSlots() > snapshot.entries().size()) {
             label(rows, ProbeText.AdditionalRows, Integer.toString(snapshot.totalSlots() - snapshot.entries().size()));
@@ -217,32 +216,10 @@ public final class DefaultProbeInfo {
     }
 
     private static void reason(NBTTagList rows, MachineGuiSnapshot.Entry entry) {
-        if (!entry.messageJson().isEmpty()) {
-            var row = new NBTTagCompound();
-            row.setString("Component", entry.messageJson());
-            row.setString("Source", entry.name());
-            rows.appendTag(row);
-            return;
-        }
-        var value = key(entry.reason());
-        for (var reason : RecipeText.VALUES) {
-            if (!reason.getTranslationKey().equals(entry.reason())) continue;
-            value = key(switch (reason) {
-                case NoResourceInput -> ProbeText.NoResourceInput;
-                case NoResourceOutput -> ProbeText.NoResourceOutput;
-                case ResourcesMissing -> ProbeText.ResourcesMissing;
-                case ResourceOutputFull -> ProbeText.ResourceOutputFull;
-                case NoEnergyInput -> ProbeText.NoEnergyInput;
-                case NoEnergyOutput -> ProbeText.NoEnergyOutput;
-                case EnergyMissing -> ProbeText.EnergyMissing;
-                case EnergyOutputFull -> ProbeText.EnergyOutputFull;
-                case NetworkResearchMissing -> ProbeText.NetworkResearchMissing;
-                default -> reason;
-            });
-            break;
-        }
-        line(rows, literal(TextFormatting.RED.toString()), value,
-            literal(entry.arguments().isEmpty() ? "" : ": " + String.join(", ", entry.arguments())));
+        var row = new NBTTagCompound();
+        row.setString("Component", entry.messageJson());
+        row.setString("Source", entry.name());
+        rows.appendTag(row);
     }
 
     private static void energy(NBTTagList rows, LocalizationEnum side, @Nullable EnergyHatch storage) {

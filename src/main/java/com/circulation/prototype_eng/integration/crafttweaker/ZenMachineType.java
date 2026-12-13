@@ -106,6 +106,13 @@ public final class ZenMachineType {
         return new ZenMachineType(id, translationKey, structureId);
     }
 
+    @ZenMethod
+    public ZenMachineType controllerName(String translationKey) {
+        open();
+        builder.controllerName(translationKey);
+        return this;
+    }
+
     /**
      * Declares a passive center using the same public Java role and runtime factory.
      */

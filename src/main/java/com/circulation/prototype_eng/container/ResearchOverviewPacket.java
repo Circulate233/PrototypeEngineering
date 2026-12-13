@@ -599,6 +599,7 @@ public final class ResearchOverviewPacket implements PacketWritable {
     public record Stored(ResourceLocation id, int level) {
     }
 
+    /** The machine name is a client-localized translation key. */
     public record Database(UUID id, String name, int tier, int capacity, int occupied, List<Stored> stored) {
         public Database(UUID id, String name, int tier, int capacity, List<Stored> stored) {
             this(id, name, tier, capacity, stored.size(), stored);

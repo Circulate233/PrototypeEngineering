@@ -10,7 +10,11 @@ import org.jetbrains.annotations.Nullable;
  * One registered physical controller; null model uses the original PM controller artwork.
  */
 public record ParallelControllerType(ResourceLocation id, LocalizationEnum displayName, int maximum,
-                                     @Nullable ResourceLocation model) {
+                                     @Nullable ResourceLocation model, LocalizationEnum controllerName) {
+    public ParallelControllerType(ResourceLocation id, LocalizationEnum displayName, int maximum, @Nullable ResourceLocation model) {
+        this(id, displayName, maximum, model, displayName);
+    }
+
     public ParallelControllerType {
         if (maximum < 1) throw new IllegalArgumentException("Parallel maximum must be positive");
     }

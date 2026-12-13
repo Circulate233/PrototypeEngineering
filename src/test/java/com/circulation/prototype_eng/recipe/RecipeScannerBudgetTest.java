@@ -102,7 +102,7 @@ class RecipeScannerBudgetTest {
         var calls = capacityModifiers(machine);
         var host = new MachineWorkSlots(machine, List.of());
         var process = new RecipeProcess(machine, new MachineRecipe(id("capacity_admitted"), 1, List.of()), 17);
-        var admission = host.beginAdmission("main", process);
+        var admission = host.beginAdmission("#0", process);
         for (int step = 0; step < 5000 && !admission.finished(); step++) {
             int before = calls.get();
             admission.advance(new RecipeWorkBudget(1), () -> true);
@@ -112,7 +112,7 @@ class RecipeScannerBudgetTest {
         assertTrue(admission.finished());
         assertTrue(admission.admitted());
         assertEquals(256, calls.get());
-        assertSame(process, host.requireSlot("main").process());
+        assertSame(process, host.requireSlot("#0").process());
     }
 
     @Test
@@ -121,7 +121,7 @@ class RecipeScannerBudgetTest {
         var calls = capacityModifiers(machine);
         var host = new MachineWorkSlots(machine, List.of());
         var process = new RecipeProcess(machine, new MachineRecipe(id("capacity_mutated"), 1, List.of()), 17);
-        var admission = host.beginAdmission("main", process);
+        var admission = host.beginAdmission("#0", process);
         boolean[] changed = {false};
         var authorizationCalls = new AtomicInteger();
         for (int step = 0; step < 10000 && !admission.finished(); step++) {
@@ -206,7 +206,7 @@ class RecipeScannerBudgetTest {
         assertEquals(65, seeds.get());
         assertEquals(64, callbacks.get());
         assertSame(accepted, Objects.requireNonNull(result.process()).recipe());
-        assertSame(result.process(), host.requireSlot("main").process());
+        assertSame(result.process(), host.requireSlot("#0").process());
     }
 
     @Test
