@@ -1199,6 +1199,20 @@
       "after_bytes": 211,
       "optimizer": "oxipng-zopfli"
     },
+    "src/main/resources/assets/prototype_eng/textures/blocks/mana_hatch/mana_fluid_side.png": {
+      "input_sha256": "23be20def5ac33e03312acc5e9f6ba7f2f4f2884fe5ab985397b905403b1ac26",
+      "sha256": "7e73a8a1307cd73e6b996d4a4b8458857596ce5811e5f9bb5f49adce65d6214e",
+      "before_bytes": 320,
+      "after_bytes": 165,
+      "optimizer": "oxipng-zopfli"
+    },
+    "src/main/resources/assets/prototype_eng/textures/blocks/mana_hatch/mana_fluid_top.png": {
+      "input_sha256": "11e396b0034f754120333fa36f6136c29c5859e20723e4dde42cba7c9f7c9cb9",
+      "sha256": "d08d928ed6e171e5c21dc327053e647fdbbbb42bbf522b8ca28f1aa615d7511f",
+      "before_bytes": 259,
+      "after_bytes": 141,
+      "optimizer": "oxipng-zopfli"
+    },
     "src/main/resources/assets/prototype_eng/textures/blocks/material_hatch/base/lv1_down.png": {
       "input_sha256": "59729944849c2a0bb0e6c9691555e5bd72f04e697e03790807d190f344c8bd51",
       "sha256": "59729944849c2a0bb0e6c9691555e5bd72f04e697e03790807d190f344c8bd51",
@@ -4501,6 +4515,13 @@
       "sha256": "ecf1c97eeba67462be76a5204c7fc5eec1f6eea625c784e5508b57f15bb35f46",
       "before_bytes": 3490,
       "after_bytes": 3300,
+      "optimizer": "oxipng-zopfli"
+    },
+    "src/main/resources/assets/prototype_eng/textures/gui/jei_environment.png": {
+      "input_sha256": "6fcd5c23f572c713924e50fedce4358b53161c1e20571c551efcd7ce94d6d0dc",
+      "sha256": "94abd7ee782800ca0c77736fb14b9b8971304d7a1a820ffd0fd795c8989dc7cc",
+      "before_bytes": 1868,
+      "after_bytes": 919,
       "optimizer": "oxipng-zopfli"
     },
     "src/main/resources/assets/prototype_eng/textures/gui/jei_recipeicons/energy_module/1_1_empty.png": {
