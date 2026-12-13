@@ -86,6 +86,8 @@ public final class ExampleRecipeRegistration {
 | `requiresNetwork(boolean)` | 显式设置普通控制器是否必须接入逻辑队伍网络才能执行配方。 |
 | `controllerModel(modelId)` | 选择控制器使用的模型声明。                               |
 
+工作槽的 `WorkSlotDefinition.name` 同时用作稳定标识和客户端名称翻译 key。例如 `new WorkSlotDefinition("thread.example.smelting")` 配合客户端语言文件中的 `thread.example.smelting=熔炼`，控制器 GUI 和 TOP 会按玩家语言显示名称。没有对应翻译时显示原名称。服务端、同步数据和存档保留原 key，禁止因语言切换修改工位标识。
+
 默认控制器左下角提供16个 AE 通用资源格。`controllerInventorySlots(int)` 设置开放数量，默认0；函数重载按当前机器计算，优先于固定值。函数缺失、被设为null、机器尚未装配或已注销时使用固定值；合法范围为0到16，越界抛出IllegalArgumentException。动态函数在服务端工作线程结束后的边界执行，必须只读取状态，禁止修改机器、库存或世界。
 
 `machine.controllerInventory()` 返回AE的 `GenericStackInv`，实现 `GenericInternalInventory`。`getStack(slot)` 返回不可变 `GenericStack`，空格为null；`getKey(slot)` 返回 `AEKey`，`getAmount(slot)` 返回long数量。`insert/extract(slot, key, amount, Actionable)` 返回实际操作量，`Actionable.SIMULATE` 只模拟。默认物品容量遵守最大堆叠数，其他资源容量为 `Long.MAX_VALUE`；可用 `setCapacity(AEKeyType, long)` 设置类型容量。

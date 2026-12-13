@@ -1,5 +1,11 @@
 # 实施进度
 
+## 2026-12-13 线程名称客户端本地化
+
+控制器 GUI 之前仅本地化线程行前缀，将工位名称原样作为参数。现在先用客户端 `I18n.format` 解析工位名称，再渲染线程行。Java 的 `WorkSlotDefinition.name` 与 ZS 的 `workSlot(name, ...)` 可直接填写翻译 key，没有对应翻译时显示原名称。名称在服务端、同步及存档中仍保留原 key，GUI 每次绘制读取当前客户端翻译，支持语言切换与资源重载。TOP 原有名称和失败信息来源已按 key 在客户端解析，保持原实现。
+
+Java 25 离线 `spotlessApply build spotlessCheck` 通过，2,182 个测试无失败、错误及跳过。日志见 `build/thread-name-localization.log`。本机 IDEA MCP 仅打开 NovaEngineering-Core，无法检查 PE，用户明确选择本轮跳过 IDEA 检查。未启动游戏。
+
 ## 2026-12-12 批量供料与拆卸回收
 
 结构展开、排序和连通分组移到工作线程。服务端主线程按预算预检，在开场动画期间填充施工队列，逐格校验权限、目标状态和控制器。原版主背包的普通方块减少分栈复制，ME 连续供料时最多预取一栈，失败或调度份额结束时归还余量。生存拆卸用 Forge 捕获普通静态方块的掉落，按 AEItemKey 合并后交给回收流程。整机拆卸取消逐格破坏特效包。物品实体事件的影响和 `directHarvest` 开关见[施工规则](structure-tools.md)。

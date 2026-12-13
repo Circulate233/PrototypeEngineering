@@ -10,6 +10,7 @@ import java.util.Set;
  * Published collections are read-only by contract; consumers must not modify them.
  * Static work slot metadata; empty allowedRecipeGroups accepts every recipe, including ungrouped recipes.
  * The supplied group set must remain unchanged for this definition's lifetime.
+ * The name is the stable slot identifier and is localized as a translation key by the client.
  */
 public record WorkSlotDefinition(String name, Set<ResourceLocation> allowedRecipeGroups, boolean isCore,
                                  WorkSlotRestartPolicy restartPolicy) {

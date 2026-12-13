@@ -42,6 +42,8 @@ NetworkConfiguration五角色为NETWORK_CENTER、COMPUTER、RESEARCH_STATION、D
 
 ## 控制器工厂、简单池与最终并行选择
 
+`MachineType.workSlot(name, recipeGroups, isCore, restartPolicy)` 的 `name` 可以直接填写翻译 key，例如 `"thread.example.smelting"`。在语言文件定义 `thread.example.smelting=熔炼` 后，控制器 GUI 和 TOP 使用客户端语言显示名称。没有对应翻译时显示原名称。key 同时是存档中的工位标识，必须保持稳定。
+
 `MachineType.processing(names, candidates, probes)`默认创建真正的MultithreadController，扫描器和work host由实际owner提供；`factory(MachineFactory.crossRecipe())`选择CrossRecipeController，Java addon可提供自己的MachineFactory与MachineComponent句柄。装配新建与恢复共用同一factory、组件descriptor和codec；默认PLANNED_PARALLEL及显式executionMode保持。下列为声明片段，`names`、实际需求、结构与翻译由调用方提供：
 
 ```zenscript

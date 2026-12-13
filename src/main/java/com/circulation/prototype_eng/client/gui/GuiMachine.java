@@ -17,6 +17,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiUtilRenderComponents;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.init.SoundEvents;
 import net.minecraft.util.ResourceLocation;
@@ -166,7 +167,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             int top = LIST_Y + row * ROW_HEIGHT;
             boolean idle = entry.recipe().isEmpty();
             boolean error = entry.status() == WorkSlotStatus.FAILED || entry.status() == WorkSlotStatus.BLOCKED;
-            String label = details.crossRecipe() ? entry.recipe().substring(entry.recipe().indexOf(':') + 1) : MachineGuiText.ThreadRow.getLocal(entry.name());
+            String label = details.crossRecipe() ? entry.recipe().substring(entry.recipe().indexOf(':') + 1) : MachineGuiText.ThreadRow.getLocal(I18n.format(entry.name()));
             fontRenderer.drawString(fontRenderer.trimStringToWidth(label, idle ? 81 : 51), LIST_X + 4, top + 4, 0xffffff);
             if (!idle) {
                 String percent = entry.percent() + "%";
