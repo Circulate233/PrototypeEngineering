@@ -202,10 +202,6 @@ public final class ServerConstructionEffects {
         static SectorKey at(BlockPos position) {
             return new SectorKey(Section.at(position), Section.quadrant(position));
         }
-
-        static long packed(BlockPos position) {
-            return ChunkPos.asLong(position.getX() >> 4, position.getZ() >> 4) << 3 | (position.getY() >> 5);
-        }
     }
 
     public static final class Effect {
@@ -258,7 +254,7 @@ public final class ServerConstructionEffects {
 
         public void add(BlockPos position, boolean fluid, int physicalGroup) {
             int group = Objects.requireNonNull(fadePlan).group(physicalGroup);
-            long key = SectorKey.packed(position);
+            long key = Section.sectorKey(position);
             var sector = sectors.get(key);
             if (sector == null) {
                 sector = new Sector(this, SectorKey.at(position));
@@ -311,7 +307,7 @@ public final class ServerConstructionEffects {
             if (region.remaining <= 0)
                 throw new IllegalStateException("Construction group already resolved at " + position);
             if (!changed) {
-                var sector = Objects.requireNonNull(sectors.get(SectorKey.packed(position)));
+                var sector = Objects.requireNonNull(sectors.get(Section.sectorKey(position)));
                 sector.pendingExclude.set(Section.index(position));
                 sector.queueDelta();
             }

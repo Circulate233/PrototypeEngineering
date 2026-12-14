@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.structure.tool.effect;
 
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
 import net.minecraft.util.math.BlockPos;
@@ -245,7 +246,7 @@ public sealed interface ConstructionEffectPayload {
     }
 
     private static Section readSection(ByteBuf buffer) {
-        return new Section(buffer.readInt(), buffer.readUnsignedByte(), buffer.readInt());
+        return new Section(buffer.readInt(), buffer.readByte(), buffer.readInt());
     }
 
     private static void writeSection(ByteBuf buffer, Section section, int quadrant) {
@@ -316,12 +317,17 @@ public sealed interface ConstructionEffectPayload {
 
     record Section(int x, int y, int z) {
         public Section {
-            if (x < -937500 || x > 937499 || z < -937500 || z > 937499 || y < 0 || y > 7)
+            if (x < -937500 || x > 937499 || z < -937500 || z > 937499
+                || y < BlockPos2ObjectMap.MIN_Y >> 5 || y > BlockPos2ObjectMap.MAX_Y >> 5)
                 throw new IllegalArgumentException("Invalid construction section");
         }
 
         public static Section at(BlockPos pos) {
             return new Section(pos.getX() >> 5, pos.getY() >> 5, pos.getZ() >> 5);
+        }
+
+        static long sectorKey(BlockPos pos) {
+            return BlockPos2ObjectMap.toLong(pos.getX() >> 4, pos.getY() >> 5, pos.getZ() >> 4);
         }
 
         public static int quadrant(BlockPos pos) {

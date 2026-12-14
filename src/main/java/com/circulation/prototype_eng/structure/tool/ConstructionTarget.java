@@ -5,6 +5,7 @@ import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructureConstructionRegistry;
+import com.circulation.prototype_eng.structure.WorldStructureSource;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -19,7 +20,7 @@ public record ConstructionTarget(World world, BlockPos position, ResourceLocatio
                                  @Nullable MachineControllerHost controller,
                                  IBlockState anchorState, StructureConstructionRegistry.@Nullable Entry external) {
     public static @Nullable ConstructionTarget resolve(World world, BlockPos position) {
-        if (!world.isBlockLoaded(position, false)) return null;
+        if (!WorldStructureSource.isLoaded(world, position)) return null;
         var state = world.getBlockState(position);
         var tile = world.getTileEntity(position);
         if (tile instanceof MachineControllerHost host)

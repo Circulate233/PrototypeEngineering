@@ -32,6 +32,7 @@ import java.util.function.Function;
  * Detached state neighborhood for the native middle-pick hook; never edits the live world.
  */
 public final class StructurePickWorld extends World implements AutoCloseable {
+    private final World source;
     private final Function<BlockPos, IBlockState> states;
     private final Function<BlockPos, @Nullable String> stateNbt;
     private final BlockPos2ObjectMap<TileEntity> tiles = new BlockPos2ObjectMap<>();
@@ -47,6 +48,7 @@ public final class StructurePickWorld extends World implements AutoCloseable {
 
     public StructurePickWorld(World source, Function<BlockPos, IBlockState> states, Function<BlockPos, @Nullable String> stateNbt) {
         super(source.getSaveHandler(), new WorldInfo(source.getWorldInfo()), source.provider, source.profiler, source.isRemote);
+        this.source = source;
         this.states = states;
         this.stateNbt = stateNbt;
         chunkProvider = createChunkProvider();
@@ -54,6 +56,11 @@ public final class StructurePickWorld extends World implements AutoCloseable {
 
     private static long key(int x, int z) {
         return (long) x << 32 ^ z & 0xffffffffL;
+    }
+
+    @Override
+    public boolean isOutsideBuildHeight(@NotNull BlockPos pos) {
+        return source.isOutsideBuildHeight(pos);
     }
 
     @SuppressWarnings("DataFlowIssue") // AEFluidKey.of(Fluid) returns a key for the non-null fluid checked below.

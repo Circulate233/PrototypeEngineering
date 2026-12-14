@@ -16,6 +16,7 @@ import com.circulation.prototype_eng.localization.StructureToolText;
 import com.circulation.prototype_eng.machine.ControllerStructureUpdates;
 import com.circulation.prototype_eng.structure.StructureMaterials;
 import com.circulation.prototype_eng.structure.StructurePickWorld;
+import com.circulation.prototype_eng.structure.WorldStructureSource;
 import com.circulation.prototype_eng.structure.reload.ServerStructureReloads;
 import com.circulation.prototype_eng.structure.tool.ConstructionPlacement.Removal;
 import com.circulation.prototype_eng.structure.tool.ConstructionProgress.Phase;
@@ -592,7 +593,7 @@ public final class StructureBuildTasks {
         }
 
         boolean inBuildBounds(BlockPos pos) {
-            return !world.isOutsideBuildHeight(pos) && pos.getX() >= -30000000 && pos.getX() < 30000000
+            return WorldStructureSource.inBuildHeight(world, pos) && pos.getX() >= -30000000 && pos.getX() < 30000000
                 && pos.getZ() >= -30000000 && pos.getZ() < 30000000;
         }
 

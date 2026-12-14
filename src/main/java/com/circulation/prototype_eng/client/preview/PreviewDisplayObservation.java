@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.client.preview;
 
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
+import com.circulation.prototype_eng.structure.WorldStructureSource;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +17,7 @@ public final class PreviewDisplayObservation {
     public static StructureProjectionState.Status observe(@Nullable World world, @Nullable StructurePreviewModel model,
                                                           StructurePreviewModel.Cell cell, BlockPos position) {
         if (world == null || model == null) return StructureProjectionState.Status.UNKNOWN;
-        if (!world.isBlockLoaded(position, false)) return StructureProjectionState.Status.UNLOADED;
+        if (!WorldStructureSource.isLoaded(world, position)) return StructureProjectionState.Status.UNLOADED;
         var display = cell.display();
         if (display == null || !display.complete())
             return StructureProjectionState.Status.UNKNOWN;

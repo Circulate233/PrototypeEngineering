@@ -62,6 +62,23 @@ class ConstructionAnimationTest {
     }
 
     @Test
+    void removingAnUndergroundCellPreservesTheHighSliceInTheSameColumn() {
+        var low = new BlockPos(0, -64, 0);
+        var high = low.up(512);
+        var animation = new ConstructionAnimation(false, START, WIRE, 1, new ConstructionArea(low, high));
+        for (var pos : List.of(low, high)) {
+            animation.geometry(new Geometry(0, 1, START, Section.at(pos), 0, true, null,
+                bits(Section.index(pos)), new BitSet(), new byte[1], new BitSet(), List.of()), 0);
+        }
+        assertEquals(2, animation.slices.size());
+        var upper = slice(animation, high.getY() >> 3);
+        animation.geometry(new Geometry(0, 1, START + 1, Section.at(low), 0, false, null,
+            new BitSet(), new BitSet(), new byte[0], bits(Section.index(low)), List.of()), 1);
+        assertEquals(1, animation.slices.size());
+        assertSame(upper, animation.slices.values().iterator().next());
+    }
+
+    @Test
     void regionProgressChangesOpacityWithoutInvalidatingGeometry() {
         var animation = new ConstructionAnimation(false, START, WIRE, 2, AREA);
         int upperCell = ConstructionAnimation.SLICE_CELLS;

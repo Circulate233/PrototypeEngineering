@@ -195,7 +195,7 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
     public StructureHatchBinding hatchesAt(BlockPos position) {
         requireServerThread();
         BlockPos immutablePosition = position.toImmutable();
-        if (!world.isAreaLoaded(immutablePosition, immutablePosition, false)) {
+        if (!WorldStructureSource.isLoaded(world, immutablePosition)) {
             throw new IllegalStateException("Cannot discover hatches at an unloaded position: " + immutablePosition);
         }
         TileEntity provider = world.getTileEntity(immutablePosition);
@@ -208,7 +208,7 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
     public StructureComponentProvider structureComponentsAt(BlockPos position) {
         requireServerThread();
         BlockPos immutablePosition = position.toImmutable();
-        if (!world.isAreaLoaded(immutablePosition, immutablePosition, false)) {
+        if (!WorldStructureSource.isLoaded(world, immutablePosition)) {
             throw new IllegalStateException("Cannot discover structure ports at an unloaded position: " + immutablePosition);
         }
         TileEntity provider = world.getTileEntity(immutablePosition);

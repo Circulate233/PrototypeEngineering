@@ -15,6 +15,7 @@ import java.util.BitSet;
 import static com.circulation.prototype_eng.client.render.construction.ConstructionSurface.HEIGHT;
 import static com.circulation.prototype_eng.client.render.construction.ConstructionSurface.WIDTH;
 import static com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.FINAL_WIRE_TICKS;
+import static com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.GROUP_BITS;
 import static com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.LAYERS_PER_SECTION;
 import static com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.MAX_LOGICAL_CHUNKS;
 import static com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.REGION_FADE_TICKS;
@@ -65,11 +66,12 @@ final class ConstructionAnimation {
     }
 
     private static long spaceKey(int x, int y, int z) {
-        return ((long) x & 0x3ffffff) << 38 | ((long) z & 0x3ffffff) << 12 | ((long) y & 0xfff);
+        // X and Z are chunk coordinates. Leave room for the group without truncating the signed slice height.
+        return (long) x << 36 | (z & 0xffffffL) << 12 | (y & 0xfffL);
     }
 
     static long key(int x, int y, int z, int group) {
-        return spaceKey(x, y, z) & ~0xfffL | ((long) y & 0x3f) << 6 | group & 0x3f;
+        return spaceKey(x, y, z) << GROUP_BITS | group;
     }
 
     static int index(int x, int y, int z) {

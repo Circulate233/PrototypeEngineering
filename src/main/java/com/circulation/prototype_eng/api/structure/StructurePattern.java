@@ -122,6 +122,8 @@ public final class StructurePattern {
                         if (!work.take()) return false;
                         var entry = iterator.next();
                         position = rotation.apply(entry.getLongKey());
+                        if (!BlockPos2ObjectMap.canPackY(position.getY()))
+                            throw new IllegalArgumentException("Transformed position exceeds the packed BlockPos height: " + position);
                         predicate = entry.getValue().beginTransform(rotation);
                     }
                     if (!predicate.advance(work)) return false;

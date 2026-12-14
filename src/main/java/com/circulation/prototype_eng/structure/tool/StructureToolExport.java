@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.structure.tool;
 
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -91,6 +92,8 @@ public final class StructureToolExport {
         var pattern = new JsonArray();
         for (int index = 0; index < cells.size(); index++) {
             var cell = cells.get(index);
+            if (!BlockPos2ObjectMap.canPackY(cell.position().getY()))
+                throw new IllegalArgumentException("Template position exceeds the packed BlockPos height: " + cell.position());
             var element = new JsonObject();
             var pos = new JsonObject();
             pos.addProperty("x", cell.position().getX());

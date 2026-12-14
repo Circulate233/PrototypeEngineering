@@ -1,7 +1,9 @@
 package com.circulation.prototype_eng.structure.tool.effect;
 
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Layout;
+import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Section;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionEffectPayload.Status;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.util.math.BlockPos;
@@ -16,6 +18,7 @@ import java.util.Objects;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,7 +42,8 @@ class ConstructionEffectPayloadTest {
     @Test
     void geometryRoundTripsAcrossNegativeChunkBoundaries() {
         for (var position : List.of(new BlockPos(-1, 67, -33), new BlockPos(-17, 67, -17),
-            new BlockPos(-32, 67, -32), new BlockPos(-33, 67, -1), new BlockPos(32, 67, 32))) {
+            new BlockPos(-32, -64, -32), new BlockPos(-33, -1, -1), new BlockPos(32, 319, 32),
+            new BlockPos(-9, BlockPos2ObjectMap.MIN_Y, 0), new BlockPos(1, BlockPos2ObjectMap.MAX_Y, -6))) {
             var section = ConstructionEffectPayload.Section.at(position);
             int quadrant = ConstructionEffectPayload.Section.quadrant(position);
             int cell = ConstructionEffectPayload.Section.index(position);
@@ -61,6 +65,17 @@ class ConstructionEffectPayloadTest {
             assertEquals(position, new BlockPos((section.x() << 5) + (sectionCell & 31),
                 (section.y() << 5) + (sectionCell >> 10), (section.z() << 5) + ((sectionCell >> 5) & 31)));
         }
+    }
+
+    @Test
+    void adjacentChunksAndVerticalSectionsHaveIndependentSnapshots() {
+        var below = new BlockPos(0, -1, 0);
+        assertEquals(Section.sectorKey(below), Section.sectorKey(below.add(15, -31, 15)));
+        assertNotEquals(Section.sectorKey(below), Section.sectorKey(below.east(16)));
+        assertNotEquals(Section.sectorKey(below), Section.sectorKey(below.south(16)));
+        assertNotEquals(Section.sectorKey(below.up(257)), Section.sectorKey(below.east(16).up()));
+        assertThrows(IllegalArgumentException.class, () -> Section.at(new BlockPos(0, BlockPos2ObjectMap.MIN_Y - 1, 0)));
+        assertThrows(IllegalArgumentException.class, () -> Section.at(new BlockPos(0, BlockPos2ObjectMap.MAX_Y + 1, 0)));
     }
 
     @Test

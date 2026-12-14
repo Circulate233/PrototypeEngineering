@@ -29,6 +29,7 @@ final class ConstructionLightingBatch {
     private final ArrayDeque<Lights> freeLights = new ArrayDeque<>();
     private final ArrayDeque<Notifications> freeNotifications = new ArrayDeque<>();
     private final ArrayDeque<int[]> freePages = new ArrayDeque<>();
+    private final BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
 
     private @Nullable Lights recentLights;
     private @Nullable Notifications recentUpdates;
@@ -117,7 +118,7 @@ final class ConstructionLightingBatch {
                     try {
                         var state = updates.after[i];
                         if (state.equals(chunk.getBlockState(pos)))
-                            publish(world, chunk, pos, updates.before[i], state);
+                            updates.publish(world, chunk, pos, updates.before[i], state);
                     } catch (RuntimeException failure) {
                         PrototypeEngineering.LOGGER.error("Construction notification failed at {} in dimension {}", pos, world.provider.getDimension(), failure);
                     }
@@ -126,19 +127,6 @@ final class ConstructionLightingBatch {
             updates.clear();
             freeNotifications.addLast(updates);
         }
-    }
-
-    private static void publish(World world, Chunk chunk, BlockPos pos, IBlockState before, IBlockState state) {
-        int x = pos.getX() & 15;
-        int z = pos.getZ() & 15;
-        if ((world.getClass() != WorldServer.class && world.getClass() != WorldServerMulti.class)
-            || x == 0 || x == 15 || z == 0 || z == 15 || pos.getY() == 0 || pos.getY() == 255
-            || state.hasComparatorInputOverride()) {
-            world.markAndNotifyBlock(pos, chunk, before, state, Constants.BlockFlags.DEFAULT);
-            return;
-        }
-        if (chunk.isPopulated()) world.notifyBlockUpdate(pos, before, state, Constants.BlockFlags.DEFAULT);
-        notifyInterior(world, chunk, pos, before.getBlock());
     }
 
     static void notifyInterior(World world, Chunk chunk, BlockPos pos, Block source) {
@@ -200,17 +188,36 @@ final class ConstructionLightingBatch {
         freePages.clear();
     }
 
-    // Each batch belongs to one loaded chunk. Construction targets are within the 1.12 build height.
-    private static int localIndex(BlockPos pos) {
-        return (pos.getY() << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
-    }
-
-    private static final class Lights {
+    private abstract static class ChunkBatch {
         @Nullable Chunk chunk;
         int count;
-        final BitSet seen = new BitSet();
         BlockPos[] positions = new BlockPos[16];
+        private int[] bands;
+        private int lastBand;
+
+        // Keep the first 256 layers directly indexed. Assign storage to other bands only on first use.
+        final int localY(int y) {
+            return (y & ~255) == 0 ? y : extendedY(y);
+        }
+
+        private int extendedY(int y) {
+            if (bands == null) bands = new int[16];
+            int band = (y >> 8) & 15;
+            if (bands[band] == 0) {
+                lastBand += 256;
+                bands[band] = lastBand;
+            }
+            return bands[band] | (y & 255);
+        }
+    }
+
+    private static final class Lights extends ChunkBatch {
+        final BitSet seen = new BitSet();
         long[] before = new long[positions.length];
+
+        private int localIndex(BlockPos pos) {
+            return (localY(pos.getY()) << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
+        }
 
         void add(BlockPos pos, long properties) {
             if (count != 0) {
@@ -235,13 +242,14 @@ final class ConstructionLightingBatch {
         }
     }
 
-    private final class Notifications {
-        @Nullable Chunk chunk;
-        int count;
+    private final class Notifications extends ChunkBatch {
         // Each page covers 8 x 4 x 8 cells. Only touched pages need storage.
         int[][] pages;
         int size;
-        BlockPos[] positions = new BlockPos[16];
+        int firstPage = Integer.MAX_VALUE;
+        int lastPage = -1;
+        int checkedY = Integer.MIN_VALUE;
+        boolean interior;
         IBlockState[] before = new IBlockState[positions.length];
         IBlockState[] after = new IBlockState[positions.length];
 
@@ -274,13 +282,16 @@ final class ConstructionLightingBatch {
         private int[] page(BlockPos pos) {
             int x = pos.getX() & 15;
             int z = pos.getZ() & 15;
-            int y = pos.getY();
+            int y = localY(pos.getY());
             int page = (y & ~3) | ((z >> 3) << 1) | (x >> 3);
+            if (page >= pages.length) pages = Arrays.copyOf(pages, pages.length << 1);
             int[] indices = pages[page];
             if (indices == null) {
                 indices = freePages.pollLast();
                 if (indices == null) indices = new int[256];
                 pages[page] = indices;
+                firstPage = Math.min(firstPage, page);
+                lastPage = Math.max(lastPage, page);
             }
             return indices;
         }
@@ -297,16 +308,40 @@ final class ConstructionLightingBatch {
             after[count++] = state;
         }
 
-        void clear() {
-            if (pages != null) {
-                for (int i = 0; i < pages.length; i++) {
-                    var indices = pages[i];
-                    if (indices == null) continue;
-                    Arrays.fill(indices, 0);
-                    freePages.addLast(indices);
-                    pages[i] = null;
-                }
+        private boolean interiorLayer(World world, BlockPos pos) {
+            int y = pos.getY();
+            if (y != checkedY) {
+                interior = !world.isOutsideBuildHeight(neighbor.setPos(pos.getX(), y - 1, pos.getZ()))
+                    && !world.isOutsideBuildHeight(neighbor.setPos(pos.getX(), y + 1, pos.getZ()));
+                checkedY = y;
             }
+            return interior;
+        }
+
+        private void publish(World world, Chunk chunk, BlockPos pos, IBlockState previous, IBlockState state) {
+            int x = pos.getX() & 15;
+            int z = pos.getZ() & 15;
+            if ((world.getClass() != WorldServer.class && world.getClass() != WorldServerMulti.class)
+                || x == 0 || x == 15 || z == 0 || z == 15 || !interiorLayer(world, pos)
+                || state.hasComparatorInputOverride()) {
+                world.markAndNotifyBlock(pos, chunk, previous, state, Constants.BlockFlags.DEFAULT);
+                return;
+            }
+            if (chunk.isPopulated()) world.notifyBlockUpdate(pos, previous, state, Constants.BlockFlags.DEFAULT);
+            notifyInterior(world, chunk, pos, previous.getBlock());
+        }
+
+        void clear() {
+            for (int i = firstPage; i <= lastPage; i++) {
+                var indices = pages[i];
+                if (indices == null) continue;
+                Arrays.fill(indices, 0);
+                freePages.addLast(indices);
+                pages[i] = null;
+            }
+            firstPage = Integer.MAX_VALUE;
+            lastPage = -1;
+            checkedY = Integer.MIN_VALUE;
             chunk = null;
             size = 0;
             Arrays.fill(positions, 0, count, null);

@@ -160,6 +160,8 @@ public final class StructureJsonLoader {
     private static Cell cell(StructureJsonParameters entry) {
         entry.fields("pos", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
         var position = entry.at("pos").position();
+        if (!BlockPos2ObjectMap.canPackY(position.getY()))
+            throw entry.at("pos").at("y").error("Template Y is outside the packed BlockPos range: " + position.getY());
         var options = new ObjectArrayList<Option>();
         if (entry.has("blockId")) options.add(option(entry, false));
         else if (entry.has("meta") || entry.has("nbt") || entry.has("properties"))

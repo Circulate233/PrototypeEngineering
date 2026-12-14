@@ -41,6 +41,8 @@ public final class BlockPos2ObjectMap<V> extends AbstractObject2ObjectMap<BlockP
     private static final long X_MASK;
     private static final long Y_MASK;
     private static final long Z_MASK;
+    public static final int MIN_Y;
+    public static final int MAX_Y;
 
     static {
         NUM_Z_BITS = NUM_X_BITS;
@@ -50,6 +52,8 @@ public final class BlockPos2ObjectMap<V> extends AbstractObject2ObjectMap<BlockP
         X_MASK = (1L << NUM_X_BITS) - 1L;
         Y_MASK = (1L << NUM_Y_BITS) - 1L;
         Z_MASK = (1L << NUM_Z_BITS) - 1L;
+        MIN_Y = -(1 << (NUM_Y_BITS - 1));
+        MAX_Y = ~MIN_Y;
     }
 
     private final Long2ObjectMap<V> backing;
@@ -79,6 +83,10 @@ public final class BlockPos2ObjectMap<V> extends AbstractObject2ObjectMap<BlockP
     @SuppressWarnings("unchecked") // The shared empty map has no values and cannot be mutated.
     public static <V> BlockPos2ObjectMap<V> emptyMap() {
         return (BlockPos2ObjectMap<V>) EMPTY;
+    }
+
+    public static boolean canPackY(int y) {
+        return y >= MIN_Y && y <= MAX_Y;
     }
 
     public static long toLong(int x, int y, int z) {

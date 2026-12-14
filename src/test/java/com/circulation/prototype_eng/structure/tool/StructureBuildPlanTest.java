@@ -84,6 +84,24 @@ class StructureBuildPlanTest {
     }
 
     @Test
+    void aTallLayoutKeepsVerticalSupportAndDoesNotJoinOppositeHeightLimits() {
+        var low = new BlockPos(1, 0, 0);
+        var step = new BlockPos(0, BlockPos2ObjectMap.MAX_Y - BlockPos2ObjectMap.MIN_Y - 1, 0);
+        var node = new StructureCatalogView.Node(ROOT, BlockOrientation.NORTH_UP, false, StructurePreviewProvider.Kind.SLICE,
+            BlockPos.ORIGIN, 2, 2, step, List.of(low.up(), low), IntList.of());
+        var catalog = new StructureCatalogView(UUID.randomUUID(), 1, List.of(node),
+            Map.of(ROOT, new StructureCatalogView.Entry(0, null, BlockPos2ObjectMap.emptyMap())));
+        var layout = StructureBuildPlan.Layout.calculate(catalog, ROOT, BlockOrientation.NORTH_UP, Object2IntMaps.emptyMap());
+        var relative = Objects.requireNonNull(layout.plan());
+        var absolute = StructureBuildPlan.Layout.clippedPlan(layout.cells(), null, new BlockPos(0, BlockPos2ObjectMap.MIN_Y, 0));
+        for (var plan : List.of(relative, absolute)) {
+            assertEquals(plan.chunkAt(0), plan.chunkAt(1));
+            assertTrue(plan.chunkAt(1) < plan.chunkAt(2));
+            assertEquals(plan.chunkAt(2), plan.chunkAt(3));
+        }
+    }
+
+    @Test
     void layoutReuseRespectsSliceSelectionRotationAndCatalogReplacement() {
         var cache = new StructureBuildPlan.LayoutCache();
         var catalog = view();

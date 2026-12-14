@@ -7,8 +7,10 @@ import com.circulation.prototype_eng.api.structure.StructureOperation;
 import com.circulation.prototype_eng.api.structure.StructureQuery;
 import com.circulation.prototype_eng.api.structure.StructureReadSource;
 import com.circulation.prototype_eng.api.structure.StructureReadWindow;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.World;
 import net.minecraft.world.gen.ChunkProviderServer;
 import org.jetbrains.annotations.Nullable;
 
@@ -19,8 +21,7 @@ import org.jetbrains.annotations.Nullable;
 @SuppressWarnings("unused") // Public adapter for structure hosts; actual controller scheduling is separate.
 public final class WorldStructureSource implements StructureReadSource {
     private final MachineLifecycleHost host;
-    private final BlockPos.MutableBlockPos columnMin = new BlockPos.MutableBlockPos();
-    private final BlockPos.MutableBlockPos columnMax = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos column = new BlockPos.MutableBlockPos();
 
     public WorldStructureSource(MachineLifecycleHost host) {
         this.host = host;
@@ -34,7 +35,34 @@ public final class WorldStructureSource implements StructureReadSource {
     @Override
     public boolean isAreaLoaded(StructureBounds bounds) {
         requireServerThread();
-        return host.world().isAreaLoaded(bounds.min(), bounds.max(), false);
+        var world = host.world();
+        var min = bounds.min();
+        var max = bounds.max();
+        if (min == max) return isLoaded(world, min);
+        var sample = sampleHeight(bounds);
+        if (!inBuildHeight(world, sample)) return false;
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                if (!world.isBlockLoaded(column.setPos(x << 4, sample.getY(), z << 4), false)) return false;
+            }
+        }
+        return true;
+    }
+
+    public static boolean inBuildHeight(World world, BlockPos pos) {
+        return BlockPos2ObjectMap.canPackY(pos.getY()) && !world.isOutsideBuildHeight(pos);
+    }
+
+    public static boolean isLoaded(World world, BlockPos pos) {
+        return inBuildHeight(world, pos) && world.isBlockLoaded(pos, false);
+    }
+
+    // A continuous build interval intersects the area iff its layer nearest the controller is valid.
+    private BlockPos sampleHeight(StructureBounds bounds) {
+        if (bounds.min().getY() == bounds.max().getY()) return bounds.min();
+        var controller = host.identity().controllerPos();
+        if (controller.getY() < bounds.min().getY()) return bounds.min();
+        return controller.getY() > bounds.max().getY() ? bounds.max() : controller;
     }
 
     @Override
@@ -52,18 +80,16 @@ public final class WorldStructureSource implements StructureReadSource {
     public <T> StructureReadWindow<T> beginNativeWorkerRead(StructureQuery<T> query, BlockPos position) {
         requireServerThread();
         var immutable = position.toImmutable();
-        var provider = host.world().getChunkProvider();
+        var world = host.world();
+        if (!inBuildHeight(world, immutable)) return null;
+        var provider = world.getChunkProvider();
         if (!query.supportsWorkerBlocks() || !(provider instanceof ChunkProviderServer chunks))
             return StructureReadSource.super.beginWorkerRead(query, immutable);
-        if (immutable.getY() < 0 || immutable.getY() >= 256) return null;
         var chunk = chunks.loadedChunks.get(ChunkPos.asLong(immutable.getX() >> 4, immutable.getZ() >> 4));
         if (chunk == null || !chunk.isLoaded()) return null;
         return query.beginWorkerCapture(chunk::getBlockState, immutable);
     }
 
-    /**
-     * Explicit native candidate preparation visits the original World's loaded column query.
-     */
     @SuppressWarnings("ReturnOfInnerClass") // The retained cursor owns only native owner-side column preparation.
     public StructureOperation<Boolean> beginNativeAreaRead(StructureBounds bounds) {
         requireServerThread();
@@ -75,26 +101,31 @@ public final class WorldStructureSource implements StructureReadSource {
             public boolean advance(RecipeWorkBudget work) {
                 requireServerThread();
                 if (complete()) return true;
-                if (bounds.max().getY() < 0 || bounds.min().getY() >= 256) {
-                    if (!work.take()) return false;
+                if (!work.take()) return false;
+                var world = host.world();
+                if (bounds.min() == bounds.max()) {
+                    finish(isLoaded(world, bounds.min()));
+                    return true;
+                }
+                var sample = sampleHeight(bounds);
+                if (!inBuildHeight(world, sample)) {
                     finish(false);
                     return true;
                 }
-                while (x <= bounds.max().getX() >> 4) {
-                    if (!work.take()) return false;
-                    columnMin.setPos(x << 4, bounds.min().getY(), z << 4);
-                    columnMax.setPos(x << 4, bounds.max().getY(), z << 4);
-                    if (!host.world().isAreaLoaded(columnMin, columnMax, false)) {
+                do {
+                    if (!world.isBlockLoaded(column.setPos(x << 4, sample.getY(), z << 4), false)) {
                         finish(false);
                         return true;
                     }
                     if (z == bounds.max().getZ() >> 4) {
                         z = bounds.min().getZ() >> 4;
-                        x++;
+                        if (++x > bounds.max().getX() >> 4) {
+                            finish(true);
+                            return true;
+                        }
                     } else z++;
-                }
-                finish(true);
-                return true;
+                } while (work.take());
+                return false;
             }
         };
     }

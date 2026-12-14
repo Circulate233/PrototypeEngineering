@@ -177,6 +177,27 @@ class StructureJsonLoaderTest {
     }
 
     @Test
+    void templateKeepsSignedHeightsDistinctAndRejectsAliasesBeforeIndexing() {
+        var loader = load("""
+            {"id":"test:shape","type":"template","pattern":[
+              {"pos":{"x":0,"y":-64,"z":0},"blockId":"test:first"},
+              {"pos":{"x":0,"y":319,"z":0},"blockId":"test:second"}]}
+            """);
+        var shape = definition(loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()), "shape").shape();
+        var source = new FakeSource();
+        source.put(STATE, new BlockPos(0, -64, 0), new Token(id("first"), 0));
+        source.put(STATE, new BlockPos(0, 319, 0), new Token(id("second"), 0));
+        assertTrue(matches(shape, source, BlockOrientation.NORTH_UP));
+        for (int y : new int[]{BlockPos2ObjectMap.MIN_Y - 1, BlockPos2ObjectMap.MAX_Y + 1}) {
+            var failure = assertThrows(StructureJsonException.class, () -> load("""
+                {"id":"test:shape","type":"template","pattern":[
+                  {"pos":{"x":0,"y":%d,"z":0},"blockId":"test:first"}]}
+                """.formatted(y)));
+            assertEquals("$.pattern[0].pos.y", failure.path());
+        }
+    }
+
+    @Test
     void duplicateJsonMembersCoordinatesAndIdsCannotBeHiddenByMapOverwrite() {
         var member = assertThrows(StructureJsonException.class, () -> load("""
             {"id":"test:shape","type":"template","pattern":[

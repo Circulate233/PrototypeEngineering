@@ -5,6 +5,8 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 import java.util.Arrays;
 
+import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.MAX_Y;
+import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.MIN_Y;
 import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.toLong;
 import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.unpackX;
 import static com.circulation.prototype_eng.util.BlockPos2ObjectMap.unpackY;
@@ -128,14 +130,18 @@ public final class ConstructionChunkPlan {
             enqueue(indexByPosition.get(toLong(x - 1, y, z)));
             enqueue(indexByPosition.get(toLong(x, y, z + 1)));
             enqueue(indexByPosition.get(toLong(x, y, z - 1)));
-            enqueue(indexByPosition.get(toLong(x, y + 1, z)));
-            int support = indexByPosition.get(toLong(x, y - 1, z));
+            if (y != MAX_Y) enqueue(indexByPosition.get(toLong(x, y + 1, z)), true);
+            int support = y == MIN_Y ? -1 : indexByPosition.get(toLong(x, y - 1, z));
             enqueue(support);
             if (mode == Mode.MERGE_ADJACENT && support >= 0 && ids[support] <= chunks)
                 supportFloor = Math.max(supportFloor, ids[support]);
         }
 
         private void enqueue(int index) {
+            enqueue(index, false);
+        }
+
+        private void enqueue(int index, boolean supported) {
             if (index < 0) return;
             int group = ids[index];
             if (group != 0) {
@@ -143,9 +149,12 @@ public final class ConstructionChunkPlan {
                 return;
             }
             if (queuedFor[index] == visit) return;
-            long pos = positions.getLong(index);
-            int support = indexByPosition.get(toLong(unpackX(pos), unpackY(pos) - 1, unpackZ(pos)));
-            if (support >= 0 && ids[support] == 0) return;
+            if (!supported) {
+                long pos = positions.getLong(index);
+                int y = unpackY(pos);
+                int support = y == MIN_Y ? -1 : indexByPosition.get(toLong(unpackX(pos), y - 1, unpackZ(pos)));
+                if (support >= 0 && ids[support] == 0) return;
+            }
             queue[tail++] = index;
             queuedFor[index] = visit;
         }

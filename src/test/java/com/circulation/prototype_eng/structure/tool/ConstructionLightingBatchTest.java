@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.structure.tool;
 
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
@@ -153,6 +154,50 @@ class ConstructionLightingBatchTest {
         assertEquals(List.of(new Change(high, air, stone), new Change(low, air, brick)), world.notifications);
         assertEquals(List.of(new LightCheck(EnumSkyBlock.SKY, low), new LightCheck(EnumSkyBlock.BLOCK, low),
             new LightCheck(EnumSkyBlock.SKY, high), new LightCheck(EnumSkyBlock.BLOCK, high)), world.checks);
+    }
+
+    @Test
+    void repeatedWritesAcrossHeightBandsKeepDistinctLightsAndRollbackOnlyTheRestoredPosition() {
+        var world = new TestWorld() {
+            @Override
+            public boolean isOutsideBuildHeight(@NotNull BlockPos pos) {
+                return pos.getY() < BlockPos2ObjectMap.MIN_Y || pos.getY() > BlockPos2ObjectMap.MAX_Y;
+            }
+        };
+        var chunk = new TestChunk(world);
+        var batch = new ConstructionLightingBatch();
+        var air = Blocks.AIR.getDefaultState();
+        var stone = Blocks.STONE.getDefaultState();
+        var expected = new ArrayList<Change>();
+        var lights = new ArrayList<LightCheck>();
+        var restored = new BlockPos(-10, -1, 37);
+        for (int y : new int[]{-64, 192, 319, 63, -1, 255, 0, 256, BlockPos2ObjectMap.MIN_Y, BlockPos2ObjectMap.MAX_Y}) {
+            var pos = new BlockPos(-10, y, 37);
+            write(chunk, batch, pos, stone);
+            batch.notify(chunk, pos, air, stone);
+            if (pos.equals(restored)) {
+                write(chunk, batch, pos, air);
+                batch.notify(chunk, pos, stone, air);
+                continue;
+            }
+            expected.add(new Change(pos, air, stone));
+            lights.add(new LightCheck(EnumSkyBlock.SKY, pos));
+            lights.add(new LightCheck(EnumSkyBlock.BLOCK, pos));
+        }
+        batch.flushLighting();
+        batch.flushNotifications();
+        assertEquals(expected, world.notifications);
+        assertEquals(lights, world.checks);
+
+        write(chunk, batch, restored, stone);
+        batch.notify(chunk, restored, air, stone);
+        write(chunk, batch, restored.up(256), air);
+        batch.notify(chunk, restored.up(256), stone, air);
+        batch.flushLighting();
+        batch.flushNotifications();
+        assertEquals(new Change(restored, air, stone), world.notifications.get(expected.size()));
+        assertEquals(new Change(restored.up(256), stone, air), world.notifications.getLast());
+        assertFalse(batch.hasPending());
     }
 
     @Test

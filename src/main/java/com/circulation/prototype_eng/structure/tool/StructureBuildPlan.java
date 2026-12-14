@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
 import com.circulation.prototype_eng.api.structure.StructureTransform;
 import com.circulation.prototype_eng.structure.tool.effect.ConstructionChunkPlan;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -115,18 +116,29 @@ public final class StructureBuildPlan {
         static ConstructionChunkPlan clippedPlan(Cell[] cells, @Nullable BitSet clipped, BlockPos anchor) {
             var positions = new LongArrayList(cells.length);
             for (int i = 0; i < cells.length; i++) {
-                if (clipped == null || !clipped.get(i)) positions.add(add(anchor, cells[i].position).toLong());
+                if (clipped != null && clipped.get(i)) continue;
+                var pos = cells[i].position;
+                positions.add(BlockPos2ObjectMap.toLong(anchor.getX() + pos.getX(), anchor.getY() + pos.getY(), anchor.getZ() + pos.getZ()));
             }
             return ConstructionChunkPlan.calculate(positions);
         }
 
         private static @Nullable ConstructionChunkPlan plan(Cell[] cells) {
+            // Connectivity is translation invariant. A relative offset can exceed the packed Y range.
+            int offset = 0;
+            if (cells.length != 0) {
+                int min = cells[0].position.getY();
+                int max = cells[cells.length - 1].position.getY();
+                if ((long) max - min > BlockPos2ObjectMap.MAX_Y - BlockPos2ObjectMap.MIN_Y) return null;
+                if (min < BlockPos2ObjectMap.MIN_Y || max > BlockPos2ObjectMap.MAX_Y)
+                    offset = BlockPos2ObjectMap.MIN_Y - min;
+            }
             var positions = new LongArrayList(cells.length);
             for (var cell : cells) {
                 var pos = cell.position;
-                if (pos.getY() < -255 || pos.getY() > 255 || pos.getX() < -30000000 || pos.getX() >= 30000000
+                if (pos.getX() < -30000000 || pos.getX() >= 30000000
                     || pos.getZ() < -30000000 || pos.getZ() >= 30000000) return null;
-                positions.add(pos.toLong());
+                positions.add(BlockPos2ObjectMap.toLong(pos.getX(), pos.getY() + offset, pos.getZ()));
             }
             return ConstructionChunkPlan.calculate(positions);
         }
