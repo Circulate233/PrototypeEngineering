@@ -37,6 +37,8 @@ Java 公开类位于 `com.circulation.prototype_eng.api.recipe.importing.astrals
 
 祭坛阶位采用原生枚举名，例如 `DISCOVERY` 和 `ATTUNEMENT`。无聚焦或升级目标时，相应字符串为 `null`。ZenScript 中物品、流体、方块状态分别为 `IItemStack`、`ILiquidStack` 和 `IBlockState`。空物品展示在 Java 中为 `ItemStack.EMPTY`，在 ZenScript 中为 `null`。光井回调的 `fluid` 以 1 mB 表示流体类型，`color` 为 ARGB，原生条目未指定颜色时为 `0`。
 
+祭坛和注魔器详情回调的 `preview` 使用原生 `getOutputForMatching()` 的独立副本，可在服务端读取。禁止在配方导入期间调用 `getOutputForRender()` 等客户端渲染接口。实际产物继续按材料或适配回调结算。
+
 额外模组若用原生方块实体计算产物，详细回调会收到 `requiresAdapter = true`。此时配方草稿包含可转换的输入和条件，回调用 `addOutput` 或 `onResults` 定义机器产物，也可返回 `false`。未配置详细回调时，这类条目会记录跳过原因。
 
 ```zenscript

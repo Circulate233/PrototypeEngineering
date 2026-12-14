@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-14 星辉详情回调服务端修复
+
+星辉注魔器的详情回调在服务端读取配方时调用了原生 `AbstractInfusionRecipe.getOutputForRender()`。实际依赖中该方法标注 `@SideOnly(CLIENT)`，在专用服务端被移除，导致导入时发生链接错误。注魔器与祭坛详情回调统一改用两端可用的 `getOutputForMatching()`，传给开发者的是该模板的独立副本。真实产物计算和 `requiresAdapter` 规则不变。祭坛基类的渲染方法在当前依赖中可用于两端，本次也移除详情回调对该展示接口的依赖。核对研磨台、星光转化及光井的详情读取，当前未发现同类客户端专用调用。
+
+回归测试通过公开配方池导入入口读取祭坛和注魔器注册表，让原生渲染方法抛出 `NoSuchMethodError`，检查详情回调仍被执行、收到正确模板，且修改展示副本不影响原生配方。测试结束恢复 Loader 状态、模组列表、配方注册表及流体引用。
+
+Java 25 离线 `spotlessApply build spotlessCheck` 通过，353 个测试套件共 2,185 个测试，失败、错误、跳过均为 0。日志见 `build/astral-server-check/full.log`。本机 IDEA MCP 的 64343 端口未监听，连接被拒绝，本轮 IDEA 逐文件检查与 IDE 构建尚未完成，证据见 `build/astral-server-check/idea-connection.log`。未启动 Minecraft 客户端或专用服务端。
+
 ## 2026-12-13 控制器名称与本地化检查
 
 Java 的 `MachineType.Builder.controllerName(String/LocalizationEnum)` 和 ZS 的 `MachineType.controllerName(String)` 在机器声明时覆盖生成控制器的名称。默认沿用机器的 `displayName`，物品和方块的完整翻译 key 一致，GUI 标题与注册 ID 保持独立。物品的无参数和 ItemStack 参数版本均返回同一个 key。并行控制器的 Java 五参数构造与 ZS 声明也可覆盖名称，原四参数构造使用默认名称。

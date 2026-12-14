@@ -88,7 +88,7 @@ public final class AstralSources {
     public static List<MachineRecipe> altarWithDetails(ResourceLocation id, AltarRecipePool.OnCreateWithDetails callback) {
         return altar(id, true, (recipe, name, source) -> callback.create(recipe, name, source.getNeededLevel().name(),
             source.getPassiveStarlightRequired(), source instanceof INighttimeRecipe, altarFocus(source), upgradeLevel(source),
-            source.getOutputForRender().copy(), altarNeedsAdapter(source)));
+            source.getOutputForMatching().copy(), altarNeedsAdapter(source)));
     }
 
     private static List<MachineRecipe> altar(ResourceLocation id, boolean allowAdapter,
@@ -109,7 +109,7 @@ public final class AstralSources {
     public static List<MachineRecipe> infusionWithDetails(ResourceLocation id, InfusionRecipePool.OnCreateWithDetails callback) {
         return infusion(id, true, (recipe, name, source) -> callback.create(recipe, name,
             TileStarlightInfuser.offsetsLiquidStarlight.length, source.getLiquidStarlightConsumptionChance(),
-            source.doesConsumeMultiple(), source.canBeSupportedByChalice(), source.getOutputForRender().copy(), infusionNeedsAdapter(source)));
+            source.doesConsumeMultiple(), source.canBeSupportedByChalice(), source.getOutputForMatching().copy(), infusionNeedsAdapter(source)));
     }
 
     private static List<MachineRecipe> infusion(ResourceLocation id, boolean allowAdapter,
