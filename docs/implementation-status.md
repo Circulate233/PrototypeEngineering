@@ -1,5 +1,13 @@
 # 实施进度
 
+## 2026-12-14 v0.2.4 版本核验
+
+核对当前修复提交 `9c11038b`，祭坛和注魔器详情回调分别在 AstralSources 第 91、112 行调用 `getOutputForMatching()`，没有调用 `getOutputForRender()`。版本从远端最新正式标签 `v0.2.3` 递增为 `v0.2.4`，继续使用仓库现有的标签派生版本规则。
+
+检查编译后的配方导入实现和 ZS 导入包装，共 261 个类、7,321 处方法及字段引用，包含 Lambda 方法引用。按实际依赖字节码解析目标、继承关系及 `@SideOnly(CLIENT)`，同时检查 Minecraft 客户端类引用。检测器能识别原生注魔器渲染方法的客户端限制，本轮没有发现其他客户端专用直接引用，依赖类均可解析。该检查覆盖直接引用，不替代外部模组反射或运行时回调的行为验证。记录见 `build/astral-server-check/side-audit.log`。
+
+Java 25 离线 `-Pmod_version=0.2.4 build spotlessCheck` 通过，353 个测试套件共 2,185 个测试，失败、错误和跳过均为 0。核对正式 Jar 中的 `mcmod.info`，版本为 `0.2.4`，包含本次修复后的 AstralSources。日志见 `build/astral-server-check/release-0.2.4.log`。本机 IDEA MCP 仍拒绝连接，逐文件检查与 IDE 构建未完成。未自行启动客户端或专用服务端。
+
 ## 2026-12-14 星辉详情回调服务端修复
 
 星辉注魔器的详情回调在服务端读取配方时调用了原生 `AbstractInfusionRecipe.getOutputForRender()`。实际依赖中该方法标注 `@SideOnly(CLIENT)`，在专用服务端被移除，导致导入时发生链接错误。注魔器与祭坛详情回调统一改用两端可用的 `getOutputForMatching()`，传给开发者的是该模板的独立副本。真实产物计算和 `requiresAdapter` 规则不变。祭坛基类的渲染方法在当前依赖中可用于两端，本次也移除详情回调对该展示接口的依赖。核对研磨台、星光转化及光井的详情读取，当前未发现同类客户端专用调用。
