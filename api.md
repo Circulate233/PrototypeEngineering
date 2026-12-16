@@ -1,34 +1,34 @@
----
-title: Java 与 ZenScript API
----
+# Java 与 ZenScript API
 
-## 源码布局与使用环境
+[模组介绍](README.md) · [ZenScript 方法参考](api-zs-reference.md) · [Java 和 ZS 示例](docs/api-examples/)
 
-Prototype Engineering 为模组和整合包提供机器、结构、配方、仓室、研究和计算网络。具体机器及其配方由使用者声明。运行环境为 Minecraft 1.12.2、Cleanroom、Java 25 和 AE2 Supergiant；使用 ZenScript 时还需要 CraftTweaker 2。
+| 主题 | 入口 |
+| --- | --- |
+| 机器与结构 | [注册机器](#创建能运行配方的机器) · [结构模板](#模板子结构与可变长度结构) · [模组资源与研究文件](docs/api/mod-resources.md) |
+| 配方 | [编写配方](#物料需求能源与配方) · [条件与事件](docs/api/recipes.md) · [线程选择](docs/api/recipe-execution-policy.md) |
+| 导入配方 | [创建与编辑](docs/api/recipe-imports.md) · [机器类型与回调参数](docs/api/machine-recipe-pools.md) |
+| 模组资源 | [植物魔法与 Mekanism](docs/api/botania-mana.md) · [神秘时代](docs/api/thaumcraft-essentia.md) · [血魔法](docs/api/blood-magic.md) · [星辉魔法](docs/api/astral-sorcery.md) |
+| 研究与网络 | [研究与计算网络](#研究与计算网络) · [网络设备事件](docs/api/network-events.md) · [计算机与运算仓](#计算机与运算仓) |
+| 界面与消息 | [机器界面](docs/api/machine-gui.md) · [TOP](docs/api/top-integration.md) · [文本组件](docs/api/text-components.md) · [自定义网络包](docs/api/script-packets.md) |
+| 脚本 | [机器声明](#脚本加载与机器声明) · [配方](#声明配方并让机器使用) · [结构](#声明结构与可变层数) |
 
-Java 公开 API 位于 `src/main/java/com/circulation/prototype_eng/api`。ZS 使用 `mods.prototype_eng` 命名空间，入口实现在 `integration/crafttweaker` 中。本文的 Java 和 ZS 部分都先介绍如何调用现有功能，再介绍如何添加自己的行为。[ZS 使用参考](api-zs-reference.md)按功能说明脚本方法及其参数。
+## 使用约定
 
-机器、配方、结构等对象使用 `模组ID:名称` 形式的 ID。显示名称使用语言文件中的翻译键，不能用中文名称代替 ID。Java 的固定翻译键必须由实现 `LocalizationEnum` 的枚举管理。客户端用 `getLocal()` 取得译文，服务端使用可翻译文本。
+运行环境与必需模组见 [README](README.md#简体中文)。Java API 的包名为 `com.circulation.prototype_eng.api`。ZenScript 使用 `mods.prototype_eng` 命名空间，需安装 CraftTweaker 2。
 
-`LocalizationEnum.getLocal()` 仅限客户端。服务端消息和容器标题必须使用 `text(...)`；`Item.getItemStackDisplayName(...)` 等双方都会调用且必须返回 String 的原生方法，必须使用公共侧 `net.minecraft.util.text.translation.I18n.translateToLocal(text.getTranslationKey())` 保留完整翻译键，禁止调用客户端 I18n 或 `getLocal()`。纯客户端的 GUI、JEI、预览入口和展示辅助方法必须标注 `@SideOnly(Side.CLIENT)`，并在客户端注册或调用。
+机器、配方和结构的 ID 使用 `模组ID:名称` 格式。显示名称可以使用语言文件中的翻译键。
 
-物品、流体以及 addon 资源都用 AE2 的 `AEKey` 表示种类，用 `GenericStack` 携带数量。多个资源的数量表使用 `AEKey2LongMap`，累加和扣减优先使用 `addTo`。带原始类型的集合字段、参数和返回值必须使用 fastutil 专用接口，例如 `Reference2LongMap<AEKeyType>` 和 `IntList`；只有纯对象集合可以用标准 JDK 集合接口对外暴露。并发、位集合等特殊语义可以使用相应实现，必须说明实际需要的语义。
+在 Java 中用 `LocalizationEnum` 定义固定翻译键。客户端可用 `getLocal()` 获取译文，服务端消息和容器标题使用 `text(...)`，让客户端按玩家语言显示。GUI、JEI 和预览接口仅在客户端调用。
 
-本库对象缺值返回带有 `@Nullable` 标注的 `null`，调用方必须判空。禁止在本库字段、参数或返回值中使用 `Optional`、`OptionalInt`、`OptionalLong`、`OptionalDouble`；只有依赖接口要求的类型保留。原始类型使用其业务范围之外的值表示缺失，例如非负奖励时间使用 `long` 的 `-1`；禁止仅为表示缺失而装箱。预算控制的接受判断使用共享 `BudgetResult`：`YIELDED` 暂停，`ACCEPTED` 完成并接受，`REJECTED` 完成并拒绝。
+物品、流体和其他 AE 资源用 `AEKey` 表示种类，用 `GenericStack` 携带数量。数量表使用 `AEKey2LongMap`，可用 `addTo` 累加或扣减。
 
-未标注 `@Nullable`、且未明确允许缺值的参数、集合元素和工厂结果必须非空。调用方必须满足这些要求，禁止通过反复 `requireNonNull` 或逐元素检查补偿错误调用。真实的资源缺失、权限变化、溢出、存档格式和事务预检仍按对应接口处理。
+标注 `@Nullable` 的值可能为空。支持分批执行的接口以 `BudgetResult` 表示结果：`YIELDED` 表示暂停，`ACCEPTED` 表示接受，`REJECTED` 表示拒绝。
 
-`StructureOperation<T>`、`StructureQuery<T>` 与结构读取接口通过泛型类型参数表示可空结果。自定义操作或查询允许返回 `null` 时，必须使用 `StructureOperation<@Nullable T>` 或 `StructureQuery<@Nullable T>`；只有操作完成且实际工作线程退出后才能读取 `result()`。`advance(work)` 返回 false 时必须保留同一游标继续推进；`StructureOperation<@Nullable Void>` 完成后返回 null，不能用这个返回值判断是否完成。内置 `TILE_NBT` 为可空查询，数值和状态查询完成后返回实际值。
+传入的列表及其嵌套列表须支持常数时间索引访问，例如 `ArrayList`、`ObjectArrayList` 或 `List.of(...)`。除非接口明确允许修改，已提交的定义、集合和 NBT 数据按只读处理。
 
-所有 List 参数和返回值，包括嵌套列表，必须支持常数时间索引访问。使用 ArrayList、ObjectArrayList、List.of 或符合该要求的自定义实现；禁止传入 LinkedList。内部按索引遍历，不通过复制列表修正调用方的实现选择。
+`ResourceKeyNbt.INSTANCE` 使用 AE 默认类型解析器。`AttributeModifierNbt.INSTANCE` 和 `MachineAttributesNbt.INSTANCE` 分别用于属性修饰器和机器属性的编解码。
 
-集合和 NBT 的所有权按对应 Javadoc 处理。定义构建器交付完成的数据后不得再修改；只读访问直接返回已有对象。`ResourceKeyNbt.INSTANCE` 使用 AE 默认类型解析器，自定义解析器创建一次 codec 后复用；`AttributeModifierNbt.INSTANCE` 和 `MachineAttributesNbt.INSTANCE` 提供默认属性编码器。资源类型必须复用单例，R2DMap 按对象身份索引，累加使用 `addTo`。
-
-`ComponentType` 的 systems 使用支持常数时间索引的 List，dependencies 使用 Set，两个参数均直接借用，声明后不得修改。配方池、研究快照和结构显示数据按只读方式交付；为 JEI 更改分类时复用已建立的输入索引。`ComponentData.set/merge/replace` 借用不可再修改的子标签；快照按 revision 复用，仅保留独立顶层索引，使后续正常写入不改变已发布快照。`DataComponents` 的 codec 直接返回该只读快照，调用方必须通过 `set/merge/replace/remove/clear` 修改数据，否则 revision 和同步结果不会更新。`ResourceKeyNbt.decode(id, data)` 的类型加载器只读取自己的字段，不修改输入，允许输入同时包含库存元数据。
-
-fastutil 的 `fastIterator()` 可以复用同一个 Entry；必须在下一次 `next()` 或 `remove()` 前读取需要保留的键和值。移除后禁止再次读取该 Entry；需要后续释放资源时先保存其值，不复制整个 Map。
-
-RecipeOverlays 的 NBT 通过静态函数编解码，进程的固定需求图由 `RecipeProcess.definitionIndex()` 按需建立一次并复用。快照、下载输出和手动材料凭据的数组/NBT 按 Javadoc 只读交付；创建方在实际需要独立可修改状态时建立一次副本，禁止在 getter 或 DTO 构造器中重复复制。
+`ComponentType` 接收系统列表和依赖集合，声明后不要修改。修改组件数据使用 `ComponentData.set/merge/replace/remove/clear`，以便更新版本和同步状态。
 
 ## Java：调用已有功能
 
@@ -119,13 +119,13 @@ event.registry().register(type);
 
 普通无配方机器同样自动生成装配。`ScanLimits` 的两个正整数分别限制一次扫描的候选数和尝试次数。配方注册方仍须通过 `RecipeRegistry.registerProcessCodecs(...)` 提供配方过程 codec，机器的默认装配延后读取该源的统一恢复表；禁止给扫描器和工作槽分别绑定不同的恢复表。
 
-机器存档格式默认使用稳定版本 `"1"`，与模组发布版本独立。只有主动改变不兼容的存档格式时才设置 `saveRevision(...)`；修改后会拒绝旧版本，不自动迁移。现有显式装配继续生效。迁移旧机器声明时，必须保留原版本标记、组件 ID 和工位布局；使用 `processing(source, originalScanner)` 保留原扫描器描述符。原工作槽版本与机器版本不同的情况继续使用显式 `workSlots(...)`。
+机器存档格式默认使用稳定版本 `"1"`，与模组发布版本独立。只有主动改变不兼容的存档格式时才设置 `saveRevision(...)`；修改后会拒绝旧版本，不自动迁移。需要加载已有机器时，必须保留原版本标记、组件 ID 和工位布局；使用 `processing(source, originalScanner)` 保留原扫描器描述符。原工作槽版本与机器版本不同的情况继续使用显式 `workSlots(...)`。
 
 自定义控制器在类型声明中调用 `instanceFactory(MyController::new)`，新建和恢复都会创建该子类。自定义有状态组件使用 `component(type, codec)`，临时组件使用 `recreated(type)`，均可直接在机器类型中声明。只调用 `component(type)` 的自定义组件必须另行提供装配绑定，禁止默认按无状态组件重建。内置机器 Data 组件自动使用其标准 codec，调度、归属等仍使用内置保存处理。
 
 特殊需求可继续注册 `event.assembly(MachineAssembly.builder(type, revision)...build())`。显式方案优先于自动方案，其显式工厂、组件 codec、工作槽配置和校验器继续有效，未指定的标准处理配置从类型声明补全。`processing(source, scanner)` 可使用自定义扫描器描述符，同时自动绑定工作槽保存和扫描器重建。显式装配必须使用注册时同一个 `MachineType` 对象。完整机器、配方和 Java 结构示例见 [ExampleMachines.java](docs/api-examples/java/ExampleMachines.java)。
 
-安装 Applied Flux Supergiant 时，`HatchCapabilities.findEnergyInput(tile, side)` 在没有有效原生能源输入职责时，自动使用同侧 `ResourceHatch.input()` 的 FE Key。结构的能源输入职责查询及控制器发现共用此入口，外部仓室只需提供公开 `RESOURCE` capability。输出缓存不参与能源输入，原生能源 capability 优先。共享资源能源视图通过 `EnergyInput.resourceStorage()` 返回原存储；独立 FE 来源默认返回 null，混合来源优先使用独立输入。资源与能源视图共用同一余额和预留，配方仍声明普通 `EnergyRequirement`。完整规则见 [Applied Flux](docs/applied-flux.md)。
+安装 Applied Flux Supergiant 时，`HatchCapabilities.findEnergyInput(tile, side)` 在没有有效原生能源输入职责时，自动使用同侧 `ResourceHatch.input()` 的 FE Key。结构的能源输入职责查询及控制器发现共用此入口，外部仓室只需提供公开 `RESOURCE` capability。输出缓存不参与能源输入，原生能源 capability 优先。共享资源能源视图通过 `EnergyInput.resourceStorage()` 返回原存储；独立 FE 来源默认返回 null，混合来源优先使用独立输入。资源与能源视图共用同一余额和预留，配方仍声明普通 `EnergyRequirement`。
 
 ### 控制器是否需要网络
 
@@ -139,7 +139,7 @@ network {
 
 未显式设置的普通控制器默认不需要网络；改成 `true` 后要求逻辑 FTB 队伍网络。Java 的 `MachineType.Builder.requiresNetwork(true/false)` 和 ZS 的 `MachineType.requiresNetwork(true/false)` 优先于该默认值。`MachineType.networkRequirement()` 返回 int：`-1` 使用已声明角色及服务器默认值，`0` 不要求网络，`1` 要求网络。显式安装 `MachineNetworkDevice` 角色本身也表示选择接网；普通控制器显式 `false` 可关闭共同配方门限，但不会取消额外声明的 `NetworkRecipeWork` 研究或资源需求。
 
-需要网络且未自定义角色时，装配自动添加等级 0、无资源供给的 `DEVICE` 及所有权组件，不必逐个控制器重复接线。缺少活动中心或失去许可时暂停配方，恢复后继续。网络中心和研究站保留专用角色，不受普通控制器默认开关控制。此处网络为逻辑队伍网络，不要求 ME 电缆或距离连通。
+需要网络且未自定义角色时，装配自动添加等级 0、无资源供给的 `DEVICE` 及所有权组件。缺少活动中心或失去许可时暂停配方，恢复后继续。网络中心和研究站保留专用角色，不受普通控制器默认开关控制。此处网络为逻辑队伍网络，不要求 ME 电缆或距离连通。
 
 真实玩家新放置的物理控制器即使离线也保存所有者和机器 UUID，读档不改变所有者。此改动前完全没有所有权数据的旧离线存档无法推导原放置者，启用网络前需换用未携带旧机器存档的新控制器；不会在加载时凭空生成身份。自定义非方块宿主继续显式提供自己的所有权组件和网络运行时。没有机器类型的独立库执行对象不应用服务器默认值。
 
@@ -147,7 +147,7 @@ network {
 
 一条 `MachineRecipe` 包含时长和需求列表。需求负责决定某个阶段需要消耗什么、产出什么，或者必须满足什么条件。`RecipeRequirements.RESOURCES.requirement(id, payload)` 把物料设置包装成配方需求，`ENERGY.requirement(...)` 则添加独立 FE 需求。
 
-`RecipeRequirements.RESOURCE_PRESENCE` 接收 `ResourcePresenceRequirement`，在 START 检查材料存在后释放临时预留，不扣料、不长期占用、不按并行放大。固定、fuzzy、dynamic 及来源分配复用普通输入规则，JEI 与样板按非消耗条件处理。完整限制及 Java/ZS 方法见[非消耗材料条件](docs/machine-recipe-pools.md#非消耗材料条件)。
+`RecipeRequirements.RESOURCE_PRESENCE` 接收 `ResourcePresenceRequirement`，在 START 检查材料存在后释放临时预留，不扣料、不长期占用、不按并行放大。固定、fuzzy、dynamic 及来源分配复用普通输入规则，JEI 与样板按非消耗条件处理。完整限制及 Java/ZS 方法见[非消耗材料条件](docs/api/machine-recipe-pools.md#非消耗材料条件)。
 
 下面的数据表示每次配方开始消耗 2 个铁锭，完成时产出 1 个金锭，基础工作时间为 80 tick：
 
@@ -165,25 +165,25 @@ var recipe = new MachineRecipe(
 
 所有数量都按一次配方填写，执行时再乘最终并行数。`voidExcessOutputs` 允许丢弃输出仓装不下的余量，但仍需要有效输出目标。`FuzzyInputGroup` 允许在列出的资源中选料；`DynamicInputGroup` 根据匹配器在库存中找料。两者在开始阶段确定本次具体使用的资源。`ResourceChance` 设置概率，`RandomOutputPool` 则从带权重的候选输出中抽取产物。
 
-`ChanceMath.sampleTimes(random, parallels, chancePercent[, tuning])` 返回 long 成功次数：概率超过 100% 的整数部分保证执行，其余部分对整批并行做二项采样。非有限概率拒绝，非正并行或概率返回 0，计数正溢出饱和到 `Long.MAX_VALUE`；`maxTimes(parallels, chancePercent)` 提供保守容量上界。`BinomialSampler.sample(random, n, probability[, tuning])` 按批量和概率选择直接试验、随机位计数、反演或 BTRD，不使用泊松或高斯近似；旧 `ProbabilityTuning.exactSmallBinomial` 仅影响最多 64 次的直接试验分派，所有路径均使用二项分布。暂停时保留原采样游标，已确认的概率结果在重试中复用，详细规则见[概率与检查点](docs/recipes.md#概率随机输出与检查点)。
+`ChanceMath.sampleTimes(random, parallels, chancePercent[, tuning])` 返回 long 成功次数：概率超过 100% 的整数部分保证执行，其余部分对整批并行做二项采样。非有限概率拒绝，非正并行或概率返回 0，计数正溢出饱和到 `Long.MAX_VALUE`；`maxTimes(parallels, chancePercent)` 提供保守容量上界。`BinomialSampler.sample(random, n, probability[, tuning])` 按批量和概率选择直接试验、随机位计数、反演或 BTRD，不使用泊松或高斯近似；`ProbabilityTuning.exactSmallBinomial` 仅影响最多 64 次的直接试验分派，所有路径均使用二项分布。暂停时保留原采样游标，已确认的概率结果在重试中复用，详细规则见[概率与检查点](docs/api/recipes.md#概率随机输出与检查点)。
 
-阶段列表、输入候选、选择分支及 modifier 列表都是借用的定义数据，发布后必须保持列表和元素不变。修改配方时必须发布新定义，禁止修改已发布列表。`RandomOutputPool` 仅在移除非正权重时建立过滤列表。
+阶段列表、输入候选、选择分支及 modifier 列表都是借用的定义数据，发布后必须保持列表和元素不变。修改配方时必须发布新定义，禁止修改已发布列表。
 
 ### 配方池与库存匹配
 
-`ResourceKeys.mana()` 和 `ResourceKeys.mekanismGas(name)` 返回当前已注册的 Botania 魔力或 Mekanism 气体 `AEKey`。附属模组加载时使用其 Key，只有来源模组时使用 PE 的内部 Key。来源不可用时返回 `null`。仓室和 ZS 用法见 [植魔魔力仓与资源 Key](docs/botania-mana.md)。
+`ResourceKeys.mana()` 和 `ResourceKeys.mekanismGas(name)` 返回当前已注册的 Botania 魔力或 Mekanism 气体 `AEKey`。附属模组加载时使用其 Key，只有来源模组时使用 PE 的内部 Key。来源不可用时返回 `null`。仓室和 ZS 用法见 [植魔魔力仓与资源 Key](docs/api/botania-mana.md)。
 
-导入回调和普通配方创建共用可编辑的 `RecipeBuilder`，通过正常资源需求追加或删除材料，并调整四阶段 FE。材料入口为 `addInput/addOutput/addInputPerTick/addOutputPerTick(requirementId, GenericStack)`，删除为对应的 `remove*(requirementId, index)`，`clearInputs/clearOutputs` 可清空指定或全部顶层材料需求。`energy(id, input, inputPerTick, outputPerTick, output)` 保留既有来源分配与溢出参数。`requirement/resources/energy(id)` 查询当前定义，`replaceRequirement/removeRequirement` 编辑整项需求。输入索引包含完整 fuzzy/dynamic 组，输出索引包含随机候选；编辑不会改变原来源或此前创建的配方。完整签名、索引与错误规则见[普通配方编辑](docs/recipe-imports.md#编辑普通配方)。
+导入回调和普通配方创建共用可编辑的 `RecipeBuilder`，通过正常资源需求追加或删除材料，并调整四阶段 FE。材料入口为 `addInput/addOutput/addInputPerTick/addOutputPerTick(requirementId, GenericStack)`，删除为对应的 `remove*(requirementId, index)`，`clearInputs/clearOutputs` 可清空指定或全部顶层材料需求。`energy(id, input, inputPerTick, outputPerTick, output)` 保留既有来源分配与溢出参数。`requirement/resources/energy(id)` 查询当前定义，`replaceRequirement/removeRequirement` 编辑整项需求。输入索引包含完整 fuzzy/dynamic 组，输出索引包含随机候选；编辑不会改变原来源或此前创建的配方。完整签名、索引与错误规则见[普通配方编辑](docs/api/recipe-imports.md#编辑普通配方)。
 
-所有 `RecipePool` 均支持公共配置：`withConfiguration`、`withRequirements`、`withAuxiliaryInputs`、`withEvent`。`RecipeBuilder` 让单个配方与池配置复用完整需求和阶段事件。当前 107 种机器来源与工作模式分别提供独立公开池类，Java 位于 `api.recipe.importing.<modid>`，ZS 位于 `mods.prototype_eng.recipe.importing.<modid>`。Java 直接构造，ZS 由各类型的 `create` 创建；构造不读取来源，首次读取才转换。创建回调返回 boolean，首个参数是可编辑配方，额外参数由各池直接定义，例如熔炉为 `(recipe, float experience)`，匠魂合金只有 `(recipe)`。熔炉保留原生小数经验。未配置的回调使用 `null`，跳过回调及专属参数转换。完整签名、执行映射、保存及 Java/ZS 用例见[配方池公共配置与模组导入](docs/recipe-imports.md)。
+所有 `RecipePool` 均支持公共配置：`withConfiguration`、`withRequirements`、`withAuxiliaryInputs`、`withEvent`。`RecipeBuilder` 让单个配方与池配置复用完整需求和阶段事件。不同机器来源与工作模式分别提供独立公开池类，Java 位于 `api.recipe.importing.<modid>`，ZS 位于 `mods.prototype_eng.recipe.importing.<modid>`。Java 直接构造，ZS 由各类型的 `create` 创建；构造不读取来源，首次读取才转换。创建回调返回 boolean，首个参数是可编辑配方，额外参数由各池直接定义，例如熔炉为 `(recipe, float experience)`，匠魂合金只有 `(recipe)`。熔炉保留原生小数经验。未配置的回调使用 `null`，跳过回调及专属参数转换。完整签名、执行映射、保存及 Java/ZS 用例见[配方池公共配置与模组导入](docs/api/recipe-imports.md)。
 
-导入池的 `poolType(RecipePoolType.SINGLE_INPUT/GENERAL)` 选择实际的 `SimpleRecipePool/DefaultRecipePool`，必须在首次初始化前调用；设置类型和读取 `poolType()` 都不枚举来源。各机器按实际主输入形状设置默认底层，完整类名、默认类型与直接回调参数见[机器目录](docs/machine-recipe-pools.md)。可以把熔炉改为通用池后增加普通输入，也可以把其他来源改成单输入池；后者要求转换结果恰好含一个平铺的固定、fuzzy 或 dynamic START 主输入，拒绝多个主输入、TICK 资源输入及 `SELECTIVE/CHECKPOINT`，错误时记录日志并抛出异常。公共辅助输入独立于主输入。自定义来源可用 `new ImportedRecipePool(id, titleKey, supplier)`，supplier 首次访问时返回 `List<MachineRecipe>`；`withoutContext(id, titleKey, draftSupplier[, predicate])` 接收 `RecipeBuilder` 列表和可选 `Predicate<RecipeBuilder>`，省略 predicate 时使用 `null`。
+导入池的 `poolType(RecipePoolType.SINGLE_INPUT/GENERAL)` 选择实际的 `SimpleRecipePool/DefaultRecipePool`，必须在首次初始化前调用；设置类型和读取 `poolType()` 都不枚举来源。各机器按实际主输入形状设置默认底层，完整类名、默认类型与直接回调参数见[机器目录](docs/api/machine-recipe-pools.md)。可以把熔炉改为通用池后增加普通输入，也可以把其他来源改成单输入池；后者要求转换结果恰好含一个平铺的固定、fuzzy 或 dynamic START 主输入，拒绝多个主输入、TICK 资源输入及 `SELECTIVE/CHECKPOINT`，错误时记录日志并抛出异常。公共辅助输入独立于主输入。自定义来源可用 `new ImportedRecipePool(id, titleKey, supplier)`，supplier 首次访问时返回 `List<MachineRecipe>`；`withoutContext(id, titleKey, draftSupplier[, predicate])` 接收 `RecipeBuilder` 列表和可选 `Predicate<RecipeBuilder>`，省略 predicate 时使用 `null`。
 
-`RecipePoolType.register(typeId, factory)` 注册外部底层工厂，factory 接收池 ID、标题和完整配方列表并返回自定义 RecipePool。Java 可直接使用返回类型或 `RecipePoolType.require(typeId)`；ZS `.poolType("addon:custom")` 查询同一注册表。内置短名使用 prototype_eng 命名空间。注册不创建底层，首次读取时才执行工厂，重复或未知 ID 明确失败，详见[底层类型注册](docs/recipe-imports.md#选择实际底层池)。
+`RecipePoolType.register(typeId, factory)` 注册外部底层工厂，factory 接收池 ID、标题和完整配方列表并返回自定义 RecipePool。Java 可直接使用返回类型或 `RecipePoolType.require(typeId)`；ZS `.poolType("addon:custom")` 查询同一注册表。内置短名使用 prototype_eng 命名空间。注册不创建底层，首次读取时才执行工厂，重复或未知 ID 明确失败，详见[底层类型注册](docs/api/recipe-imports.md#选择实际底层池)。
 
-配方池决定机器可以扫描哪些配方，也提供库存匹配策略。普通机器使用 `DefaultRecipePool` 即可。`SimpleRecipePool.Entry` 用于单个固定 START 输入和任意数量固定 END 输出；`SimpleRecipePool.forRecipes(id, titleKey, recipes)` 接收完整配方，支持上述单个固定、fuzzy 或 dynamic 主输入及其他非嵌套需求。通过 `pool.withAuxiliaryInputs(List<GenericStack>)` 在池上配置公共辅助输入，例如 `pool.withAuxiliaryInputs(List.of(new GenericStack(AEFluidKey.of(new FluidStack(FluidRegistry.WATER, 1)), 1)))` 使每份配方额外消耗 1 mB 水。必须保留返回池，并对它的 `recipes()` 绑定 revision、codec 和按配方对象登记的行为。辅助材料按普通 START 输入支付和并行缩放，主辅同键累加；匹配候选及数量上界仍只看主输入。重复设置替换整份辅助列表，空列表清除。后续 `registry.registerRecipe(poolId, rawRecipe)` 自动应用池的公共输入；需要绑定保存及准确对象回调时，先调用 `pool.prepareRecipe(rawSingleInputRecipe)` 并使用返回配方，已准备的定义不会重复添加。定义替换也提交经此方法准备的完整配方。完整规则见[配方池接口](docs/recipes.md#配方池接口与简单配方索引)。
+配方池决定机器可以扫描哪些配方，也提供库存匹配策略。普通机器使用 `DefaultRecipePool` 即可。`SimpleRecipePool.Entry` 用于单个固定 START 输入和任意数量固定 END 输出；`SimpleRecipePool.forRecipes(id, titleKey, recipes)` 接收完整配方，支持上述单个固定、fuzzy 或 dynamic 主输入及其他非嵌套需求。通过 `pool.withAuxiliaryInputs(List<GenericStack>)` 在池上配置公共辅助输入，例如 `pool.withAuxiliaryInputs(List.of(new GenericStack(AEFluidKey.of(new FluidStack(FluidRegistry.WATER, 1)), 1)))` 使每份配方额外消耗 1 mB 水。必须保留返回池，并对它的 `recipes()` 绑定 revision、codec 和按配方对象登记的行为。辅助材料按普通 START 输入支付和并行缩放，主辅同键累加；匹配候选及数量上界仍只看主输入。重复设置替换整份辅助列表，空列表清除。后续 `registry.registerRecipe(poolId, rawRecipe)` 自动应用池的公共输入；需要绑定保存及准确对象回调时，先调用 `pool.prepareRecipe(rawSingleInputRecipe)` 并使用返回配方，已准备的定义不会重复添加。定义替换也提交经此方法准备的完整配方。
 
-`CompositeRecipePool` 把多个池合成一个入口，保留各子池的匹配方式。例如把简单池和 addon 提供的特殊池组合后，机器只需选择组合池。子池不会因为被组合而自动单独注册，是否需要独立 JEI 页面由作者决定。
+`CompositeRecipePool` 把多个池合成一个入口，保留各子池的匹配方式。例如把简单池和 addon 提供的特殊池组合后，机器只需选择组合池。子池不会因为被组合而自动单独注册，是否需要独立 JEI 页面由作者决定。参见[组合配方池](docs/api/recipe-execution-policy.md#多个提供者的组合配方池)。
 
 `RecipePool.match(inventory)` 根据 `AEKey2LongMap` 库存快照返回第一个物料可用的候选，没有候选时返回 `null`。`match(inventory, parallelism)` 返回候选组，每个结果携带它的物料并行上限。两个方法都只提供物料判断，不扣料，也不检查 FE、研究权限或开始事件。
 
@@ -204,9 +204,9 @@ var recipe = new MachineRecipe(
 | `ASYNC_WORK`  | 主线程   | 工作线程           |
 | `SYNCHRONOUS` | 主线程   | 主线程             |
 
-这里的主线程为服务器主线程。机器 tick、配方事件和结果事件可按监听器指定 `CallbackThread.OWNER` 或 `CallbackThread.ASYNC`，详见[回调声明与局部主线程调用](docs/recipe-execution-policy.md#需求与事件的线程选择)。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可用 [threading(payload, stage)](docs/recipe-execution-policy.md#需求与事件的线程选择) 分别指定准备、计算、预留、提交和清理线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
+这里的主线程为服务器主线程。机器 tick、配方事件和结果事件可按监听器指定 `CallbackThread.OWNER` 或 `CallbackThread.ASYNC`，详见[回调声明与局部主线程调用](docs/api/recipe-execution-policy.md#需求与事件的线程选择)。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可用 [threading(payload, stage)](docs/api/recipe-execution-policy.md#需求与事件的线程选择) 分别指定准备、计算、预留、提交和清理线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
 
-ZS 使用[布尔参数](docs/recipe-execution-policy.md#zs-回调线程)选择线程。Java 和 ZS 都可通过 [Sync](docs/recipe-execution-policy.md#向主线程提交任务) 排队提交主线程任务，或在异步回调内等待一段主线程操作完成并取回结果。
+ZS 使用[布尔参数](docs/api/recipe-execution-policy.md#zs-回调线程)选择线程。Java 和 ZS 都可通过 [Sync](docs/api/recipe-execution-policy.md#向主线程提交任务) 排队提交主线程任务，或在异步回调内等待一段主线程操作完成并取回结果。
 
 ### 模板、子结构与可变长度结构
 
@@ -224,7 +224,7 @@ ZS 使用[布尔参数](docs/recipe-execution-policy.md#zs-回调线程)选择�
 
 结构内的并行贡献相加：`PROCESS_PARALLELISM + Σ控制器当前贡献`，再受 `StandardMachineAttributes.MAX_PROCESS_PARALLELISM`（`prototype_eng:max_process_parallelism`）限制；未声明最大值时为 `Integer.MAX_VALUE`。多线程与跨配方控制器用同一额度扣除当前占用，降低设置不取消已运行进程。新的扫描/准入会重新核对控制器版本和结构归属。没有控制器且没有声明新上限时保持原并行数。
 
-Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 `ParallelControllerType(id, displayName, maximum, model)`；`displayName` 为 `LocalizationEnum`，`maximum` 必须为正数，`model` 为 blockstate/model 入口，可为 null。省略模型时使用保留的 PM 原始单套 `prototype_eng:parallelization_controller`。注册后库创建方块、物品与默认实体，重复 ID 或注册关闭后再登记会失败。
+Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 `ParallelControllerType(id, displayName, maximum, model)`；`displayName` 为 `LocalizationEnum`，`maximum` 必须为正数，`model` 为 blockstate/model 入口，可为 null。省略模型时使用默认模型 `prototype_eng:parallelization_controller`。注册后库创建方块、物品与默认实体，重复 ID 或注册关闭后再登记会失败。
 
 独立实现可以实现 `ParallelController`，通过 `snapshot()` 返回包含 `selected`、`maximum`、`revision`、`valid` 的不可变快照。设置或有效性改变时推进 revision；工作线程只能读取快照。宿主实现 `StructureComponentProvider`，返回 `new Entry<>(ParallelControllers.TYPE, "parallel", controller)` 后即可参与同一真实结构发现与并行汇总，不要求继承默认实体。若要复用右键配置界面，还需实现 `ParallelControllerGuiHost` 的宿主、名称与服务端设置职责。
 
@@ -238,13 +238,13 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 普通搬运可以调用 `ResourceStorage.insert/extract`，传 `Actionable.SIMULATE` 先计算可处理数量，传 `MODULATE` 实际修改。配方执行使用需求系统的快照和预留，以保证多个需求或多台机器共享仓室时不会重复占用。
 
-内置输入仓、输出仓和混合仓都支持在 GUI 插入 AE 资源包，按包内资源的真实种类和数量存储。未能存入的数量保留在资源包中，已经预留的空间不可占用。这个手动解包操作不改变机器和自动化的输入、输出方向，操作规则见[仓室指南](docs/hatches.md#ae-资源包插入)。
+内置输入仓、输出仓和混合仓都支持在 GUI 插入 AE 资源包，按包内资源的真实种类和数量存储。未能存入的数量保留在资源包中，已经预留的空间不可占用。这个手动解包操作不改变机器和自动化的输入、输出方向。
 
 `me_input_assembly`、`me_output_assembly`、`me_interface` 和 `me_pattern_assembly` 是通用 ME 资源组件，不按物品、流体或气体拆分。输入总成与接口的标记表示期望保有量，由 ME 补足；输入槽数在 `me_assemblies.cfg` 的 `resources.inputSlots` 配置，默认 18。输出按真实 `AEKey` 缓存动态显示，每种资源支持到 `Long.MAX_VALUE`，不设种类上限。ME 资源总成只通过 ME 和机器事务转移实际缓存。
 
-`me_pattern_mirror` 暴露稳定的 `ResourceHatch`，通过内存卡潜行右键样板总成、普通右键镜像绑定位置。机器访问缓存的源库存，保留原分区、StorageContext 和 observer 身份；未加载时供给为空，来源加载、替换、镜像重绑或卸载通过生命周期事件更新引用。旧端口和预留令牌失效，回滚仍操作原库存。镜像没有 GUI 或独立库存，也不强制加载源区块。内存卡普通右键其他样板总成还可复制配置并按 AE 规则支付、录入样板，见[样板镜像与内存卡](docs/block-registration.md#me-样板镜像与内存卡)。
+`me_pattern_mirror` 暴露稳定的 `ResourceHatch`，通过内存卡潜行右键样板总成、普通右键镜像绑定位置。机器访问缓存的源库存，保留原分区、StorageContext 和 observer 身份；未加载时供给为空，来源加载、替换、镜像重绑或卸载通过生命周期事件更新引用。旧端口和预留令牌失效，回滚仍操作原库存。镜像没有 GUI 或独立库存，也不强制加载源区块。内存卡普通右键其他样板总成还可复制配置并按 AE 规则支付、录入样板。
 
-所有资源仓室默认使用 AE2 福鲁伊克斯透明色（无色），并以无色输入形成独立库存；任一有色输入组也能通用读取这份库存，但不会读取其他不同颜色库存。开启样板槽隔离后，不再使用总成颜色：每个槽单独扫描，只接入自身输入、该总成共享催化剂及其他未分区无色库存，不与其他槽或有色普通仓拼料。未开启样板隔离时才按总成颜色分组。FE 仓室不分组；已运行进程保留选中的组。样板每页固定 36 槽，页数由 `patterns.pages` 配置；五种工作模式及实际 GUI 操作见[方块与 ME 总成](docs/block-registration.md)。
+所有资源仓室默认使用 AE2 福鲁伊克斯透明色（无色），并以无色输入形成独立库存；任一有色输入组也能通用读取这份库存，但不会读取其他不同颜色库存。开启样板槽隔离后，不再使用总成颜色：每个槽单独扫描，只接入自身输入、该总成共享催化剂及其他未分区无色库存，不与其他槽或有色普通仓拼料。未开启样板隔离时才按总成颜色分组。FE 仓室不分组；已运行进程保留选中的组。样板每页固定 36 槽，页数由 `patterns.pages` 配置。
 
 `ResourceHatchConfiguration.Side.fromItemEquivalent(...)` 以槽数和单槽物品等价值配置容量；流体默认每 1000 mB 对应一个物品单位。需要直接给每类资源设置原生容量时，向构造器传 `Reference2LongMap<AEKeyType>`。混合仓输入和输出分别配置。
 
@@ -254,19 +254,19 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `ResearchDefinition.builder(id)` 注册服务端研究定义，`.visibility(ResearchVisibility mode)` 设置总览可见性。`ALWAYS`（默认）不主动隐藏研究，`AFTER_PREREQUISITES` 要求达到全部前置要求等级，`AFTER_COMPLETION` 要求本研究至少完成一级。只要任一前置当前隐藏，依赖它的研究也隐藏。服务器按所需的最高前置等级检查跨等级段的前置要求；该设置不影响研究资格、入队或进度。服务端研究的基础展示 JSON 可通过 `visibility` 字段覆盖定义：`always`、`after_prerequisites` 或 `after_completion`。
 
-模组在公共侧ModResourceRegistrationEvent中调用event.register(modId)，一次声明后只扫描该模组的资源来源。结构自动发现assets/<namespace>/prototype_eng/structures/**/*.json，研究自动发现prototype_eng/research/data/、<语言>/及pages/，无需逐文件注册。普通资源包无需声明，可直接在assets/<研究namespace>/prototype_eng/research/<语言>/<研究路径>.json新增翻译，支持资源包优先级合并和F3+T重载；分页名称的lang翻译优先于JSON title。完整路径、覆盖与重载规则见[模组资源 API](docs/mod-resources.md)。
+模组通过 `ModResourceRegistrationEvent` 的 `event.register(modId)` 声明资源。结构、研究内容和分页按目录自动发现。资源包可直接添加研究翻译，使用 F3+T 重载。路径和示例见[模组资源 API](docs/api/mod-resources.md)。
 
 基础展示也可以来自服务端 `config/prototype_eng/research_content/data/<namespace>/<path>.json`。总览收到节点名称和图标后，客户端按当前语言覆盖文本；打开研究详情才请求完整内容。`ResearchIcons.register(kind, parser)` 在客户端初始化时注册图标解析器，接收完整图标 JSON。内置 `item` 按物品 ID 和可选 `meta` 解析为 `AEItemKey`，`fluid` 按 Forge 流体名称解析为 `AEFluidKey`，`icon` 按完整 AE 图标 ID 使用 `Icon.byId`。奖励组的标题和说明放在基础文件 `rewards` 对象中，使用完整奖励组 ID。
 
-`RewardGroup(id, children)` 根据物品和事件生成默认展示，`RewardGroup(id, children, presentation)` 接收指定的 `RewardPresentation`。内置 `ItemRewardPresentation` 绘制物品槽和提示，`TextRewardPresentation` 显示一行文字，`CompositeRewardPresentation` 按子项尺寸分行。自定义类型实现 `type()`、`height(context, width)` 和 `render(context, x, y, width)`，也可重写 `width(context, available)` 指定组合中的占位宽度。在两端订阅 `RewardPresentationRegistrationEvent`，调用 `event.registry().register(typeId, implementationClass, encoder, decoder)`。编码器写出绘制所需数据；解码器构造同类型的展示实例。`RewardRenderContext` 提供物品槽、文字和悬停提示。客户端在请求研究详情时取得展示，实际奖励清单和发放回调由服务端执行。注册示例见[示例 mod](run/visual-examples/src/main/java/pe/visual/examples/ResearchOverviewExamples.java)。
+`RewardGroup(id, children)` 根据物品和事件生成默认展示，`RewardGroup(id, children, presentation)` 接收指定的 `RewardPresentation`。内置 `ItemRewardPresentation` 绘制物品槽和提示，`TextRewardPresentation` 显示一行文字，`CompositeRewardPresentation` 按子项尺寸分行。自定义类型实现 `type()`、`height(context, width)` 和 `render(context, x, y, width)`，也可重写 `width(context, available)` 指定组合中的占位宽度。在两端订阅 `RewardPresentationRegistrationEvent`，调用 `event.registry().register(typeId, implementationClass, encoder, decoder)`。编码器写出绘制所需数据；解码器构造同类型的展示实例。`RewardRenderContext` 提供物品槽、文字和悬停提示。客户端在请求研究详情时取得展示，实际奖励清单和发放回调由服务端执行。
 
-分页文件由服务端读取，使用 `data/<pageId>.json`，可设置 `priority`（默认 0，越小越靠前）、`title`、`layout`、`researches` 和 `positions`。未设置 `researches` 时按页 ID 对应的研究命名空间分组；显式成员列表使用完整研究 ID，允许跨命名空间。没有可见研究的页不出现在普通总览中。`ResearchPage.move(String id, int x, int y)` 只更新内存坐标；授权编辑会话中的“全部导出”请求服务端保存所有分页的布局。语言文件的编辑结果仍保存在当前客户端。完整格式见[研究总览](docs/research-overview.md)。
+分页文件由服务端读取，使用 `data/<pageId>.json`，可设置 `priority`（默认 0，越小越靠前）、`title`、`layout`、`researches` 和 `positions`。未设置 `researches` 时按页 ID 对应的研究命名空间分组；显式成员列表使用完整研究 ID，允许跨命名空间。没有可见研究的页不出现在普通总览中。`ResearchPage.move(String id, int x, int y)` 只更新内存坐标；授权编辑会话中的“全部导出”请求服务端保存所有分页的布局。语言文件的编辑结果仍保存在当前客户端。完整格式见[研究基础内容与分页](docs/api/mod-resources.md#研究基础内容与分页)。
 
-`com.circulation.prototype_eng.api.gui.ResearchGuiAccess.open(EntityPlayerMP)` 在服务器打开玩家总览，`open(EntityPlayerMP, MachineControllerHost)` 以指定物理数据库打开下载目标选择模式；仅限客户端的 `requestOpen()` 请求服务器打开玩家模式。库不注册打开按键或物品，入口由 addon 决定，测试 mod 默认使用 R。数据库界面已通过容器接入选择和返回，保留原数据库的操作槽物品；`returnToDatabase(player, database, @Nullable selected)` 打开原库并提交可选研究 ID。编辑命令为 `/pe research edit [在线玩家名]`，执行者须有权限等级 2；省略参数时打开自己，指定在线玩家则打开对方，控制台必须指定玩家。`openEditor(EntityPlayerMP)` 保留本人管理员入口，`openEditor(ICommandSender authority, EntityPlayerMP target)` 为同服目标绑定本次新打开的准确容器会话。目标不需要成为 OP；关闭/更换容器、授权者离线/重连/失权使会话失效，编辑提交时再次校验。该授权允许保存服务端布局和基础展示、立即完成研究及写入特殊研究；常规研究操作仍使用目标本人的权限。编辑模式通过布局按钮切换自动/手动，手动才允许拖动；“全部导出”保存全部分页。`ResearchWorld.setAllForEditor(membership, permission, complete, time, online, inventories, current)` 按当前全体队员批量处理全部普通研究，complete 为 true 时完成到最高级并生成奖励资格，为 false 时清除个人和旧直属等级；两者清除队列并保留奖励记录及已付材料进度，要求有效管理员编辑授权。
+`com.circulation.prototype_eng.api.gui.ResearchGuiAccess.open(EntityPlayerMP)` 在服务器打开玩家总览，`open(EntityPlayerMP, MachineControllerHost)` 以指定物理数据库打开下载目标选择模式；仅限客户端的 `requestOpen()` 请求服务器打开玩家模式。库不注册打开按键或物品，入口由 addon 决定。`returnToDatabase(player, database, @Nullable selected)` 打开原库并提交可选研究 ID。编辑命令为 `/pe research edit [在线玩家名]`，执行者须有权限等级 2；省略参数时打开自己，指定在线玩家则打开对方，控制台必须指定玩家。`openEditor(EntityPlayerMP)` 保留本人管理员入口，`openEditor(ICommandSender authority, EntityPlayerMP target)` 为同服目标绑定本次新打开的准确容器会话。目标不需要成为 OP；关闭/更换容器、授权者离线/重连/失权使会话失效，编辑提交时再次校验。该授权允许保存服务端布局和基础展示、立即完成研究及写入特殊研究；常规研究操作仍使用目标本人的权限。编辑模式通过布局按钮切换自动/手动，手动才允许拖动；“全部导出”保存全部分页。`ResearchWorld.setAllForEditor(membership, permission, complete, time, online, inventories, current)` 按当前全体队员批量处理全部普通研究，complete 为 true 时完成到最高级并生成奖励资格，为 false 时清除个人和旧直属等级；两者清除队列并保留奖励记录及已付材料进度，要求有效管理员编辑授权。
 
 `ResearchOverviewViewState.load(Path configRoot)` / `save(Path configRoot, State state)` 保存客户端视角到 `prototype_eng/client/research_overview_view.json`。`State(String page, double panX, double panY, double zoom)` 与研究内容及作者布局分开保存；加载要求非空白分页、有限坐标和 `0.5..2` 的缩放，文件缺失、损坏或无效时返回 null，保存失败记录告警。正式 GUI 在尺寸、分页与玩家数据就绪后恢复一次，缺页回退，resize 不重新覆盖当前视角。
 
-`ResearchWorld.saveChanged(long time)` 是所属服务器线程的世界保存入口，时间不能倒退；无变更、无检查点请求且无失败待重试快照时不调用磁盘 writer，忙碌时登记检查点请求。普通研究站的时间、材料与网络累计先标记 dirty；手动无付款且未完成的纯时间推进也延后到世界保存。入队、管理、背包扣料、奖励、下载和导入继续同步保存；显式 `checkpoint(long time)` 请求耐久检查点，活动事务期间保留请求。`ManualResearch.Checkpoint.progressed(state)` 默认调用 `persist(state)`，仅世界适配器覆盖上述纯时间延后规则。服务器按玩家、队伍和单笔操作分片并使用 pending redo，只替换变化记录；仍捕获和编码完整业务快照来识别变化。旧单文件仅首次迁移并保留原字节，迁移后不以旧快照替代损坏的新存档；文件、校验和恢复规则见[研究增量存档](docs/research-persistence.md)。
+`ResearchWorld.saveChanged(long time)` 在服务器主线程保存变化的研究数据，时间不能倒退。`checkpoint(long time)` 请求持久化检查点；存在活动事务时，保存操作推迟到事务结束。
 
 `ResearchLevelStage.builder(first, last)` 必须设置 `.durationTicks(long)`、研究阶数和网络资源公式，多个阶段完整覆盖 `1..maxLevel`。时间为单站基准 tick，多站可加速。阶数 0 使用玩家手动研究，只允许 `AEItemKey` 材料且禁止网络资源；正阶由研究站推进，可使用其他 `AEKey` 材料。`.material(AEKey, long)` 添加普通资源总量，`.materialRequirement(...)` 只接受固定静态输入。
 
@@ -274,11 +274,11 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 计算网络资源由使用方实现并复用 `NetworkResourceType` 单例，不需要资源注册，库没有默认资源。提供资源的物品实现 `NetworkComputerComponent`；已有显式物品适配仍可用组件注册事件，但登记适配不会使普通物品符合默认运算仓的插入条件。物品接口定义优先于适配表。机器用 `MachineOwnership` 保存所有者，`MachineNetworkDevice` 声明角色，`NetworkRecipeWork` 处理研究和数值需求。
 
-默认 `NetworkCenterController(type, level, threadCapacity, energyPerTick)` 提供网络等级和线程额度；默认 `ResearchStationController(type, level, rates, energyPerTick)` 提供研究等级、各资源每 tick 推进速率及 FE 消耗。二者直接继承 `MachineInstance`，不安装配方工位或机器业务 tick。中心通过网络发布服务工作，研究站通过共享研究服务工作。中心旧的两参数/三参数构造器保留，省略的线程额度为 0，两参数时耗能也为 0。
+默认 `NetworkCenterController(type, level, threadCapacity, energyPerTick)` 提供网络等级和线程额度；默认 `ResearchStationController(type, level, rates, energyPerTick)` 提供研究等级、各资源每 tick 推进速率及 FE 消耗。二者直接继承 `MachineInstance`，不安装配方工位或机器业务 tick。中心通过网络发布服务工作，研究站通过共享研究服务工作。构造网络中心时，未指定的线程额度和每 tick 耗能默认为 0。
 
 只有活动中心的供给计入队伍，并与计算机和外部参与者相加。并发是独立整数限制，中心不占用，其他工作机器共用整机租约。`NetworkCenter.providedConcurrency()` 提供并发；`networkResources()` 提供double资源表，默认控制器的资源表为空，自定义中心可提供自己的资源。
 
-资源实现 `NetworkResourceType extends PacketWritable`，资源表、速率及研究需求均用 `Reference2DoubleMap<NetworkResourceType>`，按对象身份处理，复用单例并用 `addTo` 累加。数量为非负有限 double，保留真实算术溢出预检；并发单独使用 long，不注册为资源。默认便利入口 `NetworkResourceType.network(id, name, pattern)` / `.computer(...)`。Java addon 跨 ZS loader 暴露资源时必须包装同一个单例为 `ZenComputingResource`，禁止按相同 ID 重新创建；`Bindings` 只保存配方声明，不存取计算资源。详见[网络资源与展示包](docs/network-resources.md)。
+资源实现 `NetworkResourceType extends PacketWritable`，资源表、速率及研究需求均用 `Reference2DoubleMap<NetworkResourceType>`，按对象身份处理，复用单例并用 `addTo` 累加。数量为非负有限 double，保留真实算术溢出预检；并发单独使用 long，不注册为资源。默认便利入口 `NetworkResourceType.network(id, name, pattern)` / `.computer(...)`。Java addon 跨 ZS loader 暴露资源时必须包装同一个单例为 `ZenComputingResource`，禁止按相同 ID 重新创建；`Bindings` 只保存配方声明，不存取计算资源。参见[资源展示包与增量同步](#资源展示包与增量同步)。
 
 Java 分别给类型声明 `MachineOwnership.TYPE` 和 `NetworkCenter.DEVICE` / `ResearchStation.DEVICE`，给装配指定实例工厂并将对应 `DEVICE` 标为 `recreated`。例如研究站装配：
 
@@ -300,9 +300,9 @@ public final class ResearchStationRegistration {
 }
 ```
 
-`rates` 是 `Reference2DoubleMap<NetworkResourceType>`，未列资源速率为0；定义后按只读要求借用，不复制。速率由开发者定义，等级与非负FE在加载代固定。自定义运行时可直接实现 `NetworkCenter` 或 `ResearchStation`，无业务tick的实现返回 `requiresTick() = false`。
+`rates` 是 `Reference2DoubleMap<NetworkResourceType>`，未列资源速率为0；定义后按只读要求借用，不复制。速率由调用方定义。自定义运行时可直接实现 `NetworkCenter` 或 `ResearchStation`，无业务tick的实现返回 `requiresTick() = false`。
 
-普通资源各自已支付比例等权累计开放进度，例如 A×2、B×10、C×100，支付 A×1 开放 1/6；缺少一种材料可先支付其他种类。各项网络资源在开放比例内独立累计，网络增量同时受普通设备结算后余额、各站有效速率和剩余总量限制。总时间必须同时满足材料开放比例和每项网络资源累计比例所支持的完整 tick，任一正需求的网络资源累计为 0 时不能推进；供给较快的资源可先累计，补足落后资源后继续推进。每台实际工作站占 1 并发并支付 FE，材料、FE、网络量、进度共同提交；付款不足以形成 1 tick 时也按工作收费。中心只对生效者收费，同设备同 tick 不重复扣费。详细计算见[研究站](docs/research-stations.md)。
+普通资源各自已支付比例等权累计开放进度，例如 A×2、B×10、C×100，支付 A×1 开放 1/6；缺少一种材料可先支付其他种类。各项网络资源在开放比例内独立累计，网络增量同时受普通设备结算后余额、各站有效速率和剩余总量限制。总时间必须同时满足材料开放比例和每项网络资源累计比例所支持的完整 tick，任一正需求的网络资源累计为 0 时不能推进；供给较快的资源可先累计，补足落后资源后继续推进。每台实际工作站占 1 并发并支付 FE，材料、FE、网络量、进度共同提交；付款不足以形成 1 tick 时也按工作收费。中心只对生效者收费，同设备同 tick 不重复扣费。
 
 研究阶级大于 0 时，开始研究要求有效网络中心与等级不低于研究阶级的研究站；材料汇总与推进也只检查研究站的等级和网络授权，不要求数据库。`TeamResearchStart.Environment(networkCenterLevel, highestResearchStationLevel, availableResources)` 捕获这两项设备等级及当前资源。总览详情合并为一行有效研究站需求，显示两项等级的较小值；顶部设备概况仍分别显示实际等级。
 
@@ -320,17 +320,15 @@ public final class ResearchStationRegistration {
 
 `ResearchDiskCarrier.writeResearchDisk(stack, data)` 与 `emptyResearchDisk(stack)` 返回独立产物，输入为只读借用。默认方法仅写入或删除研究命名空间，保留物品其他 NBT 和 ForgeCaps。自定义存盘布局必须同时覆盖读取、写入和清空方法；物理阶级由 `researchDiskTier(actualStack)` 提供。
 
-`ServerResearch.requestItemImportPreview(actor, team, databaseId, slot, inventory, delivery, current, result)` 生成材料、输出和累加后的数据库候选。`requestItemImport(..., preview, nonce, inventory, delivery, current, result)` 使用同一候选执行，不再次调用转换事件。两类预览及直接执行入口在付款前调用 `ItemDeliveryAdapter.canOutput(nativeTemplate, amount)` 检查实际完整产物；有限容量的自定义交付适配必须覆盖该方法。已付款操作按保存的交付计划恢复，不再使用初始空槽条件拒绝原义务。
+`ServerResearch.requestItemImportPreview(actor, team, databaseId, slot, inventory, delivery, current, result)` 生成材料、输出和累加后的数据库候选。`requestItemImport(..., preview, nonce, inventory, delivery, current, result)` 使用同一候选执行，不再次调用转换事件。两类预览及直接执行入口在付款前调用 `ItemDeliveryAdapter.canOutput(nativeTemplate, amount)` 检查实际完整产物；有限容量的自定义交付适配必须覆盖该方法。已付款操作按保存的交付计划恢复。
 
 默认 `MachineDataCenterStorage.transfers()` 提供数据库持久输入槽 0、输出槽 1。`forPlayer(uuid)` 的适配同时提供 `ResearchDownloadInventory` 和 `ItemDeliveryAdapter`；原输入付款及输出交付使用该物理库，同一组件保存库存和回执。研究世界记录原物理目标，卸载或重选库不能把未完成操作转移给玩家背包或新数据库。`ServerResearch.requestItemImportFromDataCenter(...)` 使用此库存执行导入；云端写库方法继续保留独立调用。`DataCenterStorage.removeResearch(id, current)` 与 `requestDataCenterRemove(...)` 负责按独立权限移出同队物理库条目，释放容量且不扣队伍研究等级。
-
-完整 Java 示例见[NetworkCenterExamples.java](run/visual-examples/src/main/java/pe/visual/examples/NetworkCenterExamples.java)和[ResearchStationExamples.java](run/visual-examples/src/main/java/pe/visual/examples/ResearchStationExamples.java)。网络中心与研究站正式 GUI 均已接入。研究站队列操作和增量同步见[研究 GUI](docs/research-gui.md)。
 
 ### 资源展示包与增量同步
 
 自定义资源提供 `packetType()` 和 `writeToPacket(ByteBuf)`，并在两侧mod初始化时通过 `NetworkResourcePackets.register(packetType, decoder)` 提供该包布局的解码函数；不逐项注册资源。固定展示数据在单例生命周期内保持不变，客户端实现 `displayName()`、`format(double)`。默认格式资源包发送翻译键与Java数量格式，例如 `%.2f FLOP/t`。
 
-网络中心通过AE的 `PacketWritable` 增量发布：新增资源发送固定展示包与初值，后续只发送索引、字段标记和变化的double，归零发送移除索引。新容器取得完整基线，稳定数据不发送更新。客户端保留行，宽384、高162～242，超过5行才显示滑块，滚动不请求服务器。
+网络中心首次展示资源时发送名称、格式和初始数值。后续只同步变化的数值，供给归零时移除该行。
 
 ### 计算机与运算仓
 
@@ -342,7 +340,7 @@ public final class ResearchStationRegistration {
 
 组件返回 `new NetworkComputerComponent.Capture(concurrencyPerItem, provided, requiredResources, energyPerTick, currentProof)`。资源或FE不足时全部组件供给停摆，不扣组件FE。`ComputerRecipe(id, unitInputs, unitResources)` 按组件缺口向上取整计算所需份数；已有完整份数即使不足也支付，不满一份的余料不参与。转换仅供本机组件使用，不直接输出网络资源。`unitInputs()`、`unitResources()` 提供只读单位定义，`installedComponents()` 返回安装组件身份与定义。
 
-`ComputerInputRecipe(id, revision, duration, inputs, callback)` 通过 `.computerInputRecipe(recipe)` 接入普通 START/TICK/END 输入、时长、暂停与保存，duration 使用 int；研究时间使用 long。END 一次输入用静态 `endInput(requirement)` 包装只声明 START 支付的需求。事件直接修改资源、并发、需求和能耗倍率，没有固定输出定义。阶段成功结果用于下一服务器 tick 的供给结算。Java完整示例、ZS签名及保存规则见[网络设备事件](docs/network-events.md)。
+`ComputerInputRecipe(id, revision, duration, inputs, callback)` 通过 `.computerInputRecipe(recipe)` 接入普通 START/TICK/END 输入、时长、暂停与保存，duration 使用 int；研究时间使用 long。END 一次输入用静态 `endInput(requirement)` 包装只声明 START 支付的需求。事件直接修改资源、并发、需求和能耗倍率，没有固定输出定义。阶段成功结果用于下一服务器 tick 的供给结算。Java完整示例、ZS签名及保存规则见[网络设备事件](docs/api/network-events.md)。
 
 `NetworkResourceType.computer(id, name, pattern)` 或自定义internal资源声明本机资源，只在计算机内产生和占用，不进入队伍网络。具体控制器的并发/资源上限不构成类型固有限制。
 
@@ -350,47 +348,45 @@ Java 装配必须用 `MachineAssembly.Builder.computerRecipes(recipes)` 提供�
 
 计算机启动须先取得中心或其他已获准设备提供的 1 份并发，活动数据库占 1 份，中心不占用。计算机与数据库优先于普通设备，可收回普通租约并使其未提交凭据失效；同条件使用持久 UUID。研究站在普通设备后使用剩余并发，实际参与时各占 1 份。尚未获准的计算机只预留、不支付材料或组件 FE。
 
-ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, recipes)`；单位转换用 `ComputerRecipe.create(id, Resource[] unitInputs, ComputingResources unitResources)`；资源用 `ComputingResource.network(id, translationKey, pattern)` / `.computer(...)`。自定义Java资源可经 `ZenComputingResource` 包装器交给脚本。计算机GUI保留概览与组件两页，配方展示统一使用JEI，见[计算机](docs/computers.md)。
+ZS入口为 `MachineType.computer(id, title, structure, maximumThreads, limits, recipes)`；单位转换用 `ComputerRecipe.create(id, Resource[] unitInputs, ComputingResources unitResources)`；资源用 `ComputingResource.network(id, translationKey, pattern)` / `.computer(...)`。自定义Java资源可经 `ZenComputingResource` 包装器交给脚本。
 
-所有接网控制器支持 `MachineType.Builder.networkEvent(callback)`，Java全局事件用 `NetworkDeviceEvents.register(callback)`，ZS全局事件用 `Events.onDevice(callback)`。全局事件先于类型事件。事件公开同队全部已加载设备快照，允许修改本设备资源、并发、研究站速率和 FE 输入倍率；资源表通过 `get/set/add/remove` 修改，`add` 使用 `addTo`。ZS 的 `DeviceEvent` 暴露 `network/values/machineType`，`ComputerRecipeEvent` 另提供 `stage/progress/duration`；`network` 提供 `teamId/tick/devices/hasDevice(typeId)`，`values` 提供 `resources/required/researchRates/concurrency/energyMultiplier`。完整调用顺序、设备字段及禁止外部副作用的说明见[网络设备事件](docs/network-events.md)。
+所有接网控制器支持 `MachineType.Builder.networkEvent(callback)`，Java全局事件用 `NetworkDeviceEvents.register(callback)`，ZS全局事件用 `Events.onDevice(callback)`。全局事件先于类型事件。事件公开同队全部已加载设备快照，允许修改本设备资源、并发、研究站速率和 FE 输入倍率；资源表通过 `get/set/add/remove` 修改，`add` 使用 `addTo`。ZS 的 `DeviceEvent` 暴露 `network/values/machineType`，`ComputerRecipeEvent` 另提供 `stage/progress/duration`；`network` 提供 `teamId/tick/devices/hasDevice(typeId)`，`values` 提供 `resources/required/researchRates/concurrency/energyMultiplier`。完整调用顺序、设备字段及禁止外部副作用的说明见[网络设备事件](docs/api/network-events.md)。
 
-默认数据库使用 `DataCenterController(type, storageComponent)`，`storageComponent` 是已声明的 `DataCenterStorage` 组件类型。等级、容量、研究和操作库存由存储组件保存，控制器组合使用持久化、下载及自动升级，无配方工位或独立业务 tick，并可继承。类型声明 `MachineOwnership.TYPE`、存储组件和 `DataCenter.DEVICE`；装配为存储配置 codec，将网络角色标为 recreated。自定义控制器也可直接实现 `DataCenter`，通过 `dataCenterStorage()` 提供实际存储组件。活动数据库占 1 份优先并发。默认 GUI 已接入 384×290 的已存列表、二次确认移出、下载/导入操作区及完整玩家背包，选择研究按钮通过专用容器打开总览并返回原数据库。专用容器使用 `MachineDataCenterStorage.transfers()`；采用其他 `DataCenterStorage` 实现的控制器必须通过 `MachineGuiRegistry` 和 `MachineScreenRegistry` 绑定对应容器与界面。Java/ZS 入口见[默认数据库控制器](docs/data-centers.md#默认控制器2026-11-13)。
+默认数据库使用 `DataCenterController(type, storageComponent)`，`storageComponent` 是已声明的 `DataCenterStorage` 组件类型。等级、容量、研究和操作库存由存储组件保存，控制器组合使用持久化、下载及自动升级，无配方工位或独立业务 tick，并可继承。类型声明 `MachineOwnership.TYPE`、存储组件和 `DataCenter.DEVICE`；装配为存储配置 codec，将网络角色标为 recreated。自定义控制器也可直接实现 `DataCenter`，通过 `dataCenterStorage()` 提供实际存储组件。活动数据库占 1 份优先并发。默认数据库容器使用 `MachineDataCenterStorage.transfers()`。自定义 `DataCenterStorage` 需要通过 `MachineGuiRegistry` 和 `MachineScreenRegistry` 绑定容器与界面。
 
 ### GUI、模型与 JEI
 
 `MachineGuiRegistry.register(typeId, factory)` 在双方初始化时注册公共侧容器；客户端用 `MachineScreenRegistry.register(typeId, containerClass, factory)` 注册匹配屏幕。容器直接继承 `AEBaseContainer`，屏幕直接继承 `AEBaseGui`。默认普通机器、中心、计算机和研究站已经使用对应容器与屏幕，自定义界面只注册需要覆盖的类型。
 
-默认机器正文可用 `MachineType.Builder.onEvent(MachineGuiInfoEvent.class, handler)` 或 `MachineGuiRegistry.registerInfo(typeId, handler)` 追加信息。`event.addLine` 接收字符串或 `ITextComponent`。事件在服务端界面的读取点提供当前机器和查看者。[主页面信息行](docs/machine-gui.md#主页面信息行)
+默认机器正文可用 `MachineType.Builder.onEvent(MachineGuiInfoEvent.class, handler)` 或 `MachineGuiRegistry.registerInfo(typeId, handler)` 追加信息。`event.addLine` 接收字符串或 `ITextComponent`。事件在服务端界面的读取点提供当前机器和查看者。[主页面信息行](docs/api/machine-gui.md#主页面信息行)
 
 `MachineRenderRegistrationEvent` 在客户端 postInit 派发，通过 `event.bindings()` 的 `bindMachine/bindComponent/bindStructure` 分别绑定机器、实际组件和结构；提前声明可用 `ClientRenderDeclarations.register`。返回的 `Registration` 可以关闭绑定，旧句柄不能删除后续替换的新绑定。该 bindings 的 `view()` Map 只读，使用同一 bindings 的 `current(view)` 检查实际视图身份。必须把屏幕、原生渲染器、GL 调用和 JEI 类限制在客户端加载。
 
-`GeckoModelBinding.layers` 和 `MachineAnimationState` 发布的层列表在请求、快照或派生缓存仍被保留期间必须保持不变。未提供 animation 资源时不应用动画层；否则选择顺序为层列表非空的 `MachineAnimationState`、数据多层键、数据单层键、声明 layers、默认动画名，后面的层覆盖冲突骨骼通道。模型 offset 随机器朝向变换，yOffset 沿世界 Y 添加。`MachineRenderSnapshot`、预览模型的 cells/BOM/occurrences 和 occurrence 路径只读交付，禁止在构造器、getter 或每帧重复复制。
+`GeckoModelBinding.layers` 和 `MachineAnimationState` 发布的层列表在请求、快照或派生缓存仍被保留期间必须保持不变。未提供 animation 资源时不应用动画层；否则选择顺序为层列表非空的 `MachineAnimationState`、数据多层键、数据单层键、声明 layers、默认动画名，后面的层覆盖冲突骨骼通道。模型 offset 随机器朝向变换，yOffset 沿世界 Y 添加。`MachineRenderSnapshot`、预览模型的 cells/BOM/occurrences 和 occurrence 路径均为只读数据。
 
-`PackedVertexDataWriter.write(data, offset, length)` 必须在回调内同步读取指定跨度，禁止保留或修改数组，下一次输出会复用 scratch。独立实体可继承 `MachineControllerRenderer<T>` 并在客户端 `register()`；默认 renderer 已注册，普通调用只提交模型，库在原生 TESR `drawBatch` 后统一绘制。当前模型缓存只在创建新条目时选择资源，控制器24种朝向预先烘焙；Mixin 与资源读取依据见 [mixins.md](docs/mixins.md)。
+`PackedVertexDataWriter.write(data, offset, length)` 必须在回调内同步读取指定跨度，禁止保留或修改数组，下一次输出会复用 scratch。独立实体可继承 `MachineControllerRenderer<T>` 并在客户端 `register()`；默认 renderer 已注册，普通调用只提交模型，库在原生 TESR `drawBatch` 后统一绘制。
 
 普通配方池由库提供 JEI 页面。无辅助材料的单输入池使用专用单输入布局；有公共辅助材料时显示完整输入，并沿通用材料分页保留全部 JEI 查询与样板导入。配方池的 `withExistingJeiPage(uid)` 返回带外部分类入口的新池，必须保留并注册该返回值。目标分类实际存在时只补充控制器入口，不重复生成本池页面。
 
-`StructurePreviews.client().request(id, settings)` 从服务端已同步的目录请求预览，缺少条目时返回 null。非空请求分次 `advance(maxSteps)`，`READY` 后才能取得完整 `model()`；`STALE` 必须重新请求，`FAILED` 保存实际错误。已完成模型使用 `StructurePreviews.client().current(model)` 检查当前目录。`StructurePreviewScreens.open(...)` 打开预览，`StructurePreviewScreens.panel(...)` 为自定义 JEI 页面提供面板，`StructurePreviews.client().project(...)` 设置世界投影；这些入口仅限客户端。
+`StructurePreviews.client().request(id, settings)` 从客户端本地结构目录请求预览，缺少条目时返回 null。非空请求分次 `advance(maxSteps)`，`READY` 后才能取得完整 `model()`；`STALE` 必须重新请求，`FAILED` 保存实际错误。已完成模型使用 `StructurePreviews.client().current(model)` 检查当前目录。`StructurePreviewScreens.open(...)` 打开预览，`StructurePreviewScreens.panel(...)` 为自定义 JEI 页面提供面板，`StructurePreviews.client().project(...)` 设置世界投影；这些入口仅限客户端。
 
 `StructurePreviewSettings` 借用 sliceCounts、displayOptions、cellOptions，改变选择时建立新配置；`explicitOption(cell)` 的 `-1` 表示没有显式选择。`StructureProjectionOptions.layer()` 的 null 表示三维模式，层号为相对 Y 坐标且允许负数。`StructurePreviewModel.Builder.freeze(bounds)` 直接交付完成列表，调用后必须停止使用 builder。
 
 ### TOP 探测扩展
 
-机器、配方及配方池可按事件类注册 check、start、tick、finish、failure 与 outputs 回调。控制回调返回 ProcessResult，成功继续执行，暂停或失败回滚当前阶段；失败可选择保留进程重试或终止。错误消息采用 ITextComponent，由客户端按本地语言解释。类名、阶段、事务与实际材料视图见[类型化事件](docs/recipes.md#类型化配方事件与原生消息)。
+机器、配方及配方池可按事件类注册 check、start、tick、finish、failure 与 outputs 回调。控制回调返回 ProcessResult，成功继续执行，暂停或失败回滚当前阶段；失败可选择保留进程重试或终止。错误消息采用 ITextComponent，由客户端按本地语言解释。类名、阶段、事务与实际材料视图见[类型化事件](docs/api/recipes.md#类型化配方事件与原生消息)。
 
 在 `RecipeFailureEvent` 中检查 `canChangeProgress()` 后，可调用 `resetProgress()`、`regressProgress(amount)` 或 `setRetryProgress(target)`。回调保留进程重试时应用指定进度，已经结算的阶段保持原样。
 
-自定义包通过 api.sync.PacketRegistry 按载荷类与资源 ID 注册，PacketType 提供客户端和服务端发送、广播、范围及跟踪目标，收包回调在主线程执行。ZS 可使用相同网络通道注册缓冲区式包。完整注册与收发方法见[自定义网络包](docs/script-packets.md)。
+自定义包通过 api.sync.PacketRegistry 按载荷类与资源 ID 注册，PacketType 提供客户端和服务端发送、广播、范围及跟踪目标，收包回调在主线程执行。ZS 可使用相同网络通道注册缓冲区式包。完整注册与收发方法见[自定义网络包](docs/api/script-packets.md)。
 
-TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeInfoRegistrationEvent` 注册，支持按机器类型或方块实体类追加和替换显示，采集和正文直接采用 AE 的 `ServerDataProvider`、`BodyProvider`。机器采集经过安全边界，以独立 NBT 传递给正文方法；注册和方法引用示例见 [TOP 兼容与扩展](docs/top-integration.md)。AE2S 最低版本为 1.1.3，正文可直接使用其布局、物品、图标、实体及 long 进度绘制 API。原生 TOP 注册通过 AE 的 TopIntegration 服务执行，自定义文本在同一正文节点插入并沿用 AE TextComponents 编解码。ZS 提供 mods.prototype_eng.top.ProbeInformation 注册入口、Builder 和五类样式包装，采集返回独立 IData map，所有子构建器在正文回调结束后失效。
+TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeInfoRegistrationEvent` 注册，支持按机器类型或方块实体类追加和替换显示，采集和正文直接采用 AE 的 `ServerDataProvider`、`BodyProvider`。机器采集经过安全边界，以独立 NBT 传递给正文方法；注册和方法引用示例见 [TOP 兼容与扩展](docs/api/top-integration.md)。ZenScript 使用 `mods.prototype_eng.top.ProbeInformation` 注册扩展。采集回调返回独立的 `IData`，布局构建器只在正文回调期间有效。
 
 ### 运行中替换配方与保存版本
 
 `RecipeProcessNbt` 负责保存和恢复配方进程。配方时长、需求行为或组件保存格式改变后，必须更新配方 revision，并保留仍要恢复的旧版 codec。机器装配的 revision 则标识机器组件布局和保存方式。
 
 `RecipeProcessNbt.withRecipe(preparedRecipe)` 把已有 codec 绑定到相同 ID 的新完整定义，保留其 revision、属性编解码、自定义组件、overlay 和校验函数。必须保证原校验函数接受新定义；需求行为变化后使用更新过的 revision 构造 codec，禁止仅靠相同 ID 判断保存兼容。
-
-本库存档与内部同步编解码必须直接处理业务字段，禁止附加固定 `Version`/`Schema` 数字及对应拒绝检查。NBT Map/Set 按键写入，集合唯一性由生产方负责；禁止为普通数据解码建立重复键检查集合。配方和机器定义的 `revision` 用于选择实际声明及恢复代码，网络增量序号用于识别新旧发布，继续按各自接口规则使用。
 
 需要跟随运行中目录替换时，扫描器与工作槽应共用 `RecipeProcessCodecs`，并调用 `RecipeRegistry.bindProcessCodecs(...)` 和扫描器的 `follow(...)`。目录替换只影响新扫描，已经开始的进程继续使用原配方和原 codec。客户端也必须有相应的新定义，才能正确显示更新后的配方。初始化期的 `register(...)` 不能用来修改运行中的目录。
 
@@ -435,7 +431,7 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 
 `MachineAttributes.LocalAttribute.baseOverride()` 使用原始 double，`Double.NaN` 表示未设置，必须用 `Double.isNaN` 判断；实际基础值、默认值和计算结果必须有限。`EnergyRequirementPatch(long inputsPerTick, long outputsPerTick, int voidExcessOutputs)` 的数量以 `-1` 保留原值、`0` 清零。它与 `ResourceRequirementPatch` 的布尔覆盖均使用 int，`-1` 保留、`0` 关闭、`1` 开启；调用方必须使用这三个选项值。对象字段继续用 null 保留，空资源列表清空。
 
-用 `prepare(process, requirement, stage)` 捕获不可变输入，禁止在准备时扣料或修改世界。环境条件可以使用 [EnvironmentSnapshot](docs/recipe-execution-policy.md#环境快照)。访问结构仓室之外的存储时，必须通过 `storageContexts(...)` 提前声明完整范围，禁止在取得资源后临时添加未声明的存储。物理存储源需要主线程时使用 `new StorageContext(onChanged, true)`。
+用 `prepare(process, requirement, stage)` 捕获不可变输入，禁止在准备时扣料或修改世界。环境条件可以使用 [EnvironmentSnapshot](docs/api/recipe-execution-policy.md#环境快照)。访问结构仓室之外的存储时，必须通过 `storageContexts(...)` 提前声明完整范围，禁止在取得资源后临时添加未声明的存储。物理存储源需要主线程时使用 `new StorageContext(onChanged, true)`。
 
 资源不足返回 `ProcessResult.Blocked`，不可恢复的业务失败返回 `ProcessResult.Failure`。没有逐 tick IO 的需求可让 `crossRecipeTickIo` 返回 `null`；有 IO 时，只有相同返回值确实表示相同单位输入输出，才能允许合批。需要随批次时间重分配 IO 的扩展，还必须正确实现重计量规则，才可声明 `crossRecipeRetimesTickIo`。
 
@@ -510,7 +506,7 @@ MachineType.create("example:smelter", "example.machine.smelter", "example:smelte
 
 `MachineFactory.multithreaded()` 和 `crossRecipe()` 分别选择多线程与跨配方控制器，传给 `.factory(...)`。`.workSlot(...)` 添加指定名称和配方组的逻辑工位。执行策略与 Java 表格相同，脚本参数使用枚举名称字符串。
 
-ZS 的机器 tick、配方事件、结果回调、事务、条件、动态输入和选择器修改器必须在回调前填写 `async`。例如 `onRecipeStart(true, handler)` 允许异步，`onRecipeStart(false, handler)` 指定主线程。异步回调可以用 `Sync.addSyncTask` 排队执行独立任务，也可以用 `Sync.runSync` 或 `Sync.callSync` 等待局部操作完成。见[回调签名与主线程调用](docs/recipe-execution-policy.md#zs-回调线程)。
+ZS 的机器 tick、配方事件、结果回调、事务、条件、动态输入和选择器修改器必须在回调前填写 `async`。例如 `onRecipeStart(true, handler)` 允许异步，`onRecipeStart(false, handler)` 指定主线程。异步回调可以用 `Sync.addSyncTask` 排队执行独立任务，也可以用 `Sync.runSync` 或 `Sync.callSync` 等待局部操作完成。见[回调签名与主线程调用](docs/api/recipe-execution-policy.md#zs-回调线程)。
 
 `controllerInventorySlots(int count)` 设置固定开放格数；函数重载接收 `ControllerContext` 并返回 `0..16`，null 清除动态设置后回到固定值。两种形式使用与 Java 相同的服务器执行边界和槽位检查，回调只读取捕获状态。
 
@@ -618,7 +614,7 @@ ParallelController.create("example:parallel_module", "tile.example.parallel_modu
 
 仓室容量由 `ResourceSide.itemEquivalent(slots, capacity)` 和 `EnergySide.create(capacity, transfer)` 定义，再交给 `Configuration.resources/energy(tier, input, output)`。两侧可以只提供一侧，不能都为空。`configureDefaults` 设置启动默认值，运行中调用 `request` 返回更新任务。
 
-研究用 `Research.create(...)` 声明服务端数据，可在注册前用 `.visibility(...)` 设置总览可见性。服务端研究内容 JSON 提供基础名称、图标和布局，客户端按语言覆盖文本。`ResearchStage.create(first, last, tier, durationTicks, formula)` 设置等级段和 long 时间；`ResearchFormula.constant/affine` 定义网络资源总量，`perTick/affinePerTick` 按每 tick 用量乘时间换算，合计总量除以时间与研究站速率共同限制推进。stage 的 `.material(...)` 只接受静态总量输入，阶数 0 仅允许物品且禁止网络资源；`.prerequisite(...)`、`.mutex(...)` 和 `.reward(...)` 定义前置、互斥及奖励。原 `.materialPersistence(...)` 已删除。总览的打开、分页/内容编辑、视角保存和管理员会话入口见[Java 研究 API](#研究与计算网络)，脚本没有对应打开按键注册或自动打开方法。
+研究用 `Research.create(...)` 声明服务端数据，可在注册前用 `.visibility(...)` 设置总览可见性。服务端研究内容 JSON 提供基础名称、图标和布局，客户端按语言覆盖文本。`ResearchStage.create(first, last, tier, durationTicks, formula)` 设置等级段和 long 时间；`ResearchFormula.constant/affine` 定义网络资源总量，`perTick/affinePerTick` 按每 tick 用量乘时间换算，合计总量除以时间与研究站速率共同限制推进。stage 的 `.material(...)` 只接受静态总量输入，阶数 0 仅允许物品且禁止网络资源；`.prerequisite(...)`、`.mutex(...)` 和 `.reward(...)` 定义前置、互斥及奖励。总览的打开、分页/内容编辑、视角保存和管理员会话入口见[Java 研究 API](#研究与计算网络)，脚本没有对应打开按键注册或自动打开方法。
 
 在 preinit 脚本中，专用控制器使用下面的快捷入口（`compute` 是已经声明的数值计算资源）；它们不调用 `processing` 或添加配方工位：
 
@@ -631,7 +627,7 @@ MachineType.researchStation("example:station", "example.station", "example:stati
 
 中心在等级后填写并发、FE/t；研究站最后一项为FE/t。资源用 `ComputingResource.network(id, translationKey, pattern)` / `.computer(...)`，无需注册。普通机器可显式 `.requiresNetwork(true/false)`，省略时遵循配置默认false；专用角色保留。
 
-资源由开发者定义单例，`ComputingResources` 累加 double，`ComputingModifier` 设置修饰。`NetworkConfiguration.create(id, roleName, level, supply, modifier, dataCenterCapacity, defaults)` 为普通控制器组合网络角色、等级、供给和配方需求；该入口不创建默认网络控制器，没有并发参数。并发由设备工厂、组件或事件定义，库不预置 thread/compute/qubit。
+资源使用同一个单例，`ComputingResources` 累加 double，`ComputingModifier` 设置修饰。`NetworkConfiguration.create(id, roleName, level, supply, modifier, dataCenterCapacity, defaults)` 为普通控制器组合网络角色、等级、供给和配方需求；该入口不创建默认网络控制器，没有并发参数。并发由设备工厂、组件或事件定义，库不预置 thread/compute/qubit。
 
 `RenderBindings.gecko()` 设置 geo、纹理和动画，再绑定到机器、组件或结构。`Options.create(...)` 设置 JEI 概率标记和材料候选显示；`pool.jeiOptions(...)` 返回带显示设置的新池。具体参数和示例见 [ZS 使用参考](api-zs-reference.md)。
 
@@ -639,7 +635,7 @@ MachineType.researchStation("example:station", "example.station", "example:stati
 
 ### 匹配资源、选择并行数与修改分支
 
-脚本函数可以参与资源匹配、输入来源分配、最终并行选择和选择分支的修饰。`Matcher.create(id, function(candidate, pattern))` 返回资源是否匹配；`ParallelismSelection.create(function(suggested))` 返回最终正并行数；`SelectiveModifier.create(...)` 通过回调上下文修改本次进程的速度或需求。
+脚本函数可以参与资源匹配、输入来源分配、最终并行选择和选择分支的修饰。`Matcher.create(id, function(candidate, pattern))` 返回资源是否匹配；`ParallelismSelection.create(function(suggested))` 返回最终正并行数；`SelectiveModifier.create(id, async, callback)` 通过回调上下文修改本次进程的速度或需求。
 
 [20_extensions.zs](docs/api-examples/zs/20_extensions.zs)将这三个回调实际用于玻璃配方：用 matcher 找沙子，选择是否额外消耗煤炭来增加玻璃产量，用 modifier 提高速度，再把最终并行限制到最多 2。只创建回调对象不会改变配方，必须分别传给 `dynamicInput`、`selective` 和 `Recipe.withSelection`。
 
@@ -659,7 +655,7 @@ MachineType.researchStation("example:station", "example.station", "example:stati
 
 新的组件系统、需求系统、仓室后端和 JEI 页面由 Java 实现，再提供给脚本。Java 可用 `ZenMachineComponent`、`ZenMachineFactory`、`ZenRequirement`、`ZenRecipe` 和 `ZenRecipePool.of(...)` 包装实际对象；脚本中的对应类型接收这些对象。自定义 JEI 页面先由客户端 Java 调用 `ScriptJeiEvents.page(id, page)` 注册，脚本再用 `Page.named(id)` 引用。
 
-运行中替换配方用 `Updates.forServer(server).replace(...)`，先为客户端声明对应目录，再提交服务器更新。完成后检查 `result.published`；新扫描采用新定义，运行中的进程继续使用旧定义。具体回调参数见 [ZS 使用参考](api-zs-reference.md)。
+运行中替换配方用 `Updates.forServer(server).replace(...)`，在服务器提交更新。客户端显示使用本地声明的配方。完成后检查 `result.published`；新扫描采用新定义，运行中的进程继续使用旧定义。具体回调参数见 [ZS 使用参考](api-zs-reference.md)。
 
 ## 示例文件与语言资源
 
@@ -669,4 +665,4 @@ ZS 示例由机器声明 [00_machine.zs](docs/api-examples/zs/00_machine.zs)、�
 
 中文名称见 [zh_cn.lang](docs/api-examples/zh_cn.lang)。Java addon 放入 `assets/example/lang/zh_cn.lang`；资源包也使用该路径，根目录必须有 `pack.mcmeta`，Minecraft 1.12.2 的 `pack_format` 为 3。缺少该文件会使语言资源不能按资源包正确加载。
 
-AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.register 注册自定义文本类型，完整开放显示、JSON 和网络编解码回调。方法与示例见[ZS 文本组件](docs/text-components.md)。
+AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.register 注册自定义文本类型，完整开放显示、JSON 和网络编解码回调。方法与示例见[ZS 文本组件](docs/api/text-components.md)。
