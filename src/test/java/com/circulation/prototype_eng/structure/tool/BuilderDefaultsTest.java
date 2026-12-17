@@ -65,6 +65,15 @@ class BuilderDefaultsTest {
         assertThrows(IllegalArgumentException.class, () -> invalid.choice(DISPLAY, null));
     }
 
+    @Test void cellPreferencesOnlyApplyToTheirOwnMaterialAfterTheLayoutChanges() {
+        var position = new BlockPos(1, 0, 0);
+        var other = new StructureDisplay("another_material", DISPLAY.options(), null);
+        var defaults = new BuilderDefaults(Map.of(other.key(), option(1)),
+            List.of(new BuilderDefaults.Cell(position, DISPLAY.key(), option(2)))).selection(BlockOrientation.NORTH_UP);
+        assertSame(DISPLAY.options().get(2), defaults.choice(DISPLAY, position));
+        assertSame(DISPLAY.options().get(1), defaults.choice(other, position));
+    }
+
     @Test void cellDefaultsRotateFromClientPreviewIntoTheServerOrientation() {
         var source = new BlockPos(2, 1, -3);
         var target = StructureTransform.between(BlockOrientation.NORTH_UP, BlockOrientation.EAST_UP).apply(source);

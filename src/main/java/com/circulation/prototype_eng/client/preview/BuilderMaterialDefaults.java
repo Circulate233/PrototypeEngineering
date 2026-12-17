@@ -69,8 +69,10 @@ public final class BuilderMaterialDefaults {
                     cells.add(new BuilderDefaults.Cell(BlockPos.fromLong(entry.getLongKey()), selected.display().key(),
                         keys.computeIfAbsent(selected.display().options().get(selected.option()), BuilderState::optionKey)));
                 }
-                result = materials.isEmpty() && cells.isEmpty() ? BuilderDefaults.EMPTY
-                    : new BuilderDefaults(materials, cells, choices.orientation());
+                var slices = new it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<String>();
+                for (var entry : choices.sliceCounts().object2IntEntrySet())
+                    slices.put(BuilderState.sliceKey(entry.getKey()), entry.getIntValue());
+                result = new BuilderDefaults(materials, cells, choices.orientation(), slices);
                 materials = null; keys = null; nodes = null; visited = null; byNode = null; definitions = null; definition = null; node = null;
             }
         }

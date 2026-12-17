@@ -4,13 +4,10 @@ import com.circulation.prototype_eng.container.ContainerStructureTool;
 
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.structure.*;
-import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.localization.StructureToolText;
 import com.circulation.prototype_eng.network.BuilderTaskRequest;
 import com.circulation.prototype_eng.network.InitNetwork;
 import com.circulation.prototype_eng.structure.tool.*;
-import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -53,7 +50,7 @@ public final class ClientBuilderActions {
         materials = null;
         var binding = tag.copy();
         BuilderState.bind(binding, player.world.provider.getDimension(), position, target.binding().toString(), target.structure().toString());
-        var base = service.builderSettings(target.structure(), new StructurePreviewSettings(orientation, BuilderState.previewSlices(binding), 65536, 1048576));
+        var base = service.configuration(target.structure(), new StructurePreviewSettings(orientation));
         var request = service.request(target.structure(), base);
         if (request == null) return;
         pending = new Pending(mc.world, mc.getConnection(), hand, BuilderState.identity(tag), target, service, request, base, binding);
@@ -118,7 +115,7 @@ public final class ClientBuilderActions {
             if (current.request.state() == StructurePreviews.State.FAILED) throw current.request.failure();
             var model = current.request.model();
             if (model == null) return;
-            var settings = merge(current.base, current.binding, model);
+            var settings = current.base;
             var options = new StructureProjectionOptions(StructureProjectionOptions.Style.BLOCK_MODEL, true, null, 2048, 2048, 4096, 64);
             ProjectionInteractions.INSTANCE.projectBuilder(current.service, current.target.structure(), settings, current.target.position(),
                 options, tool, current.binding, current.target.external());
@@ -128,31 +125,6 @@ public final class ClientBuilderActions {
             PrototypeEngineering.LOGGER.error("Cannot prepare quick builder projection", failure);
             if (mc.player != null) mc.player.sendStatusMessage(StructureToolText.Unavailable.text(), true);
         }
-    }
-
-    public static StructurePreviewSettings merge(StructurePreviewSettings base, NBTTagCompound tag, StructurePreviewModel model) {
-        var global = new Object2IntOpenHashMap<>(base.displayOptions());
-        var local = new BlockPos2ObjectMap<StructurePreviewSettings.CellChoice>();
-        var displays = new BlockPos2ObjectMap<StructureDisplay>();
-        if (!base.cellOptions().isEmpty() || tag.hasKey("CellMaterialSelections", 10)) {
-            for (var cell : model.cells()) {
-                if (cell.display() == null) continue;
-                displays.put(cell.position(), cell.display());
-                var choice = base.cellOptions().get(cell.position());
-                if (choice != null && choice.display().equals(cell.display())) local.put(cell.position(), choice);
-            }
-        }
-        for (var line : model.bom()) {
-            var display = line.display();
-            if (display == null) continue;
-            int selected = BuilderState.selectedOption(tag, display);
-            if (selected >= 0) {
-                global.put(display, selected);
-                local.values().removeIf(choice -> choice.display().key().equals(display.key()));
-            }
-        }
-        local.putAll(BuilderState.cellChoices(tag, displays, base.orientation()));
-        return new StructurePreviewSettings(base.orientation(), base.sliceCounts(), base.maxOccurrences(), base.maxCellVisits(), global, local);
     }
 
     private record Pending(Object world, Object connection, EnumHand hand, String identity, ConstructionTarget target,

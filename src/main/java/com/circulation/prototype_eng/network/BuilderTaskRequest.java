@@ -51,6 +51,11 @@ public final class BuilderTaskRequest implements IMessage {
         ResearchPayload.writeText(data, structure);
         ResearchPayload.writeText(data, orientation);
         ResearchPayload.writeText(data, defaults.orientation());
+        buffer.writeInt(defaults.slices().size());
+        for (var entry : defaults.slices().object2IntEntrySet()) {
+            ResearchPayload.writeText(data, entry.getKey());
+            buffer.writeInt(entry.getIntValue());
+        }
         buffer.writeInt(defaults.materials().size());
         defaults.materials().forEach((key, option) -> { ResearchPayload.writeText(data, key); ResearchPayload.writeText(data, option); });
         buffer.writeInt(defaults.cells().size());
@@ -68,6 +73,14 @@ public final class BuilderTaskRequest implements IMessage {
         orientation = ResearchPayload.readText(data);
         var frame = BlockOrientation.valueOf(ResearchPayload.readText(data));
         int count = buffer.readInt();
+        if (count < 0 || count > buffer.readableBytes() / 5) throw new IllegalArgumentException("Invalid builder slice count");
+        var slices = new it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<String>();
+        for (int i = 0; i < count; i++) {
+            var path = ResearchPayload.readText(data);
+            if (slices.containsKey(path)) throw new IllegalArgumentException("Duplicate builder slice");
+            slices.put(path, buffer.readInt());
+        }
+        count = buffer.readInt();
         if (count < 0 || count > buffer.readableBytes() / 2) throw new IllegalArgumentException("Invalid builder material count");
         var materials = new HashMap<String, String>();
         for (int i = 0; i < count; i++) {
@@ -83,7 +96,7 @@ public final class BuilderTaskRequest implements IMessage {
             if (!positions.add(pos)) throw new IllegalArgumentException("Duplicate builder cell");
             cells.add(new BuilderDefaults.Cell(BlockPos.fromLong(pos), ResearchPayload.readText(data), ResearchPayload.readText(data)));
         }
-        defaults = new BuilderDefaults(materials, cells, frame);
+        defaults = new BuilderDefaults(materials, cells, frame, slices);
         if (buffer.isReadable()) throw new IllegalArgumentException("Trailing builder request data");
     }
 

@@ -138,7 +138,7 @@ class StructurePreviewInteractionTest {
     @Test
     void untouchedJeiPreviewStillSuppliesTheClientsFirstAlternative() {
         try (var f = fixture()) {
-            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            assertTrue(f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
             var defaults = builderMaterials(f.service, ROOT, BlockOrientation.NORTH_UP);
             assertEquals(BuilderState.optionKey(A.options().getFirst()), defaults.materials().get(A.key()));
             assertEquals(BuilderState.optionKey(B.options().getFirst()), defaults.materials().get(B.key()));
@@ -149,7 +149,8 @@ class StructurePreviewInteractionTest {
     @Test
     void jeiMaterialChoicesBecomeSparseClientDefaultsAndExpireWithTheCatalog() {
         try (var f = fixture()) {
-            f.first.onChoicesChanged(settings -> f.service.rememberBuilderMaterials(ROOT, settings));
+            f.first.shareConfiguration();
+            f.second.shareConfiguration();
             assertTrue(f.first.alternative(f.first.token(), A, 1));
             f.first.advance(1000);
             var cell = f.first.model().cells().stream().filter(c -> A.equals(c.display())).findFirst().orElseThrow();
@@ -160,13 +161,82 @@ class StructurePreviewInteractionTest {
             assertEquals(1, defaults.cells().size());
             assertEquals(cell.position().toLong(), defaults.cells().getFirst().position());
             assertEquals(BuilderState.optionKey(A.options().get(0)), defaults.cells().getFirst().option());
-            assertTrue(f.service.builderSettings(CHILD, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
-            var saved = f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP));
+            assertTrue(f.service.configuration(CHILD, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            var saved = f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP));
             assertEquals(1, saved.displayOptions().getInt(A));
             assertTrue(saved.sliceCounts().isEmpty());
             f.catalog.install(view(f.session, 1));
-            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
-            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).cellOptions().isEmpty());
+            assertTrue(f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            assertTrue(f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).cellOptions().isEmpty());
+        }
+    }
+
+    @Test
+    void sharedBuilderAndJeiViewsFollowSlicesAndCellChoicesInBothDirections() {
+        try (var f = fixture()) {
+            f.first.shareConfiguration();
+            f.second.shareConfiguration();
+            var path = com.circulation.prototype_eng.api.client.structure.StructurePreviewPath.ROOT.child(0);
+            assertTrue(f.first.slices(f.first.token(), path, 2));
+            f.first.advance(1000);
+            f.second.advance(1000);
+            assertEquals(2, f.second.settings().sliceCounts().getInt(path));
+            assertEquals(f.first.model().cells(), f.second.model().cells());
+            assertTrue(f.second.alternative(f.second.token(), A, 1));
+            f.second.advance(1000);
+            f.first.advance(1000);
+            assertEquals(1, f.first.settings().displayOptions().getInt(A));
+            var cell = f.first.model().cells().stream().filter(c -> A.equals(c.display())).findFirst().orElseThrow();
+            assertTrue(f.first.alternativeCell(f.first.token(), cell, 0));
+            f.first.advance(1000);
+            f.second.advance(1000);
+            assertEquals(0, f.second.settings().cellOptions().get(cell.position()).option());
+            var request = builderMaterials(f.service, ROOT, BlockOrientation.NORTH_UP);
+            assertEquals(2, request.slices().getInt(BuilderState.sliceKey(path)));
+            assertEquals(BuilderState.optionKey(A.options().get(1)), request.materials().get(A.key()));
+            assertEquals(cell.position().toLong(), request.cells().getFirst().position());
+        }
+    }
+
+    @Test
+    void sharedCellChoicesRotateAcrossViewsAndReloadClearsTheEntireConfiguration() {
+        try (var f = fixture()) {
+            f.first.shareConfiguration();
+            var rotated = new StructurePreviewView(f.service, ROOT, new StructurePreviewSettings(BlockOrientation.EAST_UP));
+            rotated.shareConfiguration();
+            assertTrue(f.first.alternative(f.first.token(), A, 1));
+            f.first.advance(1000);
+            var cell = f.first.model().cells().stream().filter(c -> A.equals(c.display())).findFirst().orElseThrow();
+            assertTrue(f.first.alternativeCell(f.first.token(), cell, 0));
+            var position = StructureTransform.between(BlockOrientation.NORTH_UP, BlockOrientation.EAST_UP).apply(cell.position());
+            assertEquals(0, rotated.settings().cellOptions().get(position).option());
+            rotated.advance(1000);
+            assertEquals(0, rotated.alternative(rotated.at(position)));
+            f.catalog.install(view(f.session, 1));
+            assertTrue(f.first.settings().displayOptions().isEmpty());
+            assertTrue(rotated.settings().cellOptions().isEmpty());
+        }
+    }
+
+    @Test
+    void choicesOutsideTheCurrentSliceLayoutDoNotPreventFurtherEditing() {
+        try (var f = fixture()) {
+            f.first.shareConfiguration();
+            var path = com.circulation.prototype_eng.api.client.structure.StructurePreviewPath.ROOT.child(0);
+            assertTrue(f.first.slices(f.first.token(), path, 2));
+            f.first.advance(1000);
+            var cell = f.first.model().cells().stream()
+                .filter(c -> c.occurrence().equals(path) && c.slice() == 1).findFirst().orElseThrow();
+            assertTrue(f.first.alternativeCell(f.first.token(), cell, 1));
+            f.first.advance(1000);
+            assertTrue(f.first.slices(f.first.token(), path, 0));
+            f.first.advance(1000);
+            assertTrue(f.first.alternative(f.first.token(), B, 1));
+            f.first.advance(1000);
+            assertTrue(f.first.settings().cellOptions().containsKey(cell.position()));
+            assertTrue(f.first.slices(f.first.token(), path, 2));
+            f.first.advance(1000);
+            assertEquals(1, f.first.alternative(f.first.at(cell.position())));
         }
     }
 

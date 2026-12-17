@@ -57,6 +57,36 @@ public final class StructurePreviewView {
     private StructurePreviews.Request request;
     private StructurePreviewModel model;
     private Consumer<StructurePreviewSettings> choicesChanged;
+    private boolean sharedConfiguration;
+    private long sharedRevision = Long.MIN_VALUE;
+
+    public void shareConfiguration() {
+        sharedConfiguration = true;
+        updateConfiguration();
+    }
+
+    private void updateConfiguration() {
+        if (!sharedConfiguration || previews.closed() || sharedRevision == previews.configurationRevision()) return;
+        sharedRevision = previews.configurationRevision();
+        var base = new StructurePreviewSettings(settings.orientation(), it.unimi.dsi.fastutil.objects.Object2IntMaps.emptyMap(),
+            settings.maxOccurrences(), settings.maxCellVisits());
+        var next = previews.configuration(id, base);
+        if (settings.equals(next)) return;
+        settings = next;
+        alternatives.clear();
+        alternatives.putAll(next.displayOptions());
+        request = null;
+        restorePick = picked == null ? null : picked.position();
+        forgetModel();
+    }
+
+    private void configurationChanged() {
+        if (sharedConfiguration) {
+            previews.configure(id, settings);
+            sharedRevision = previews.configurationRevision();
+        }
+        if (choicesChanged != null) choicesChanged.accept(settings);
+    }
 
     public void onChoicesChanged(Consumer<StructurePreviewSettings> listener) {
         choicesChanged = listener;
@@ -139,6 +169,7 @@ public final class StructurePreviewView {
     }
 
     public StructurePreviewSettings settings() {
+        updateConfiguration();
         return settings;
     }
 
@@ -197,6 +228,7 @@ public final class StructurePreviewView {
     }
 
     public @Nullable StructurePreviewModel model() {
+        updateConfiguration();
         return indexed && model != null && !previews.closed() && previews.current(model) ? model : null;
     }
 
@@ -236,6 +268,7 @@ public final class StructurePreviewView {
     }
 
     public void advance(int visits) {
+        updateConfiguration();
         if (visits < 0) throw new IllegalArgumentException("Negative index visits");
         if (previews.closed()) {
             forgetModel();
@@ -362,7 +395,7 @@ public final class StructurePreviewView {
     }
 
     /**
-     * Installs one server-authoritative choice snapshot without one rebuild per cell.
+     * Replaces material choices in one update.
      * The supplied maps are borrowed read-only for the lifetime of the resulting settings.
      */
     public boolean replaceAlternatives(Object expected, Object2IntMap<StructureDisplay> global,
@@ -371,7 +404,7 @@ public final class StructurePreviewView {
     }
 
     /**
-     * One authoritative builder snapshot updates materials and repetition counts together.
+     * Material choices may include coordinates and declarations outside the currently expanded slices.
      * Callers must retain these maps unchanged and create new maps for subsequent edits.
      */
     public boolean replaceSelections(Object expected, Object2IntMap<StructureDisplay> global,
@@ -380,23 +413,17 @@ public final class StructurePreviewView {
         for (var entry : slices.object2IntEntrySet())
             if (entry.getKey() == null || entry.getIntValue() < 0) return false;
         for (var entry : global.object2IntEntrySet())
-            if (entry.getKey() == null || !membership.contains(entry.getKey()) || entry.getIntValue() < 0 || entry.getIntValue() >= entry.getKey().options().size())
+            if (entry.getKey() == null || entry.getIntValue() < 0 || entry.getIntValue() >= entry.getKey().options().size())
                 return false;
-        var position = new BlockPos.MutableBlockPos();
-        for (var entries = local.fastIterator(); entries.hasNext(); ) {
-            var entry = entries.next();
-            long packed = entry.getLongKey();
-            position.setPos(BlockPos2ObjectMap.unpackX(packed), BlockPos2ObjectMap.unpackY(packed), BlockPos2ObjectMap.unpackZ(packed));
-            var cell = cells.get(position);
-            if (cell == null || entry.getValue() == null || !entry.getValue().display().equals(cell.display()))
-                return false;
+        for (var choice : local.values()) {
+            if (choice == null || choice.option() < 0 || choice.option() >= choice.display().options().size()) return false;
         }
         if (settings.displayOptions().equals(global) && settings.cellOptions().equals(local) && settings.sliceCounts().equals(slices))
             return true;
         alternatives.clear();
         alternatives.putAll(global);
         settings = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(), global, local);
-        if (choicesChanged != null) choicesChanged.accept(settings);
+        configurationChanged();
         request = null;
         restorePick = picked == null ? null : picked.position();
         forgetModel();
@@ -428,6 +455,7 @@ public final class StructurePreviewView {
             var choices = new Object2IntOpenHashMap<>(settings.sliceCounts());
             choices.put(path, count);
             settings = new StructurePreviewSettings(settings.orientation(), choices, settings.maxOccurrences(), settings.maxCellVisits(), settings.displayOptions(), settings.cellOptions());
+            configurationChanged();
             request = null;
             forgetModel();
             return true;

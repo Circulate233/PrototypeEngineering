@@ -20,7 +20,10 @@ class BuilderTaskRequestTest {
         String option = BuilderState.optionKey(new StructureDisplay.BlockOption(new ResourceLocation("minecraft:stone"), 0, Map.of()));
         var materials = new HashMap<String, String>();
         for (int i = 0; i < 5000; i++) materials.put("structure:material@" + i + ",0,0", option);
-        var defaults = new BuilderDefaults(materials, List.of(new BuilderDefaults.Cell(new BlockPos(2, 3, 4), "local", option)));
+        var slices = new it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<String>();
+        slices.put("0/1", 5);
+        var defaults = new BuilderDefaults(materials, List.of(new BuilderDefaults.Cell(new BlockPos(2, 3, 4), "local", option)),
+            ae2.api.orientation.BlockOrientation.EAST_UP, slices);
         var request = new BuilderTaskRequest(2, tag, "", defaults);
         var parts = new ArrayList<ResearchViewTransfer.Part>();
         ResearchViewTransfer.send(request::toBytes, parts::add);

@@ -93,7 +93,7 @@ public final class StructureBuildTasks {
     }
 
     public static void toggle(EntityPlayer player, int slot, ItemStack tool) {
-        toggle(player, slot, tool, BuilderDefaults.EMPTY);
+        toggle(player, slot, tool, null);
     }
 
     public static boolean toggleOwnedTask(EntityPlayerMP player, NBTTagCompound builder) {
@@ -109,7 +109,7 @@ public final class StructureBuildTasks {
             && task.controller.binding().equals(target.binding()) && task.controller.structure().equals(target.structure());
     }
 
-    public static void toggle(EntityPlayer player, int slot, ItemStack tool, BuilderDefaults defaults) {
+    public static void toggle(EntityPlayer player, int slot, ItemStack tool, @Nullable BuilderDefaults defaults) {
         if (!(player instanceof EntityPlayerMP owner) || !(owner.world instanceof WorldServer world)) return;
         var previous = TASKS.get(owner.getUniqueID());
         var tag = BuilderState.data(tool);
@@ -151,7 +151,7 @@ public final class StructureBuildTasks {
             }
             if (active != null) cancel(active);
             TASKS.put(owner.getUniqueID(), new Task(owner, world, slot, tool.copy(), host, view, open, dismantle,
-                defaults.selection(host.orientation(view))));
+                defaults));
         });
     }
 
@@ -474,6 +474,7 @@ public final class StructureBuildTasks {
         final int confirmationSlot;
         final ItemStack tool;
         final BuilderDefaults.Selection materialDefaults;
+        final it.unimi.dsi.fastutil.objects.Object2IntMap<String> sliceCounts;
         final NBTTagCompound settings;
         final EnumHand hand;
         final ConstructionTarget controller;
@@ -509,14 +510,23 @@ public final class StructureBuildTasks {
         boolean initialized, effectStarted, paused, reportedFluidsSkipped;
 
         Task(EntityPlayerMP owner, WorldServer world, int slot, ItemStack tool, ConstructionTarget controller,
-             StructureCatalogView view, @Nullable Container window, boolean dismantle, BuilderDefaults.Selection materialDefaults) {
-            this.materialDefaults = materialDefaults;
+             StructureCatalogView view, @Nullable Container window, boolean dismantle, @Nullable BuilderDefaults defaults) {
             this.owner = owner;
             this.world = world;
             confirmationSlot = slot;
             this.tool = tool;
             settings = BuilderState.data(tool);
             settings.removeTag("Task");
+            if (defaults == null) {
+                materialDefaults = BuilderDefaults.Selection.EMPTY;
+                sliceCounts = BuilderState.sliceCounts(settings);
+            } else {
+                materialDefaults = defaults.selection(controller.orientation(view));
+                sliceCounts = defaults.slices();
+                settings.removeTag("MaterialSelections");
+                settings.removeTag("CellMaterialSelections");
+                settings.removeTag("SliceSelections");
+            }
             hand = slot == owner.inventory.getSizeInventory() - 1 ? EnumHand.OFF_HAND : EnumHand.MAIN_HAND;
             this.controller = controller;
             orientation = controller.orientation(view);
@@ -850,7 +860,7 @@ public final class StructureBuildTasks {
 
         Preparation(Task task, StructureCatalogView view) {
             this.task = task;
-            layout = LAYOUTS.request(view, task.controller.structure(), task.orientation, BuilderState.sliceCounts(task.settings));
+            layout = LAYOUTS.request(view, task.controller.structure(), task.orientation, task.sliceCounts);
         }
 
         boolean step() {

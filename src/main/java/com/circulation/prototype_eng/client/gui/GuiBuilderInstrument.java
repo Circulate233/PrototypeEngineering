@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.client.gui;
 
-import com.circulation.prototype_eng.client.preview.ClientBuilderActions;
 
 import ae2.api.orientation.BlockOrientation;
 import ae2.client.Point;
@@ -10,7 +9,6 @@ import ae2.client.gui.widgets.TabButton;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewSettings;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
-import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.client.preview.GuiPreviewNative;
 import com.circulation.prototype_eng.client.preview.StructurePreviewPanel;
 import com.circulation.prototype_eng.client.preview.StructurePreviewView;
@@ -24,7 +22,6 @@ import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.ClickType;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
@@ -43,9 +40,6 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
     private final TabButton upgrades;
     private StructurePreviewPanel preview;
     private ResourceLocation id;
-    private NBTTagCompound appliedSelections;
-    private StructureCatalogView appliedGeneration;
-    private boolean selectionsPending;
     private BlockOrientation orientation;
     private IBlockState externalMainBlock;
 
@@ -62,7 +56,6 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         tree.onMaterialReplacement(display -> {
             if (preview != null) preview.openMaterialChoices(display);
         });
-        tree.selections(() -> preview == null ? null : preview.view().settings());
         tree.machineTitle(() -> {
             if (preview != null && preview.view().machine() != null) return preview.view().machine().displayName();
             var anchor = mc.world == null ? null : ConstructionTarget.resolve(mc.world, BuilderState.position(container.snapshot()));
@@ -72,8 +65,7 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
             if (preview == null) return;
             var path = BuilderState.slicePath(key);
             var view = preview.view();
-            if (path != null && view.slices(view.token(), path, count))
-                container.action("slice", key, Integer.toString(count));
+            if (path != null) view.slices(view.token(), path, count);
         });
     }
 
@@ -114,8 +106,6 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         renderToolTip(stack, x, y);
     }
 
-    @SuppressWarnings("DataFlowIssue")
-    // Cell alternative callbacks are invoked only for cells with display alternatives.
     private void refresh() {
         var tag = container.snapshot();
         String name = tag.getString("BoundStructureId");
@@ -137,7 +127,6 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         var nextOrientation = host == null ? BlockOrientation.NORTH_UP : host.orientation();
         if (preview != null && next.equals(id) && nextOrientation == orientation && mainBlock == externalMainBlock) {
             preview.view().anchor(anchor);
-            applySelections();
             return;
         }
         var oldCamera = preview == null ? null : preview.scene().camera();
@@ -148,47 +137,16 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         var machineType = machineId.isBlank() ? null : MachineTypeRegistry.INSTANCE.get(new ResourceLocation(machineId));
         if (machineType != null && !machineType.structureId().equals(id)) machineType = null;
         var service = StructurePreviews.client();
-        var settings = service.builderSettings(id, new StructurePreviewSettings(orientation, BuilderState.previewSlices(tag), 65536, 1048576));
+        var settings = service.configuration(id, new StructurePreviewSettings(orientation));
         var view = mainBlock == null || external == null ? new StructurePreviewView(service, id, settings, machineType)
             : new StructurePreviewView(service, settings, mainBlock, external);
+        view.shareConfiguration();
         view.anchor(anchor);
         view.wireframe = false;
         preview = new StructurePreviewPanel(view);
         preview.construction(container.tool(), container::snapshot);
         preview.onMaterialsRequested(tree::openMaterials);
         if (oldCamera != null) preview.scene().camera().copyViewFrom(oldCamera);
-        appliedSelections = null;
-        appliedGeneration = null;
-        selectionsPending = false;
-        preview.onAlternativeSelected((display, option) -> container.action("material", display.key(), BuilderState.optionKey(display.options().get(option))));
-        preview.onCellAlternativeSelected((cell, option) -> container.action("cell_material", BuilderState.cellKey(cell.position()),
-            BuilderState.cellValue(cell.display(), option, view.settings().orientation())));
-    }
-
-    private void applySelections() {
-        if (preview == null) return;
-        var model = preview.view().model();
-        if (model == null) return;
-        var tag = container.snapshot();
-        var view = preview.view();
-        boolean unchanged = appliedGeneration == model.generation() && BuilderStructureTree.sameSelectionData(appliedSelections, tag);
-        if (unchanged && !selectionsPending) {
-            appliedSelections = tag;
-            return;
-        }
-        var slices = BuilderState.previewSlices(tag);
-        if (unchanged && !view.settings().sliceCounts().equals(slices)) return;
-        boolean rebuild = !view.settings().sliceCounts().equals(slices);
-        var defaults = view.previews().builderSettings(id, new StructurePreviewSettings(orientation, slices, 65536, 1048576));
-        var selected = ClientBuilderActions.merge(defaults, tag, model);
-        var globals = selected.displayOptions();
-        var choices = selected.cellOptions();
-        if (view.replaceSelections(view.token(), globals, choices, slices)) {
-            appliedSelections = tag;
-            appliedGeneration = model.generation();
-            // Revisit once new occurrences exist, so their persisted single-cell choices are not lost.
-            selectionsPending = rebuild;
-        }
     }
 
     @Override
@@ -211,7 +169,7 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         GlStateManager.pushMatrix();
         try {
             GlStateManager.translate(191, 8, 0);
-            tree.draw(preview == null ? null : preview.view().previews().catalogView(), id, orientation, mx - x - 191, my - y - 8);
+            tree.draw(preview == null ? null : preview.view(), mx - x - 191, my - y - 8);
         } finally {
             GlStateManager.popMatrix();
         }

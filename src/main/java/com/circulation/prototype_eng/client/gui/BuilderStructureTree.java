@@ -5,7 +5,9 @@ import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AmountFormat;
 import ae2.api.stacks.GenericStack;
 import ae2.core.localization.LocalizationEnum;
-import com.circulation.prototype_eng.api.client.structure.StructurePreviewSettings;
+import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
+import com.circulation.prototype_eng.api.client.structure.StructurePreviewPath;
+import com.circulation.prototype_eng.client.preview.StructurePreviewView;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
@@ -16,7 +18,6 @@ import com.circulation.prototype_eng.localization.StructureTitle;
 import com.circulation.prototype_eng.localization.StructureToolText;
 import com.circulation.prototype_eng.structure.StructurePickWorld;
 import com.circulation.prototype_eng.structure.tool.BuilderState;
-import com.circulation.prototype_eng.structure.tool.StructureBuildPlan;
 import com.circulation.prototype_eng.structure.tool.StructureToolExport;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
@@ -33,8 +34,6 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.fluids.Fluid;
 import org.jetbrains.annotations.Nullable;
@@ -46,9 +45,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/**
- * PM's clipped tree: original row slices, connections, material chooser and slice sliders.
- */
 final class BuilderStructureTree {
     private static final int HEIGHT = 130;
     private final ContainerStructureTool container;
@@ -61,15 +57,12 @@ final class BuilderStructureTree {
     private final Map<ItemChoice, ItemStack> itemChoices = new Object2ObjectLinkedOpenHashMap<>();
     private Consumer<StructureDisplay> materialReplacement = _ -> {
     };
-    private Supplier<StructurePreviewSettings> selections = () -> null;
-    private StructurePreviewSettings displayedSelections;
+    private StructurePreviewModel displayedModel;
     private Supplier<LocalizationEnum> machineTitle = () -> null;
     private ObjectIntBiConsumer<String> sliceChanged = (_, _) -> {
     };
-    private List<StructureBuildPlan.Cell> cells = List.of();
+    private List<StructurePreviewModel.Cell> cells = List.of();
     private StructureCatalogView catalog;
-    private NBTTagCompound displayedData;
-    private ResourceLocation displayedId;
     private String selected, pressed;
     private Row root;
     private float panX, panY, scale = 1;
@@ -110,19 +103,8 @@ final class BuilderStructureTree {
         Gui.drawRect(x + width - 1, y, x + width, y + 14, color);
     }
 
-    static boolean sameSelectionData(@Nullable NBTTagCompound previous, NBTTagCompound current) {
-        return previous == current || previous != null
-            && Objects.equals(previous.getTag("MaterialSelections"), current.getTag("MaterialSelections"))
-            && Objects.equals(previous.getTag("CellMaterialSelections"), current.getTag("CellMaterialSelections"))
-            && Objects.equals(previous.getTag("SliceSelections"), current.getTag("SliceSelections"));
-    }
-
     void onMaterialReplacement(Consumer<StructureDisplay> listener) {
         materialReplacement = listener;
-    }
-
-    void selections(Supplier<StructurePreviewSettings> current) {
-        selections = current;
     }
 
     void onSliceChanged(ObjectIntBiConsumer<String> listener) {
@@ -183,71 +165,46 @@ final class BuilderStructureTree {
         return expanded.getOrDefault(row.id, row.kind == 0);
     }
 
-    private void refresh(StructureCatalogView current, ResourceLocation id, BlockOrientation orientation) {
-        var tag = container.snapshot();
-        var settings = selections.get();
-        if (current == catalog && Objects.equals(id, displayedId) && orientation == itemOrientation
-            && Objects.equals(settings, displayedSelections) && sameSelectionData(displayedData, tag)) {
-            displayedData = tag;
-            return;
-        }
-        var slices = BuilderState.sliceCounts(tag);
-        if (settings != null)
-            for (var entry : settings.sliceCounts().object2IntEntrySet())
-                slices.put(BuilderState.sliceKey(entry.getKey()), entry.getIntValue());
-        displayedData = tag;
-        displayedId = id;
-        displayedSelections = settings;
-        catalog = current;
-        itemChoices.clear();
-        itemOrientation = orientation;
-        itemBase = current == null || id == null || !current.entries().containsKey(id) ? BlockOrientation.NORTH_UP
-            : current.nodes().get(current.entries().get(id).node()).orientation();
+    private void refresh(@Nullable StructurePreviewView view) {
+        var model = view == null ? null : view.model();
+        if (model == displayedModel) return;
+        displayedModel = model;
         root = null;
-        viewRoot = String.valueOf(id);
-        if (current == null || id == null || !current.entries().containsKey(id)) return;
-        var plan = StructureBuildPlan.expand(current, id, orientation, slices);
-        cells = plan.cells();
+        cells = model == null ? List.of() : model.cells();
+        catalog = model == null ? null : model.generation();
+        itemChoices.clear();
+        if (model == null) return;
+        var id = model.structureId();
+        viewRoot = id.toString();
+        itemOrientation = model.settings().orientation();
+        itemBase = catalog.nodes().get(catalog.entries().get(id).node()).orientation();
+        var countsByPath = materialCounts(model);
         var rows = new Object2ObjectLinkedOpenHashMap<String, Row>();
-        var elements11 = plan.nodes();
+        var elements11 = model.occurrences();
         for (int index11 = 0; index11 < elements11.size(); index11++) {
             var instance = elements11.get(index11);
-            var node = current.nodes().get(instance.index());
-            var entry = current.entries().get(node.id());
+            var node = catalog.nodes().get(instance.node());
+            var entry = catalog.entries().get(node.id());
+            var path = BuilderState.sliceKey(instance.path());
             String label = entry == null || entry.translationKey() == null ? node.id().toString() : new StructureTitle(entry.translationKey()).getLocal();
-            if (instance.path().equals("0") && (entry == null || entry.translationKey() == null) && machineTitle.get() != null)
+            if (instance.path().equals(StructurePreviewPath.ROOT) && (entry == null || entry.translationKey() == null) && machineTitle.get() != null)
                 label = machineTitle.get().getLocal();
             if (node.kind() == StructurePreviewProvider.Kind.SLICE)
                 label += StructureToolText.BuildInstrumentSliceSuffix.getLocal(node.minCount(), node.maxCount(), offset(node.sliceOffset()));
-            if (!instance.path().equals("0"))
+            if (!instance.path().equals(StructurePreviewPath.ROOT))
                 label = StructureToolText.BuildInstrumentSubstructureLabel.getLocal(label, offset(node.offset()));
-            var row = new Row(instance.path(), label, 0, null, instance.path(), 0, 0, 0);
-            rows.put(instance.path(), row);
+            var row = new Row(path, label, 0, null, path, 0, 0, 0);
+            rows.put(path, row);
             if (root == null) root = row;
             else {
-                var parent = rows.get(instance.path().substring(0, instance.path().lastIndexOf('/')));
+                var parent = rows.get(path.substring(0, path.lastIndexOf('/')));
                 parent.children.add(row);
             }
             if (node.kind() == StructurePreviewProvider.Kind.SLICE)
-                row.children.add(new Row(instance.path() + "/slice", StructureToolText.BuildInstrumentSliceSlider.getLocal(instance.count(), node.maxCount()), 3, null, instance.path(), node.minCount(), node.maxCount(), instance.count()));
-            var counts = new Object2LongLinkedOpenHashMap<MaterialChoice>();
-            var elements = plan.cells();
-            String descendant = instance.path() + "/";
-            for (int i = 0; i < elements.size(); i++) {
-                var cell = elements.get(i);
-                var display = cell.display();
-                if (display == null || !(cell.path().equals(instance.path()) || cell.path().startsWith(descendant))) continue;
-                StructureDisplay.BlockOption choice;
-                if (settings == null) choice = BuilderState.choice(tag, display, cell.position(), orientation);
-                else {
-                    var local = settings.cellOptions().get(cell.position());
-                    int option = local != null && display.equals(local.display()) ? local.option() : settings.displayOptions().getOrDefault(display, 0);
-                    choice = display.options().get(option);
-                }
-                counts.addTo(new MaterialChoice(display, choice), 1);
-            }
+                row.children.add(new Row(path + "/slice", StructureToolText.BuildInstrumentSliceSlider.getLocal(instance.selectedSlices(), node.maxCount()), 3, null, path, node.minCount(), node.maxCount(), instance.selectedSlices()));
+            var counts = countsByPath.get(instance.path());
             if (counts.isEmpty()) continue;
-            var materials = new Row(instance.path() + "/materials", StructureToolText.BuildInstrumentMaterialsTitleWithCount.getLocal(counts.size()), 1, null, instance.path(), 0, 0, 0);
+            var materials = new Row(path + "/materials", StructureToolText.BuildInstrumentMaterialsTitleWithCount.getLocal(counts.size()), 1, null, path, 0, 0, 0);
             row.children.add(materials);
             int index = 0;
             var materialsByCount = new ObjectArrayList<>(counts.object2LongEntrySet());
@@ -263,7 +220,7 @@ final class BuilderStructureTree {
                     ? fluid.what().formatAmount(Math.multiplyExact(count.getLongValue(), Fluid.BUCKET_VOLUME), AmountFormat.FULL)
                     : Long.toString(count.getLongValue());
                 var materialName = fluid != null && fluid.what() instanceof AEFluidKey ? fluid.what().getDisplayName().getFormattedText() : name(choice, display.tileNbt());
-                var material = new Row(materials.id + "/" + index++, (alternatives ? StructureToolText.BuildInstrumentMaterialAnyofEntry : StructureToolText.BuildInstrumentMaterialEntry).getLocal(materialName, amount), 2, display, instance.path(), 0, 0, 0);
+                var material = new Row(materials.id + "/" + index++, (alternatives ? StructureToolText.BuildInstrumentMaterialAnyofEntry : StructureToolText.BuildInstrumentMaterialEntry).getLocal(materialName, amount), 2, display, path, 0, 0, 0);
                 material.option = choice;
                 materials.children.add(material);
             }
@@ -272,14 +229,30 @@ final class BuilderStructureTree {
         updateHighlight();
     }
 
+    static Map<StructurePreviewPath, Object2LongLinkedOpenHashMap<MaterialChoice>> materialCounts(StructurePreviewModel model) {
+        var counts = new Object2ObjectLinkedOpenHashMap<StructurePreviewPath, Object2LongLinkedOpenHashMap<MaterialChoice>>();
+        for (var occurrence : model.occurrences()) counts.put(occurrence.path(), new Object2LongLinkedOpenHashMap<>());
+        for (var cell : model.cells()) {
+            var display = cell.display();
+            if (display == null) continue;
+            var choice = new MaterialChoice(display, display.options().get(model.settings().option(cell)));
+            for (var path = cell.occurrence(); path != null; path = path.parent()) counts.get(path).addTo(choice, 1);
+        }
+        return counts;
+    }
+
     private void updateHighlight() {
         if (highlightedPath == null) return;
         var positions = new ObjectOpenHashSet<BlockPos>();
-        for (int index5 = 0; index5 < cells.size(); index5++) {
-            var cell = cells.get(index5);
-            if ((cell.path().equals(highlightedPath) || cell.path().startsWith(highlightedPath + "/"))
-                && (highlightedDisplay == null || highlightedDisplay.equals(cell.display())))
-                positions.add(cell.position());
+        var selectedPath = BuilderState.slicePath(highlightedPath);
+        for (var cell : cells) {
+            if (highlightedDisplay != null && !highlightedDisplay.equals(cell.display())) continue;
+            for (var path = cell.occurrence(); path != null; path = path.parent()) {
+                if (path.equals(selectedPath)) {
+                    positions.add(cell.position());
+                    break;
+                }
+            }
         }
         highlight.accept(positions);
     }
@@ -309,8 +282,8 @@ final class BuilderStructureTree {
         panY = Math.clamp(panY, minPanY, maxPanY);
     }
 
-    void draw(StructureCatalogView current, ResourceLocation id, BlockOrientation orientation, int mx, int my) {
-        refresh(current, id, orientation);
+    void draw(@Nullable StructurePreviewView view, int mx, int my) {
+        refresh(view);
         hits.clear();
         drawnPanX = panX;
         drawnPanY = panY;
@@ -524,7 +497,7 @@ final class BuilderStructureTree {
     private record ItemChoice(StructureDisplay.BlockOption option, @Nullable String tileNbt) {
     }
 
-    private record MaterialChoice(StructureDisplay display, StructureDisplay.BlockOption option) {
+    record MaterialChoice(StructureDisplay display, StructureDisplay.BlockOption option) {
     }
 
     static final class Row {

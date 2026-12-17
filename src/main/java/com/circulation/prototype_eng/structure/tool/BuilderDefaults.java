@@ -8,17 +8,25 @@ import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import net.minecraft.util.math.BlockPos;
 import java.util.List;
 import java.util.Map;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMaps;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 public final class BuilderDefaults {
     public static final BuilderDefaults EMPTY = new BuilderDefaults(Map.of(), List.of());
     private final Map<String, String> materials;
     private final List<Cell> cells;
     private final BlockOrientation orientation;
+    private final Object2IntMap<String> slices;
 
     public BuilderDefaults(Map<String, String> materials, List<Cell> cells) {
         this(materials, cells, BlockOrientation.NORTH_UP);
     }
     public BuilderDefaults(Map<String, String> materials, List<Cell> cells, BlockOrientation orientation) {
+        this(materials, cells, orientation, Object2IntMaps.emptyMap());
+    }
+    public BuilderDefaults(Map<String, String> materials, List<Cell> cells, BlockOrientation orientation, Object2IntMap<String> slices) {
+        this.slices = Object2IntMaps.unmodifiable(new Object2IntOpenHashMap<>(slices));
         this.orientation = java.util.Objects.requireNonNull(orientation);
         this.materials = Map.copyOf(materials);
         this.cells = List.copyOf(cells);
@@ -27,9 +35,13 @@ public final class BuilderDefaults {
 
     public Map<String, String> materials() { return materials; }
     public List<Cell> cells() { return cells; }
+    public Object2IntMap<String> slices() { return slices; }
     public String orientation() { return orientation.name(); }
 
     private void validate() {
+        for (var entry : slices.object2IntEntrySet())
+            if (entry.getIntValue() < 0 || BuilderState.slicePath(entry.getKey()) == null)
+                throw new IllegalArgumentException("Invalid builder slice choice");
         materials.forEach((key, option) -> {
             if (key == null || key.isEmpty() || option == null || option.isEmpty())
                 throw new IllegalArgumentException("Invalid builder material default");
@@ -61,9 +73,7 @@ public final class BuilderDefaults {
         public boolean hasCells() { return !cells.isEmpty(); }
         public StructureDisplay.BlockOption choice(StructureDisplay display, BlockPos position) {
             var local = position == null ? null : cells.get(position);
-            if (local != null && !local.material.equals(display.key()))
-                throw new IllegalArgumentException("Client builder cell does not match the structure material: " + position);
-            String key = local == null ? materials.get(display.key()) : local.option;
+            String key = local != null && local.material.equals(display.key()) ? local.option : materials.get(display.key());
             if (key == null) return display.options().getFirst();
             int index = BuilderState.optionIndex(display, key);
             if (index < 0) throw new IllegalArgumentException("Client builder default is not in structure alternatives: " + display.key());

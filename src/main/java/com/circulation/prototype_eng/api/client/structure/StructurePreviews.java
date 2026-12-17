@@ -5,7 +5,6 @@ import java.util.HashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 
 import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.PrototypeEngineering;
@@ -37,18 +36,22 @@ public final class StructurePreviews implements AutoCloseable {
     private @Nullable Object connection;
     private long projectionStartedNanos, projectionDurationNanos;
     private boolean closed;
-    private final Map<ResourceLocation, StructurePreviewSettings> builderDefaults = new HashMap<>();
+    private final Map<ResourceLocation, StructurePreviewSettings> configurations = new HashMap<>();
 
-    public StructurePreviewSettings builderSettings(ResourceLocation id, StructurePreviewSettings base) {
+    private long configurationRevision;
+
+    public long configurationRevision() { return configurationRevision; }
+
+    public StructurePreviewSettings configuration(ResourceLocation id, StructurePreviewSettings base) {
         requireOpen();
-        var saved = builderDefaults.get(id);
+        var saved = configurations.get(id);
         if (saved == null) return base;
         var rotated = saved.withOrientation(base.orientation());
-        return new StructurePreviewSettings(base.orientation(), base.sliceCounts(), base.maxOccurrences(), base.maxCellVisits(),
+        return new StructurePreviewSettings(base.orientation(), rotated.sliceCounts(), base.maxOccurrences(), base.maxCellVisits(),
             rotated.displayOptions(), rotated.cellOptions());
     }
 
-    public void rememberBuilderMaterials(ResourceLocation id, StructurePreviewSettings settings) {
+    public void configure(ResourceLocation id, StructurePreviewSettings settings) {
         requireOpen();
         var global = new Object2IntOpenHashMap<StructureDisplay>();
         settings.displayOptions().forEach((display, option) -> {
@@ -61,15 +64,19 @@ public final class StructurePreviews implements AutoCloseable {
             if (choice.display().options().size() > 1 && choice.option() != global.getInt(choice.display()))
                 local.put(entry.getLongKey(), choice);
         }
-        if (global.isEmpty() && local.isEmpty()) builderDefaults.remove(id);
-        else builderDefaults.put(id, new StructurePreviewSettings(settings.orientation(),
-            Object2IntMaps.emptyMap(), settings.maxOccurrences(), settings.maxCellVisits(), global, local));
+        var slices = new Object2IntOpenHashMap<>(settings.sliceCounts());
+        var next = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(), global, local);
+        if (next.equals(configurations.get(id))) return;
+        if (global.isEmpty() && local.isEmpty() && slices.isEmpty()) {
+            if (configurations.remove(id) == null) return;
+        } else configurations.put(id, next);
+        configurationRevision++;
     }
 
     public com.circulation.prototype_eng.client.preview.BuilderMaterialDefaults builderMaterials(ResourceLocation id, BlockOrientation orientation) {
         requireOpen();
         return new com.circulation.prototype_eng.client.preview.BuilderMaterialDefaults(this, id,
-            builderSettings(id, new StructurePreviewSettings(orientation)));
+            configuration(id, new StructurePreviewSettings(orientation)));
     }
 
     /**
@@ -80,7 +87,8 @@ public final class StructurePreviews implements AutoCloseable {
         connection = catalog.connection();
         requests = new StructurePreviewCache<>(catalog, 32);
         subscription = catalog.onInvalidated(() -> {
-            builderDefaults.clear();
+            configurations.clear();
+            configurationRevision++;
             var nextConnection = catalog.connection();
             boolean changedConnection = connection != nextConnection;
             connection = nextConnection;
@@ -265,7 +273,7 @@ public final class StructurePreviews implements AutoCloseable {
         requireOpen();
         clearProjection();
         closed = true;
-        builderDefaults.clear();
+        configurations.clear();
         Throwable failure = null;
         try {
             requests.close();

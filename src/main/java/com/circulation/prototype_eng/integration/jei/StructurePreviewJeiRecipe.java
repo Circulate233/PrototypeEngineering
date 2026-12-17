@@ -70,14 +70,14 @@ public final class StructurePreviewJeiRecipe implements IRecipeWrapper, AutoClos
         var service = StructurePreviews.client();
         StructurePreviewView created;
         if (binding != null && anchor != null)
-            created = new StructurePreviewView(service, service.builderSettings(binding.structure(),
+            created = new StructurePreviewView(service, service.configuration(binding.structure(),
                 new StructurePreviewSettings(binding.orientation(anchor, null))), anchor, binding);
         else {
             var type = Objects.requireNonNull(machine);
             created = new StructurePreviewView(service, type.structureId(),
-                service.builderSettings(type.structureId(), new StructurePreviewSettings(BlockOrientation.NORTH_UP)), type);
+                service.configuration(type.structureId(), new StructurePreviewSettings(BlockOrientation.NORTH_UP)), type);
         }
-        created.onChoicesChanged(settings -> service.rememberBuilderMaterials(created.id(), settings));
+        created.shareConfiguration();
         return created;
     }
 
