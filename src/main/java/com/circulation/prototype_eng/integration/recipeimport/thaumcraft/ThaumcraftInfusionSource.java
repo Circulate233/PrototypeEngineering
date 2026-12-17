@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.Ingredient;
@@ -88,7 +89,7 @@ public final class ThaumcraftInfusionSource {
                 var outputStack = inputStack.copy();
                 outputStack.setCount(1);
                 outputStack.setTagInfo(tag, value.copy());
-                var id = RecipeImportSupport.id(baseId, "variant/" + candidateIndex);
+                var id = RecipeImportSupport.id(baseId, "variant/" + new RecipeSourceOrder().key(inputStack, outputStack).fingerprint());
                 converted.add(draft(id, source, main, inputStack,
                     RecipeImportSupport.item(outputStack)));
             }

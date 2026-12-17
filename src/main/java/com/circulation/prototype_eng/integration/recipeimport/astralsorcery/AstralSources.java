@@ -25,6 +25,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequ
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.astralsorcery.StarlightPort;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import com.circulation.prototype_eng.integration.recipeimport.RegisteredRecipeImports;
 import hellfirepvp.astralsorcery.common.base.LightOreTransmutations;
 import hellfirepvp.astralsorcery.common.base.WellLiquefaction;
@@ -98,7 +99,7 @@ public final class AstralSources {
         for (var level : TileAltar.AltarLevel.values()) sources.addAll(AltarRecipeRegistry.getRecipesForLevel(level));
         return read(id, "altar", sources, (recipe, source) -> altarRecipe(recipe, source, allowAdapter), source -> {
             var name = source.getNativeRecipe().getRegistryName();
-            return name == null ? source.getNeededLevel().name() + "/" + source.getUniqueRecipeId() : name.toString();
+            return name == null ? identity(source) : name.toString();
         }, callback);
     }
 
@@ -118,7 +119,7 @@ public final class AstralSources {
         var sources = new ObjectArrayList<>(InfusionRecipeRegistry.recipes);
         sources.addAll(InfusionRecipeRegistry.mtRecipes);
         return read(id, "infusion", sources, (recipe, source) -> infusionRecipe(recipe, source, allowAdapter),
-            source -> Integer.toString(source.getUniqueRecipeId()), callback);
+            AstralSources::identity, callback);
     }
 
     public static List<MachineRecipe> transmutation(ResourceLocation id, @Nullable TransmutationRecipePool.OnCreate callback) {
@@ -135,7 +136,7 @@ public final class AstralSources {
         RecipeImportSupport.requireMod("astralsorcery");
         var sources = new ObjectArrayList<>(LightOreTransmutations.getRegisteredTransmutations());
         sources.addAll(LightOreTransmutations.mtTransmutations);
-        return read(id, "transmutation", sources, AstralSources::transmutationRecipe, _ -> null, callback);
+        return read(id, "transmutation", sources, AstralSources::transmutationRecipe, AstralSources::identity, callback);
     }
 
     public static List<MachineRecipe> grindstone(ResourceLocation id, @Nullable GrindstoneRecipePool.OnCreate callback) {
@@ -150,7 +151,7 @@ public final class AstralSources {
     private static List<MachineRecipe> grindstone(ResourceLocation id,
                                                   @Nullable RegisteredRecipeImports.Creation<GrindstoneRecipe> callback) {
         RecipeImportSupport.requireMod("astralsorcery");
-        return read(id, "grindstone", GrindstoneRecipeRegistry.getValidRecipes(), AstralSources::grindstoneRecipe, _ -> null, callback);
+        return read(id, "grindstone", GrindstoneRecipeRegistry.getValidRecipes(), AstralSources::grindstoneRecipe, AstralSources::identity, callback);
     }
 
     public static List<MachineRecipe> lightwell(ResourceLocation id, @Nullable LightwellRecipePool.OnCreate callback) {
@@ -170,21 +171,52 @@ public final class AstralSources {
                                                 BiFunction<ResourceLocation, S, RecipeBuilder> convert, Function<S, @Nullable String> sourceId,
                                                 @Nullable RegisteredRecipeImports.Creation<S> callback) {
         var result = new ObjectArrayList<MachineRecipe>();
-        int i = 0;
         for (S source : sources) {
-            int index = i++;
-            String name = sourceId.apply(source);
-            if (name == null) name = machine + "/" + index;
+            final String name;
             RecipeBuilder recipe;
             try {
-                recipe = convert.apply(RecipeImportSupport.id(pool, machine + "/" + index), source);
+                name = Objects.requireNonNull(sourceId.apply(source), "Astral recipe source has no stable identity");
+                recipe = convert.apply(RecipeImportSupport.id(pool, machine + "/" + new RecipeSourceOrder().key(name).fingerprint()), source);
             } catch (IllegalArgumentException | ArithmeticException failure) {
-                PrototypeEngineering.LOGGER.warn("Skipped Astral Sorcery recipe {} in pool {}: {}", name, pool, failure.getMessage());
+                PrototypeEngineering.LOGGER.warn("Skipped Astral Sorcery recipe {} in pool {}: {}", source.getClass().getName(), pool, failure.getMessage());
                 continue;
             }
             if (callback == null || callback.create(recipe, name, source)) result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
+    }
+
+    private static RecipeSourceOrder.Key handleIdentity(RecipeSourceOrder order, @Nullable ItemHandle handle) {
+        return handle == null || handle == ItemHandle.EMPTY ? order.key()
+            : order.key(order.stacks(handle.getApplicableItems()), handle.getFluidTypeAndAmount());
+    }
+
+    private static String identity(Object source) {
+        var order = new RecipeSourceOrder();
+        var inputs = new ObjectArrayList<Object>();
+        if (source instanceof AbstractAltarRecipe altar) {
+            for (var slot : ShapedRecipeSlot.values()) inputs.add(handleIdentity(order, altar.getNativeRecipe().getExpectedStackHandle(slot)));
+            if (altar instanceof AttunementRecipe recipe)
+                for (var slot : AttunementRecipe.AttunementAltarSlot.values()) inputs.add(handleIdentity(order, recipe.getAttItemHandle(slot)));
+            if (altar instanceof ConstellationRecipe recipe)
+                for (var slot : ConstellationRecipe.ConstellationAtlarSlot.values()) inputs.add(handleIdentity(order, recipe.getCstItemHandle(slot)));
+            if (altar instanceof TraitRecipe recipe) {
+                for (var slot : TraitRecipe.TraitRecipeSlot.values()) inputs.add(handleIdentity(order, recipe.getInnerTraitItemHandle(slot)));
+                recipe.getTraitItemHandles().forEach(handle -> inputs.add(handleIdentity(order, handle)));
+            }
+            return order.key(source.getClass().getName(), inputs, altar.getNeededLevel(), altar.craftingTickTime(),
+                altar.getPassiveStarlightRequired(), altar.getOutputForMatching(), altarFocus(altar), upgradeLevel(altar), altar instanceof INighttimeRecipe).fingerprint();
+        }
+        if (source instanceof AbstractInfusionRecipe infusion)
+            return order.key(source.getClass().getName(), handleIdentity(order, infusion.getInput()), infusion.getOutputForMatching(),
+                infusion.craftingTickTime(), infusion.getLiquidStarlightConsumptionChance(), infusion.doesConsumeMultiple()).fingerprint();
+        if (source instanceof GrindstoneRecipe grindstone)
+            return order.key(source.getClass().getName(), handleIdentity(order, grindstone.getInputForRender()),
+                grindstone.getOutputForMatching(), grindstone.getChanceToDoubleOutput()).fingerprint();
+        if (source instanceof LightOreTransmutations.Transmutation transmutation)
+            return order.key(source.getClass().getName(), transmutation.getInputDisplayStack(), transmutation.getOutputDisplayStack(),
+                transmutation.getCost(), focusName(transmutation.getRequiredType())).fingerprint();
+        throw new IllegalArgumentException("Unsupported Astral recipe identity: " + source.getClass());
     }
 
     static RecipeBuilder altarRecipe(ResourceLocation id, AbstractAltarRecipe source, boolean allowAdapter) {

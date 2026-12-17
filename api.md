@@ -681,3 +681,11 @@ AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.regis
 Java 客户端通过 `StructurePreviews.configuration(id, base)` 读取配置，`configure(id, settings)` 修改配置。`StructurePreviewView.shareConfiguration()` 使预览持续跟随并发布配置修改。`builderMaterials(id, orientation)` 按声明分批生成本次请求的 `BuilderDefaults`，包含结构段数、可替换材料标识和单格选择，不依赖完整预览展开。未改选的材料使用客户端的第一个候选，服务端按标识匹配自己的候选，并将单格坐标转换到实际结构朝向。
 
 `StructureBuildTasks.toggle(player, slot, tool, configuration)` 使用本次请求的只读配置，材料和结构段数均不保存到工具；不传配置的 Java 重载仍使用调用方设置的工具参数。配置数据较大时分片并使用 GZIP 传输；界面关闭、玩家换维度或退出时清除未完成请求。
+
+## 配方注册批次与导入排序
+
+生命周期会在 `RecipeRegistry.batchProcessCodecs(registration)` 中分派配方注册事件。同一批次的 codec 追加共用构建中的索引；调用 resolver 的 `snapshot()` 会立即发布当前结果，后续追加不会修改已取得的快照。每次追加先检查全部对象身份和配方版本冲突，失败时该次追加不生效，批次内此前成功的注册仍保留。运行时配方替换继续使用独立准备和提交接口。
+
+原版熔炉、核工业电炉、IC2 与热力配方导入直接比较物品注册 ID、元数据、数量、标签和配方字段；标签按类型和数据内容比较，复合标签字段名按顺序比较。排序不生成 NBT 副本或文本，相等来源保持枚举顺序。导入配方 ID 使用来源的原生注册 ID 或类型化内容摘要，不使用枚举序号、排序位置和对象地址；增删其他来源或调整枚举顺序不会改变现有来源的 ID。内容摘要按标签类型、字段名和实际值计算，复合标签的字段插入顺序不参与身份判定。完全相同的来源内容共用一个 ID，并在自动导入结果中合并重复声明。
+
+二进制结构读取共享调色板谓词声明。只有 `registerReusable` 注册的工厂结果允许在本次解析中复用；普通工厂继续逐格调用并取得实际 pattern 索引。解析结束后释放结果缓存。

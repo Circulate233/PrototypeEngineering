@@ -22,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 
 public final class ThermalInsolatorSource {
@@ -49,18 +50,14 @@ public final class ThermalInsolatorSource {
 
     static List<MachineRecipe> convertAll(ResourceLocation poolId, boolean tree,
                                           Collection<InsolatorManager.InsolatorRecipe> sources, @Nullable CreationHandler onCreate) {
+        var order = new RecipeSourceOrder();
         var ordered = new ObjectArrayList<OrderedSource>(sources.size());
         for (var source : sources) {
             if ((source.getType() == InsolatorManager.Type.TREE) != tree) continue;
             try {
-                var key = new StringBuilder();
-                appendStack(key, source.getPrimaryInput());
-                appendStack(key, source.getSecondaryInput());
-                appendStack(key, source.getPrimaryOutput());
-                appendStack(key, source.getSecondaryOutput());
-                key.append(source.getEnergy()).append(':').append(source.getWater()).append(':')
-                   .append(source.getSecondaryOutputChance()).append(':').append(source.hasFertilizer());
-                ordered.add(new OrderedSource(key.toString(), source));
+                var key = order.key(source.getPrimaryInput(), source.getSecondaryInput(), source.getPrimaryOutput(),
+                    source.getSecondaryOutput(), source.getEnergy(), source.getWater(), source.getSecondaryOutputChance(), source.hasFertilizer());
+                ordered.add(new OrderedSource(key, source));
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected Thermal Insolator source while sorting pool {}", poolId, exception);
             }
@@ -71,7 +68,7 @@ public final class ThermalInsolatorSource {
             var source = ordered.get(index).source();
             RecipeBuilder recipe;
             try {
-                recipe = draft(RecipeImportSupport.id(poolId, "insolator/" + index), source);
+                recipe = draft(RecipeImportSupport.id(poolId, "insolator/" + ordered.get(index).key().fingerprint()), source);
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected Thermal Insolator recipe {} in pool {}", index, poolId, exception);
                 continue;
@@ -79,12 +76,7 @@ public final class ThermalInsolatorSource {
             if (onCreate == null || onCreate.create(recipe, source.getEnergy(), source.getWater(),
                 source.getSecondaryOutputChance(), source.hasFertilizer())) result.add(recipe.build());
         }
-        return result;
-    }
-
-    private static void appendStack(StringBuilder key, ItemStack stack) {
-        String value = stack.getCount() + ":" + stack.getMetadata() + ":" + stack.serializeNBT();
-        key.append(value.length()).append(':').append(value);
+        return RecipeImportSupport.distinct(result);
     }
 
     public static MachineRecipe convert(ResourceLocation id, InsolatorManager.InsolatorRecipe source) {
@@ -130,6 +122,6 @@ public final class ThermalInsolatorSource {
         boolean create(RecipeBuilder recipe, int energy, int water, int secondaryChance, boolean hasFertilizer);
     }
 
-    private record OrderedSource(String key, InsolatorManager.InsolatorRecipe source) {
+    private record OrderedSource(RecipeSourceOrder.Key key, InsolatorManager.InsolatorRecipe source) {
     }
 }

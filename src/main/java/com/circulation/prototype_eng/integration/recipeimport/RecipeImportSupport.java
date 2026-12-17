@@ -21,6 +21,13 @@ public final class RecipeImportSupport {
     private RecipeImportSupport() {
     }
 
+    public static java.util.List<com.circulation.prototype_eng.api.recipe.MachineRecipe> distinct(
+        java.util.List<com.circulation.prototype_eng.api.recipe.MachineRecipe> recipes) {
+        var unique = new it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap<ResourceLocation, com.circulation.prototype_eng.api.recipe.MachineRecipe>(recipes.size());
+        for (var recipe : recipes) unique.putIfAbsent(recipe.id(), recipe);
+        return new it.unimi.dsi.fastutil.objects.ObjectArrayList<>(unique.values());
+    }
+
     public static ResourceLocation id(ResourceLocation poolId, String suffix) {
         return new ResourceLocation(poolId.getNamespace(), poolId.getPath() + "/" + suffix);
     }

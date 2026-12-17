@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -41,7 +42,7 @@ public final class TConstructMeltingSource {
             var source = sourceRecipes.get(index);
             RecipeBuilder recipe;
             try {
-                recipe = draft(RecipeImportSupport.id(poolId, "melting/" + index), source);
+                recipe = draft(RecipeImportSupport.id(poolId, "melting/" + new RecipeSourceOrder().key(source.getClass().getName(), new RecipeSourceOrder().stacks(source.input.getInputs()), source.input.amountNeeded, source.getResult(), source.getTemperature(), source.getUsableTemperature()).fingerprint()), source);
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected TConstruct melting recipe {} in pool {}", index, poolId, exception);
                 continue;
@@ -49,7 +50,7 @@ public final class TConstructMeltingSource {
             if (onCreate == null || onCreate.create(recipe, source.getTemperature(), source.getUsableTemperature()))
                 result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     public static MachineRecipe convert(ResourceLocation id, MeltingRecipe source) {

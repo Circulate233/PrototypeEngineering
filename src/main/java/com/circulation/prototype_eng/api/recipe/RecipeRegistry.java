@@ -32,6 +32,7 @@ public final class RecipeRegistry {
     private RecipeProcessCodecs processCodecs;
     @Nullable
     private RecipeProcessCodecs.RegistryBinding codecPublisher;
+    private boolean codecRegistrationBatch;
     private volatile Snapshot frozen;
     @Nullable
     private volatile Publication publication;
@@ -116,6 +117,7 @@ public final class RecipeRegistry {
         if (processCodecs != null) throw new IllegalStateException("Process codecs are already bound");
         codecPublisher = codecs.bindRegistry(this);
         processCodecs = codecs;
+        if (codecRegistrationBatch) codecPublisher.beginInitial();
     }
 
     /**
@@ -127,8 +129,25 @@ public final class RecipeRegistry {
         if (processCodecs == null) {
             bindProcessCodecs(codecs);
         } else if (processCodecs != codecs) {
+            if (codecRegistrationBatch) {
+                codecPublisher.appendInitial(codecs.snapshot().codecs());
+                return;
+            }
             var prepared = processCodecs.prepare(processCodecs.snapshot(), codecs.snapshot().codecs());
             codecPublisher.install(prepared);
+        }
+    }
+
+    public synchronized void batchProcessCodecs(Runnable registration) {
+        requireRegistration();
+        if (codecRegistrationBatch) throw new IllegalStateException("Codec registration batch is already active");
+        codecRegistrationBatch = true;
+        try {
+            if (codecPublisher != null) codecPublisher.beginInitial();
+            registration.run();
+        } finally {
+            if (codecPublisher != null) codecPublisher.endInitial();
+            codecRegistrationBatch = false;
         }
     }
 

@@ -232,7 +232,7 @@ public final class StructureJsonLoader {
     private static StructureDefinition build(Data data, List<MachineStructure> children,
                                              StructurePredicateRegistry factories, StructureBlockResolver blocks,
                                              Map<List<StructurePredicate>, StructurePredicate> composites,
-                                             Map<List<StructurePredicate>, StructurePredicate> alternativesCache) {
+                                             Map<List<StructurePredicate>, StructurePredicate> alternativesCache, Map<Spec, StructurePredicate> predicates) {
         var pattern = new BlockPos2ObjectMap<StructurePredicate>(data.pattern.size());
         var displays = new BlockPos2ObjectMap<StructureDisplay>(data.pattern.size());
         for (int index17 = 0; index17 < data.pattern.size(); index17++) {
@@ -252,8 +252,14 @@ public final class StructureJsonLoader {
             if (!alternatives.isEmpty()) parts.add(alternativesCache.computeIfAbsent(alternatives, StructurePredicates::any));
             for (int index11 = 0; index11 < cell.predicates.size(); index11++) {
                 var spec = cell.predicates.get(index11);
-                reusable &= factories.reusable(spec.identifier.id());
-                parts.add(factories.create(spec.identifier, spec.parameters, blocks));
+                boolean share = factories.reusable(spec.identifier.id());
+                reusable &= share;
+                var predicate = share ? predicates.get(spec) : null;
+                if (predicate == null) {
+                    predicate = factories.create(spec.identifier.atPatternIndex(index17), spec.parameters.atPatternIndex(index17), blocks);
+                    if (share) predicates.put(spec, predicate);
+                }
+                parts.add(predicate);
             }
             pattern.put(cell.position, reusable
                 ? composites.computeIfAbsent(parts, StructurePredicates::all) : StructurePredicates.all(parts));
@@ -333,6 +339,7 @@ public final class StructureJsonLoader {
     private StructureCatalog resolveCandidate(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
         var composites = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
         var alternativesCache = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
+        var predicates = new java.util.IdentityHashMap<Spec, StructurePredicate>();
         var pending = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(definitions.size());
         var resolved = new Object2ObjectLinkedOpenHashMap<>(javaDefinitions.definitions());
         for (int index13 = 0; index13 < definitions.size(); index13++) {
@@ -373,7 +380,7 @@ public final class StructureJsonLoader {
                         stack.add(new Frame(childData));
                     }
                 } else {
-                    resolved.put(frame.data.id, build(frame.data, frame.children, factories, blocks, composites, alternativesCache));
+                    resolved.put(frame.data.id, build(frame.data, frame.children, factories, blocks, composites, alternativesCache, predicates));
                     visiting.remove(frame.data.id);
                     stack.removeLast();
                 }
@@ -406,10 +413,7 @@ public final class StructureJsonLoader {
                 throw new IOException("Invalid compiled structure coordinate or palette index: " + source);
             if (seen.put(position, Boolean.TRUE) != null) throw new IOException("Duplicate compiled structure coordinate: " + position);
             var entry = palette.pattern.get(index);
-            var specs = new ObjectArrayList<Spec>(entry.predicates.size());
-            for (var spec : entry.predicates)
-                specs.add(new Spec(spec.identifier.atPatternIndex(i), spec.parameters.atPatternIndex(i)));
-            cells.add(new Cell(position, entry.options, specs, entry.display));
+            cells.add(new Cell(position, entry.options, entry.predicates, entry.display));
         }
         if (input.read() != -1) throw new IOException("Trailing compiled structure data: " + source);
         return new Data(palette.id, palette.translationKey, palette.type, palette.offset, palette.hide, cells,

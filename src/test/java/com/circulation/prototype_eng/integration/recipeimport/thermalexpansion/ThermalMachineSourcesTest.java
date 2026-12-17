@@ -67,7 +67,7 @@ class ThermalMachineSourcesTest {
 
     private static List<MachineRecipe> smelterRecipes(List<SmelterManager.SmelterRecipe> sources) {
         return ThermalMachineSources.convertAll(id("smelters"), "smelter", sources,
-            source -> ThermalMachineSources.key(source.getPrimaryInput(), source.getSecondaryInput(), source.getPrimaryOutput(), source.getEnergy()),
+            (order, source) -> order.key(source.getPrimaryInput(), source.getSecondaryInput(), source.getPrimaryOutput(), source.getEnergy()),
             ThermalMachineSources::convertSmelter, null);
     }
 
@@ -324,13 +324,17 @@ class ThermalMachineSourcesTest {
             var forward = smelterRecipes(List.of(first, second));
             var reverse = smelterRecipes(List.of(second, first));
             assertEquals(2, forward.size());
+            var secondOnly = smelterRecipes(List.of(second));
+            var onlyId = secondOnly.getFirst().id();
+            assertTrue(forward.stream().anyMatch(recipe -> recipe.id().equals(onlyId)
+                && resources(recipe).getFirst().outputs().equals(resources(secondOnly.getFirst()).getFirst().outputs())));
             for (int index = 0; index < forward.size(); index++) {
                 assertEquals(forward.get(index).id(), reverse.get(index).id());
                 assertEquals(resources(forward.get(index)).getFirst().outputs(), resources(reverse.get(index)).getFirst().outputs());
                 assertEquals(2, resources(forward.get(index)).getFirst().dynamicInputs().size());
             }
             var changed = ThermalMachineSources.convertAll(id("callbacks"), "smelter", List.of(first, second),
-                source -> ThermalMachineSources.key(source.getPrimaryInput(), source.getSecondaryInput()), ThermalMachineSources::convertSmelter,
+                (order, source) -> order.key(source.getPrimaryInput(), source.getSecondaryInput()), ThermalMachineSources::convertSmelter,
                 (draft, source) -> {
                     draft.durationTicks(source.getEnergy());
                     draft.addInput(id("auxiliary"), new GenericStack(item(Items.STICK), 1));
@@ -341,7 +345,7 @@ class ThermalMachineSourcesTest {
             assertEquals(3, resources(changed.getFirst()).stream().mapToInt(resource -> resource.inputs().size() + resource.dynamicInputs().size()).sum());
             var failure = new IllegalStateException("creation rejected");
             assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> ThermalMachineSources.convertAll(id("failure"), "smelter", List.of(first), _ -> "source",
+                () -> ThermalMachineSources.convertAll(id("failure"), "smelter", List.of(first), (order, _) -> order.key("source"),
                     ThermalMachineSources::convertSmelter, (_, _) -> {
                         throw failure;
                     })));

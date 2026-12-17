@@ -21,6 +21,7 @@ import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 import java.util.Objects;
 
@@ -47,21 +48,24 @@ public final class Ic2CannerSources {
                                        @Nullable CannerBottleRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<ICannerBottleRecipeManager.Input, ItemStack>>();
         sources.forEach(ordered::add);
-        ordered.sort(Comparator.comparing(source -> inputKey(source.getInput().container) + inputKey(source.getInput().fill)
-            + source.getOutput().serializeNBT() + source.getMetaData()));
+        var order = new RecipeSourceOrder();
+        var keys = new java.util.IdentityHashMap<Object, RecipeSourceOrder.Key>();
+        ordered.forEach(source -> keys.put(source, order.key(inputKey(order, source.getInput().container),
+            inputKey(order, source.getInput().fill), source.getOutput(), source.getMetaData())));
+        ordered.sort(Comparator.comparing(keys::get));
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index = 0; index < ordered.size(); index++) {
             var source = ordered.get(index);
             RecipeBuilder recipe;
             try {
-                recipe = bottle(RecipeImportSupport.id(poolId, "canner_bottle/" + index), source);
+                recipe = bottle(RecipeImportSupport.id(poolId, "canner_bottle/" + keys.get(source).fingerprint()), source);
             } catch (RuntimeException failure) {
                 PrototypeEngineering.LOGGER.error("Rejected IC2 canner bottle recipe {} in pool {}", index, poolId, failure);
                 continue;
             }
             if (onCreate == null || onCreate.create(recipe, metadata(source.getMetaData()))) result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     static List<MachineRecipe> enrichments(ResourceLocation poolId,
@@ -69,21 +73,24 @@ public final class Ic2CannerSources {
                                            @Nullable CannerEnrichRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<ICannerEnrichRecipeManager.Input, FluidStack>>();
         sources.forEach(ordered::add);
-        ordered.sort(Comparator.comparing(source -> source.getInput().fluid.writeToNBT(new NBTTagCompound())
-            + inputKey(source.getInput().additive) + source.getOutput().writeToNBT(new NBTTagCompound()) + source.getMetaData()));
+        var order = new RecipeSourceOrder();
+        var keys = new java.util.IdentityHashMap<Object, RecipeSourceOrder.Key>();
+        ordered.forEach(source -> keys.put(source, order.key(source.getInput().fluid,
+            inputKey(order, source.getInput().additive), source.getOutput(), source.getMetaData())));
+        ordered.sort(Comparator.comparing(keys::get));
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index = 0; index < ordered.size(); index++) {
             var source = ordered.get(index);
             RecipeBuilder recipe;
             try {
-                recipe = enrich(RecipeImportSupport.id(poolId, "canner_enrich/" + index), source);
+                recipe = enrich(RecipeImportSupport.id(poolId, "canner_enrich/" + keys.get(source).fingerprint()), source);
             } catch (RuntimeException failure) {
                 PrototypeEngineering.LOGGER.error("Rejected IC2 canner enriching recipe {} in pool {}", index, poolId, failure);
                 continue;
             }
             if (onCreate == null || onCreate.create(recipe, metadata(source.getMetaData()))) result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     private static RecipeBuilder bottle(ResourceLocation id,
@@ -109,11 +116,8 @@ public final class Ic2CannerSources {
         return recipe;
     }
 
-    private static String inputKey(IRecipeInput input) {
-        var candidates = new ObjectArrayList<String>();
-        for (var stack : input.getInputs()) candidates.add(stack.serializeNBT().toString());
-        candidates.sort(Comparator.naturalOrder());
-        return input.getAmount() + ":" + candidates;
+    private static RecipeSourceOrder.Key inputKey(RecipeSourceOrder order, IRecipeInput input) {
+        return order.key(input.getAmount(), order.stacks(input.getInputs()));
     }
 
     private static NBTTagCompound metadata(@Nullable NBTTagCompound source) {

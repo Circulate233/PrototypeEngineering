@@ -21,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 import java.util.Objects;
 
@@ -40,8 +41,11 @@ public final class Ic2BlastFurnaceSource {
                                           @Nullable BlastFurnaceRecipePool.OnCreate onCreate) {
         var ordered = new ObjectArrayList<ic2.api.recipe.MachineRecipe<IRecipeInput, Collection<ItemStack>>>();
         sources.forEach(ordered::add);
-        ordered.sort(Comparator.comparing(source -> source.getInput().getInputs().toString() + source.getInput().getAmount()
-            + source.getOutput() + source.getMetaData()));
+        var order = new RecipeSourceOrder();
+        var keys = new java.util.IdentityHashMap<Object, RecipeSourceOrder.Key>();
+        ordered.forEach(source -> keys.put(source, order.key(order.stacks(source.getInput().getInputs()),
+            source.getInput().getAmount(), order.stacks(source.getOutput()), source.getMetaData())));
+        ordered.sort(Comparator.comparing(keys::get));
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index = 0; index < ordered.size(); index++) {
             var source = ordered.get(index);
@@ -51,7 +55,7 @@ public final class Ic2BlastFurnaceSource {
                 int airPerTick = metadata.getInteger("fluid");
                 if (airPerTick <= 0)
                     throw new IllegalArgumentException("IC2 blast furnace air consumption must be positive");
-                var id = RecipeImportSupport.id(poolId, "blast_furnace/" + index);
+                var id = RecipeImportSupport.id(poolId, "blast_furnace/" + keys.get(source).fingerprint());
                 recipe = new RecipeBuilder(id, metadata.getInteger("duration"));
                 var outputs = new ObjectArrayList<GenericStack>();
                 for (var output : source.getOutput()) outputs.add(RecipeImportSupport.item(output));
@@ -67,6 +71,6 @@ public final class Ic2BlastFurnaceSource {
             if (onCreate == null || onCreate.create(recipe, Objects.requireNonNull(source.getMetaData()).copy(),
                 TileEntityBlastFurnace.maxHeat)) result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 }

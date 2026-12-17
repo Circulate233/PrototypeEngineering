@@ -203,7 +203,9 @@ class NuclearCraftRecipeSourcesTest {
                 throw new AssertionError("Radiation is only needed by a creation handler");
             }
         };
-        assertEquals(1, NuclearCraftRecipeSources.convert(id("no_handler"), "infuser", 0, source, 8, 4).size());
+        var imported = NuclearCraftRecipeSources.convert(id("no_handler"), "infuser", 0, source, 8, 4);
+        assertEquals(1, imported.size());
+        assertEquals(imported.getFirst().id(), NuclearCraftRecipeSources.convert(id("no_handler"), "infuser", 77, source, 8, 4).getFirst().id());
         var ordinary = new BasicRecipe(List.of(), List.of(), List.of(new ItemIngredient(new ItemStack(Items.DIAMOND))),
             List.of(), List.of(1D, 1D, 0D), true);
         assertTrue(NuclearCraftRecipeSources.convert(id("rejected"), "infuser", 0, ordinary, 8, 4,

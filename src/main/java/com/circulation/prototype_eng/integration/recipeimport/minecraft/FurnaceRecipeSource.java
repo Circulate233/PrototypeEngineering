@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.recipeimport.minecraft;
 
+import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
@@ -16,7 +18,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.oredict.OreDictionary;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import java.util.List;
 
 /**
@@ -33,7 +36,8 @@ public final class FurnaceRecipeSource {
     public static List<MachineRecipe> read(ResourceLocation poolId, @Nullable FurnaceRecipePool.OnCreate onCreate) {
         var furnace = FurnaceRecipes.instance();
         var entries = new ObjectArrayList<>(furnace.getSmeltingList().entrySet());
-        entries.sort(Comparator.comparing(entry -> entry.getKey().serializeNBT().toString()));
+        var order = new RecipeSourceOrder();
+        entries.sort((a, b) -> order.compareStacks(a.getKey(), b.getKey()));
         var recipes = new ObjectArrayList<MachineRecipe>(entries.size());
         for (int i = 0; i < entries.size(); i++) {
             var entry = entries.get(i);
@@ -44,7 +48,7 @@ public final class FurnaceRecipeSource {
             var outputKey = AEItemKey.of(output);
             if (inputKey == null || outputKey == null)
                 throw new IllegalArgumentException("Empty furnace ingredient in pool " + poolId);
-            var builder = new RecipeBuilder(new ResourceLocation(poolId.getNamespace(), poolId.getPath() + "/furnace/" + i), 200);
+            var builder = new RecipeBuilder(new ResourceLocation(poolId.getNamespace(), poolId.getPath() + "/furnace/" + order.key(entry.getKey(), entry.getValue()).fingerprint()), 200);
             var inputItem = input.getItem();
             int inputMetadata = input.getMetadata();
             var matcher = new NamedResourceMatcher(new ResourceLocation(builder.id().getNamespace(), builder.id().getPath() + "/input"),
@@ -60,6 +64,6 @@ public final class FurnaceRecipeSource {
             if (onCreate == null || onCreate.create(builder, furnace.getSmeltingExperience(output)))
                 recipes.add(builder.build());
         }
-        return recipes;
+        return RecipeImportSupport.distinct(recipes);
     }
 }

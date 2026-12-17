@@ -4,10 +4,8 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.google.common.hash.Hashing;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,7 +19,7 @@ public final class RegisteredRecipeImports {
     }
 
     public static String stackKey(ItemStack stack) {
-        return stack.writeToNBT(new NBTTagCompound()).toString();
+        return new RecipeSourceOrder().key(stack).fingerprint();
     }
 
     public static <T> List<MachineRecipe> read(String modId, ResourceLocation pool, String kind, Iterable<T> sources,
@@ -36,12 +34,12 @@ public final class RegisteredRecipeImports {
             }
         }
         ordered.sort(Comparator.comparing(Source::signature));
-        var counts = new Object2IntOpenHashMap<String>();
+        var identities = new java.util.HashSet<String>();
         var recipes = new ObjectArrayList<MachineRecipe>(ordered.size());
         for (var entry : ordered) {
             String fingerprint = Hashing.sha256().hashUnencodedChars(entry.signature()).toString();
-            int duplicate = counts.addTo(fingerprint, 1);
-            String sourceId = kind + "/" + fingerprint + (duplicate == 0 ? "" : "/" + duplicate);
+            if (!identities.add(fingerprint)) continue;
+            String sourceId = kind + "/" + fingerprint;
             RecipeBuilder recipe;
             try {
                 recipe = draft.apply(RecipeImportSupport.id(pool, sourceId), entry.recipe());

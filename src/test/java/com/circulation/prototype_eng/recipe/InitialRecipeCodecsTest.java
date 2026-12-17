@@ -52,4 +52,46 @@ class InitialRecipeCodecsTest {
         source.freeze();
         assertThrows(IllegalStateException.class, () -> source.registerProcessCodecs(new RecipeProcessCodecs(List.of())));
     }
+    @Test
+    void batchedRegistrationRetainsPublishedSnapshotsAndImmediateReads() {
+        var registry = new RecipeRegistry();
+        var first = codec("first", "1");
+        var second = codec("second", "1");
+        var third = codec("third", "1");
+        var canonical = new RecipeProcessCodecs(List.of(first));
+        var original = canonical.snapshot();
+        registry.batchProcessCodecs(() -> {
+            registry.registerProcessCodecs(canonical);
+            registry.registerProcessCodecs(new RecipeProcessCodecs(List.of(second)));
+            var halfway = canonical.snapshot();
+            assertSame(second, halfway.require(second.recipe()));
+            assertEquals(1, original.codecs().size());
+            registry.registerProcessCodecs(new RecipeProcessCodecs(List.of(third)));
+            assertEquals(2, halfway.codecs().size());
+            org.junit.jupiter.api.Assertions.assertNull(halfway.get(third.recipe()));
+        });
+        assertEquals(List.of(first, second, third), canonical.snapshot().codecs());
+        assertSame(canonical, registry.processCodecs());
+    }
+
+    @Test
+    void conflictingBatchAdditionDoesNotPublishAnyOfItsEntries() {
+        var registry = new RecipeRegistry();
+        var first = codec("first", "1");
+        var accepted = codec("accepted", "1");
+        var rejected = codec("rejected", "1");
+        registry.registerProcessCodecs(new RecipeProcessCodecs(List.of(first)));
+        var original = registry.processCodecs().snapshot();
+        registry.batchProcessCodecs(() -> {
+            registry.registerProcessCodecs(new RecipeProcessCodecs(List.of(accepted)));
+            assertThrows(IllegalArgumentException.class, () -> registry.registerProcessCodecs(
+                new RecipeProcessCodecs(List.of(rejected, codec("first", "1")))));
+            org.junit.jupiter.api.Assertions.assertNull(registry.processCodecs().snapshot().get(rejected.recipe()));
+        });
+        assertEquals(List.of(first, accepted), registry.processCodecs().snapshot().codecs());
+        assertEquals(List.of(first), original.codecs());
+        registry.batchProcessCodecs(() -> registry.registerProcessCodecs(new RecipeProcessCodecs(List.of(rejected))));
+        assertSame(rejected, registry.processCodecs().snapshot().require(rejected.recipe()));
+    }
+
 }

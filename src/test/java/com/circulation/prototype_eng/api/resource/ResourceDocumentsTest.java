@@ -138,4 +138,28 @@ class ResourceDocumentsTest {
         Files.write(path, Arrays.copyOf(truncated, truncated.length - 1));
         assertThrows(RuntimeException.class, () -> StructureJsonLoader.readDirectory(path.getParent()));
     }
+    @Test void binaryPaletteSharesOnlyExplicitlyReusableFactoriesWithinEachResolution() throws Exception {
+        var json = document("""
+            {"id":"test:shared","type":"template","pattern":[
+              {"pos":{"x":0,"y":0,"z":0},"predicates":[{"id":"test:shared"}]},
+              {"pos":{"x":1,"y":0,"z":0},"predicates":[{"id":"test:shared"}]}]}
+            """);
+        var path = temporary.resolve("palette/shared.bin");
+        StructureJsonLoader.compileDocument("shared.json", new ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8)), path);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var factories = new StructurePredicateRegistry();
+        factories.registerReusable(new ResourceLocation("test:shared"), Set.of(), (_, _) -> {
+            calls.incrementAndGet();
+            return StructurePredicates.notAir();
+        });
+        factories.freeze();
+        var data = StructureJsonLoader.readDirectory(path.getParent());
+        var first = data.resolve(new StructureCatalog(List.of()), factories, null);
+        var pattern = ((TemplateStructure) first.get(new ResourceLocation("test:shared")).shape()).pattern().blocks();
+        assertSame(pattern.get(BlockPos.ORIGIN), pattern.get(new BlockPos(1, 0, 0)));
+        assertEquals(1, calls.get());
+        data.resolve(new StructureCatalog(List.of()), factories, null);
+        assertEquals(2, calls.get());
+    }
+
 }

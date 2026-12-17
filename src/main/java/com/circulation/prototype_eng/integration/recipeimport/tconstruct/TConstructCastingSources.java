@@ -14,6 +14,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -45,7 +46,12 @@ public final class TConstructCastingSources {
             var source = sources.get(index);
             RecipeBuilder recipe;
             try {
-                recipe = draft(RecipeImportSupport.id(poolId, group + "_casting/" + index), source);
+                if (!(source instanceof CastingRecipe casting)) throw new IllegalArgumentException("Casting source has no static identity");
+                var order = new RecipeSourceOrder();
+                var signature = order.key(source.getClass().getName(), casting.cast == null ? null : order.stacks(casting.cast.getInputs()),
+                    casting.cast == null ? 0 : casting.cast.amountNeeded, casting.getFluid(), casting.getResult(), casting.getTime(),
+                    casting.consumesCast(), casting.switchOutputs()).fingerprint();
+                recipe = draft(RecipeImportSupport.id(poolId, group + "_casting/" + signature), source);
             } catch (RuntimeException failure) {
                 PrototypeEngineering.LOGGER.error("Rejected TConstruct {} casting recipe {} ({}) in pool {}", group, index,
                     source.getClass().getName(), poolId, failure);
@@ -54,7 +60,7 @@ public final class TConstructCastingSources {
             if (onCreate == null || onCreate.create(recipe, source.consumesCast(), source.switchOutputs()))
                 result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     @SuppressWarnings("deprecation")

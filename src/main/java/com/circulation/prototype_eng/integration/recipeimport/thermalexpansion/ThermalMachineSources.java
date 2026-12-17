@@ -55,7 +55,6 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.oredict.OreDictionary;
@@ -64,6 +63,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
@@ -78,178 +78,179 @@ public final class ThermalMachineSources {
     public static List<MachineRecipe> readBrewer(ResourceLocation poolId, @Nullable BrewerRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "brewer", Arrays.asList(BrewerManager.getRecipeList()),
-            s -> key(s.getInput(), s.getInputFluid(), s.getOutputFluid(), s.getEnergy()), ThermalMachineSources::convertBrewer,
+            (order, s) -> order.key(s.getInput(), s.getInputFluid(), s.getOutputFluid(), s.getEnergy()), ThermalMachineSources::convertBrewer,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCentrifuge(ResourceLocation poolId, @Nullable CentrifugeRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "centrifuge", Arrays.asList(CentrifugeManager.getRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getChance(), s.getFluid(), s.getEnergy()), (recipeId, source) -> convertCentrifuge(recipeId, source, false),
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getChance(), s.getFluid(), s.getEnergy()), (recipeId, source) -> convertCentrifuge(recipeId, source, false),
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), chances(s)));
     }
 
     public static List<MachineRecipe> readCentrifugeMob(ResourceLocation poolId, @Nullable CentrifugeMobRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "centrifugemob", Arrays.asList(CentrifugeManager.getRecipeListMobs()),
-            s -> key(s.getInput(), s.getOutput(), s.getChance(), s.getFluid(), s.getEnergy()), (recipeId, source) -> convertCentrifuge(recipeId, source, true),
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getChance(), s.getFluid(), s.getEnergy()), (recipeId, source) -> convertCentrifuge(recipeId, source, true),
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), chances(s)));
     }
 
     public static List<MachineRecipe> readCharger(ResourceLocation poolId, @Nullable ChargerRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "charger", Arrays.asList(ChargerManager.getRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCharger,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCharger,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCompactor(ResourceLocation poolId, @Nullable CompactorRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "compactor", Arrays.asList(CompactorManager.getRecipeList(CompactorManager.Mode.ALL)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCompactorPlate(ResourceLocation poolId, @Nullable CompactorPlateRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "compactorplate", Arrays.asList(CompactorManager.getRecipeList(CompactorManager.Mode.PLATE)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCompactorCoin(ResourceLocation poolId, @Nullable CompactorCoinRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "compactorcoin", Arrays.asList(CompactorManager.getRecipeList(CompactorManager.Mode.COIN)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCompactorGear(ResourceLocation poolId, @Nullable CompactorGearRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "compactorgear", Arrays.asList(CompactorManager.getRecipeList(CompactorManager.Mode.GEAR)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCompactor,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readCrucible(ResourceLocation poolId, @Nullable CrucibleRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "crucible", Arrays.asList(CrucibleManager.getRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCrucible,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertCrucible,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readEnchanter(ResourceLocation poolId, @Nullable EnchanterRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "enchanter", Arrays.asList(EnchanterManager.getRecipeList()), source -> source.getType() == EnchanterManager.Type.STANDARD,
-            s -> key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
+            (order, s) -> order.key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getExperience(), s.getEnchantName()));
     }
 
     public static List<MachineRecipe> readEnchanterEmpowered(ResourceLocation poolId, @Nullable EnchanterEmpoweredRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "enchanterempowered", Arrays.asList(EnchanterManager.getRecipeList()), source -> source.getType() == EnchanterManager.Type.EMPOWERED,
-            s -> key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
+            (order, s) -> order.key(s.getPrimaryInput(), s.getSecondaryInput(), s.getOutput(), s.getEnergy(), s.getExperience(), s.getType(), s.getEnchantName()), ThermalMachineSources::convertEnchanter,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getExperience(), s.getEnchantName()));
     }
 
     public static List<MachineRecipe> readExtruderIgneous(ResourceLocation poolId, @Nullable ExtruderIgneousRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "extruderigneous", Arrays.asList(ExtruderManager.getRecipeList(false)),
-            s -> key(s.getOutput(), s.getInputHot(), s.getInputCold(), s.getEnergy()), ThermalMachineSources::convertExtruder,
+            (order, s) -> order.key(s.getOutput(), s.getInputHot(), s.getInputCold(), s.getEnergy()), ThermalMachineSources::convertExtruder,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getInputHot().amount, s.getInputCold().amount));
     }
 
     public static List<MachineRecipe> readExtruderSedimentary(ResourceLocation poolId, @Nullable ExtruderSedimentaryRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "extrudersedimentary", Arrays.asList(ExtruderManager.getRecipeList(true)),
-            s -> key(s.getOutput(), s.getInputHot(), s.getInputCold(), s.getEnergy()), ThermalMachineSources::convertExtruder,
+            (order, s) -> order.key(s.getOutput(), s.getInputHot(), s.getInputCold(), s.getEnergy()), ThermalMachineSources::convertExtruder,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getInputHot().amount, s.getInputCold().amount));
     }
 
     public static List<MachineRecipe> readFurnace(ResourceLocation poolId, @Nullable FurnaceRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "furnace", Arrays.asList(FurnaceManager.getRecipeList(false)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy(), s.getCreosote()), ThermalMachineSources::convertFurnace,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy(), s.getCreosote()), ThermalMachineSources::convertFurnace,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readFurnacePyrolysis(ResourceLocation poolId, @Nullable FurnacePyrolysisRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "furnacepyrolysis", Arrays.asList(FurnaceManager.getRecipeList(true)),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy(), s.getCreosote()), ThermalMachineSources::convertFurnace,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy(), s.getCreosote()), ThermalMachineSources::convertFurnace,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getCreosote()));
     }
 
     public static List<MachineRecipe> readPrecipitator(ResourceLocation poolId, @Nullable PrecipitatorRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "precipitator", Arrays.asList(PrecipitatorManager.getRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertPrecipitator,
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getEnergy()), ThermalMachineSources::convertPrecipitator,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy()));
     }
 
     public static List<MachineRecipe> readPulverizer(ResourceLocation poolId, @Nullable PulverizerRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "pulverizer", Arrays.asList(PulverizerManager.getRecipeList()),
-            s -> key(s.getInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy()), ThermalMachineSources::convertPulverizer,
+            (order, s) -> order.key(s.getInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy()), ThermalMachineSources::convertPulverizer,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getSecondaryOutputChance()));
     }
 
     public static List<MachineRecipe> readRefinery(ResourceLocation poolId, @Nullable RefineryRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "refinery", Arrays.asList(RefineryManager.getRecipeList()),
-            s -> key(s.getInput(), s.getOutputFluid(), s.getOutputItem(), s.getEnergy(), s.getChance()), ThermalMachineSources::convertRefinery,
+            (order, s) -> order.key(s.getInput(), s.getOutputFluid(), s.getOutputItem(), s.getEnergy(), s.getChance()), ThermalMachineSources::convertRefinery,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getChance()));
     }
 
     public static List<MachineRecipe> readRefineryPotion(ResourceLocation poolId, @Nullable RefineryPotionRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "refinerypotion", Arrays.asList(RefineryManager.getRecipeListPotion()),
-            s -> key(s.getInput(), s.getOutputFluid(), s.getOutputItem(), s.getEnergy(), s.getChance()), ThermalMachineSources::convertRefinery,
+            (order, s) -> order.key(s.getInput(), s.getOutputFluid(), s.getOutputItem(), s.getEnergy(), s.getChance()), ThermalMachineSources::convertRefinery,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getChance()));
     }
 
     public static List<MachineRecipe> readSawmill(ResourceLocation poolId, @Nullable SawmillRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "sawmill", Arrays.asList(SawmillManager.getRecipeList()),
-            s -> key(s.getInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy()), ThermalMachineSources::convertSawmill,
+            (order, s) -> order.key(s.getInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy()), ThermalMachineSources::convertSawmill,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getSecondaryOutputChance()));
     }
 
     public static List<MachineRecipe> readSmelter(ResourceLocation poolId, @Nullable SmelterRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "smelter", Arrays.asList(SmelterManager.getRecipeList()),
-            s -> key(s.getPrimaryInput(), s.getSecondaryInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy(), s.hasFlux()), ThermalMachineSources::convertSmelter,
+            (order, s) -> order.key(s.getPrimaryInput(), s.getSecondaryInput(), s.getPrimaryOutput(), s.getSecondaryOutput(), s.getSecondaryOutputChance(), s.getEnergy(), s.hasFlux()), ThermalMachineSources::convertSmelter,
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getSecondaryOutputChance(), s.hasFlux()));
     }
 
     public static List<MachineRecipe> readTransposerFill(ResourceLocation poolId, @Nullable TransposerFillRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "transposerfill", Arrays.asList(TransposerManager.getFillRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getFluid(), s.getEnergy(), s.getChance()), (recipeId, source) -> convertTransposer(recipeId, source, true),
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getFluid(), s.getEnergy(), s.getChance()), (recipeId, source) -> convertTransposer(recipeId, source, true),
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getChance()));
     }
 
     public static List<MachineRecipe> readTransposerExtract(ResourceLocation poolId, @Nullable TransposerExtractRecipePool.OnCreate onCreate) {
         RecipeImportSupport.requireMod("thermalexpansion");
         return convertAll(poolId, "transposerextract", Arrays.asList(TransposerManager.getExtractRecipeList()),
-            s -> key(s.getInput(), s.getOutput(), s.getFluid(), s.getEnergy(), s.getChance()), (recipeId, source) -> convertTransposer(recipeId, source, false),
+            (order, s) -> order.key(s.getInput(), s.getOutput(), s.getFluid(), s.getEnergy(), s.getChance()), (recipeId, source) -> convertTransposer(recipeId, source, false),
             onCreate == null ? null : (recipe, s) -> onCreate.create(recipe, s.getEnergy(), s.getChance()));
     }
 
     static <S> List<MachineRecipe> convertAll(ResourceLocation poolId, String kind, Collection<S> sources,
-                                              Function<S, String> sourceKey, BiFunction<ResourceLocation, S, RecipeBuilder> convert,
+                                              java.util.function.BiFunction<RecipeSourceOrder, S, RecipeSourceOrder.Key> sourceKey, BiFunction<ResourceLocation, S, RecipeBuilder> convert,
                                               @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
         return convertAll(poolId, kind, sources, null, sourceKey, convert, onCreate);
     }
 
     private static <S> List<MachineRecipe> convertAll(ResourceLocation poolId, String kind, Collection<S> sources,
-                                                      @Nullable Predicate<S> filter, Function<S, String> sourceKey,
+                                                      @Nullable Predicate<S> filter, java.util.function.BiFunction<RecipeSourceOrder, S, RecipeSourceOrder.Key> sourceKey,
                                                       BiFunction<ResourceLocation, S, RecipeBuilder> convert, @Nullable BiPredicate<RecipeBuilder, S> onCreate) {
+        var order = new RecipeSourceOrder();
         var ordered = new ObjectArrayList<Ordered<S>>(sources.size());
         for (var source : sources) {
             if (filter != null && !filter.test(source)) continue;
             try {
-                ordered.add(new Ordered<>(sourceKey.apply(source), source));
+                ordered.add(new Ordered<>(sourceKey.apply(order, source), source));
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected Thermal {} source while sorting pool {}", kind, poolId, exception);
             }
@@ -260,29 +261,14 @@ public final class ThermalMachineSources {
             var source = ordered.get(index).source();
             RecipeBuilder draft;
             try {
-                draft = convert.apply(RecipeImportSupport.id(poolId, kind + "/" + index), source);
+                draft = convert.apply(RecipeImportSupport.id(poolId, kind + "/" + ordered.get(index).key().fingerprint()), source);
             } catch (RuntimeException exception) {
                 PrototypeEngineering.LOGGER.error("Rejected Thermal {} recipe {} in pool {}", kind, index, poolId, exception);
                 continue;
             }
             if (onCreate == null || onCreate.test(draft, source)) result.add(draft.build());
         }
-        return result;
-    }
-
-    static String key(Object... parts) {
-        var result = new StringBuilder();
-        for (var part : parts) {
-            String value = switch (part) {
-                case ItemStack item -> item.getCount() + ":" + item.getMetadata() + ":" + item.serializeNBT();
-                case FluidStack fluid -> fluid.writeToNBT(new NBTTagCompound()).toString();
-                case List<?> list -> key(list.toArray());
-                case null -> "null";
-                default -> part.toString();
-            };
-            result.append(value.length()).append(':').append(value);
-        }
-        return result.toString();
+        return RecipeImportSupport.distinct(result);
     }
 
     static RecipeBuilder convertBrewer(ResourceLocation id, BrewerManager.BrewerRecipe source) {
@@ -502,6 +488,6 @@ public final class ThermalMachineSources {
         return new DynamicInputGroup(matcher, displayed.what(), displayed.amount(), List.of(displayed.what()), Integer.MAX_VALUE);
     }
 
-    private record Ordered<S>(String key, S source) {
+    private record Ordered<S>(RecipeSourceOrder.Key key, S source) {
     }
 }

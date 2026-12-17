@@ -23,6 +23,7 @@ public final class RecipeProcessCodecs {
     @Nullable
     private RegistryBinding registryBinding;
     private volatile Snapshot current;
+    private volatile Initial initial;
 
     public RecipeProcessCodecs(Collection<RecipeProcessNbt> codecs) {
         this(codecs, false);
@@ -41,11 +42,23 @@ public final class RecipeProcessCodecs {
     }
 
     public Snapshot snapshot() {
-        return current;
+        if (initial == null) return current;
+        synchronized (this) {
+            if (initial != null) publishInitial();
+            return current;
+        }
+    }
+
+    private void publishInitial() {
+        if (initial.byRecipe != null) {
+            current = new Snapshot(this, initial.byRecipe, initial.byRevision);
+            initial.byRecipe = null;
+            initial.byRevision = null;
+        }
     }
 
     public boolean isCurrent(Snapshot expected) {
-        return current == expected;
+        return snapshot() == expected;
     }
 
     /**
@@ -73,7 +86,7 @@ public final class RecipeProcessCodecs {
     }
 
     public synchronized boolean canInstall(Prepared prepared) {
-        return prepared.owner == this && !prepared.consumed && current == prepared.expected;
+        return prepared.owner == this && !prepared.consumed && snapshot() == prepared.expected;
     }
 
     /**
@@ -106,6 +119,53 @@ public final class RecipeProcessCodecs {
             this.registry = registry;
         }
 
+        public void beginInitial() {
+            if (!Thread.holdsLock(registry)) throw new IllegalStateException("Registry publication monitor is required");
+            synchronized (resolver) {
+                if (resolver.initial != null) throw new IllegalStateException("Codec registration batch is already active");
+                resolver.initial = new Initial();
+            }
+        }
+
+        public void appendInitial(Collection<RecipeProcessNbt> additions) {
+            if (!Thread.holdsLock(registry)) throw new IllegalStateException("Registry publication monitor is required");
+            synchronized (resolver) {
+                var batch = resolver.initial;
+                if (batch == null) throw new IllegalStateException("Codec registration batch is not active");
+                var recipes = new Reference2ObjectOpenHashMap<MachineRecipe, RecipeProcessNbt>(additions.size());
+                var revisions = new Object2ObjectLinkedOpenHashMap<RecipeDefinitionRevision, RecipeProcessNbt>(additions.size());
+                var existingRecipes = batch.byRecipe == null ? resolver.current.byRecipe : batch.byRecipe;
+                var existingRevisions = batch.byRevision == null ? resolver.current.byRevision : batch.byRevision;
+                for (var codec : additions) {
+                    var identity = new RecipeDefinitionRevision(codec.recipe().id(), codec.revision());
+                    var oldRecipe = recipes.putIfAbsent(codec.recipe(), codec);
+                    var oldRevision = revisions.putIfAbsent(identity, codec);
+                    var boundRecipe = existingRecipes.get(codec.recipe());
+                    var boundRevision = existingRevisions.get(identity);
+                    if (oldRecipe != null && oldRecipe != codec || oldRevision != null && oldRevision != codec
+                        || boundRecipe != null && boundRecipe != codec || boundRevision != null && boundRevision != codec)
+                        throw new IllegalArgumentException("Conflicting process persistence binding: " + identity);
+                }
+                recipes.values().removeIf(codec -> existingRecipes.get(codec.recipe()) == codec);
+                if (recipes.isEmpty()) return;
+                if (batch.byRecipe == null) {
+                    batch.byRecipe = resolver.current.byRecipe.clone();
+                    batch.byRevision = resolver.current.byRevision.clone();
+                }
+                batch.byRecipe.putAll(recipes);
+                batch.byRevision.putAll(revisions);
+            }
+        }
+
+        public void endInitial() {
+            if (!Thread.holdsLock(registry)) throw new IllegalStateException("Registry publication monitor is required");
+            synchronized (resolver) {
+                if (resolver.initial == null) throw new IllegalStateException("Codec registration batch is not active");
+                resolver.publishInitial();
+                resolver.initial = null;
+            }
+        }
+
         public void install(Prepared prepared) {
             if (!Thread.holdsLock(registry))
                 throw new IllegalStateException("Registry publication monitor is required");
@@ -113,6 +173,11 @@ public final class RecipeProcessCodecs {
                 resolver.installPrepared(prepared);
             }
         }
+    }
+
+    private static final class Initial {
+        Reference2ObjectOpenHashMap<MachineRecipe, RecipeProcessNbt> byRecipe;
+        Object2ObjectLinkedOpenHashMap<RecipeDefinitionRevision, RecipeProcessNbt> byRevision;
     }
 
     public static final class Snapshot {
@@ -123,8 +188,8 @@ public final class RecipeProcessCodecs {
 
         private Snapshot(RecipeProcessCodecs owner, @Nullable Snapshot previous, Collection<RecipeProcessNbt> additions) {
             this.owner = owner;
-            byRecipe = previous == null ? new Reference2ObjectOpenHashMap<>() : new Reference2ObjectOpenHashMap<>(previous.byRecipe);
-            byRevision = previous == null ? new Object2ObjectLinkedOpenHashMap<>() : new Object2ObjectLinkedOpenHashMap<>(previous.byRevision);
+            byRecipe = previous == null ? new Reference2ObjectOpenHashMap<>() : previous.byRecipe.clone();
+            byRevision = previous == null ? new Object2ObjectLinkedOpenHashMap<>() : previous.byRevision.clone();
             for (var codec : additions) {
                 var identity = new RecipeDefinitionRevision(codec.recipe().id(), codec.revision());
                 var oldRecipe = byRecipe.putIfAbsent(codec.recipe(), codec);
@@ -133,6 +198,14 @@ public final class RecipeProcessCodecs {
                     throw new IllegalArgumentException("Conflicting process persistence binding: " + identity);
                 }
             }
+            codecs = new ObjectArrayList<>(byRevision.values());
+        }
+
+        private Snapshot(RecipeProcessCodecs owner, Reference2ObjectOpenHashMap<MachineRecipe, RecipeProcessNbt> byRecipe,
+                         Object2ObjectLinkedOpenHashMap<RecipeDefinitionRevision, RecipeProcessNbt> byRevision) {
+            this.owner = owner;
+            this.byRecipe = byRecipe;
+            this.byRevision = byRevision;
             codecs = new ObjectArrayList<>(byRevision.values());
         }
 

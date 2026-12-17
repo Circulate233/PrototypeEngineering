@@ -34,6 +34,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiPredicate;
@@ -149,16 +150,13 @@ public final class Ic2RecipeSources {
     static List<com.circulation.prototype_eng.api.recipe.MachineRecipe> convertAll(ResourceLocation poolId, String group,
                                                                                    Iterable<? extends MachineRecipe<IRecipeInput, Collection<ItemStack>>> sources,
                                                                                    @Nullable BiPredicate<RecipeBuilder, NBTTagCompound> onCreate, int durationTicks, long energyPerTick, boolean needsWater) {
+        var order = new RecipeSourceOrder();
         var ordered = new ObjectArrayList<OrderedSource>();
         for (var source : sources) {
             try {
-                var key = new StringBuilder();
-                key.append(source.getInput().getAmount()).append(':');
-                appendStacks(key, source.getInput().getInputs());
-                appendStacks(key, source.getOutput());
-                var metadata = source.getMetaData();
-                appendValue(key, metadata == null ? "{}" : metadata.toString());
-                ordered.add(new OrderedSource(key.toString(), source));
+                var key = order.key(source.getInput().getAmount(), order.stacks(source.getInput().getInputs()),
+                    order.stacks(source.getOutput()), source.getMetaData());
+                ordered.add(new OrderedSource(key, source));
             } catch (RuntimeException failure) {
                 PrototypeEngineering.LOGGER.error("Rejected IC2 source while sorting {} recipes for pool {}", group, poolId, failure);
             }
@@ -176,22 +174,7 @@ public final class Ic2RecipeSources {
             }
             if (onCreate == null || onCreate.test(recipe, metadata(source))) result.add(recipe.build());
         }
-        return result;
-    }
-
-    private static void appendStacks(StringBuilder key, Collection<ItemStack> stacks) {
-        var values = new ObjectArrayList<String>(stacks.size());
-        for (var stack : stacks) {
-            if (stack != null && !stack.isEmpty())
-                values.add(stack.getCount() + ":" + stack.getMetadata() + ":" + stack.serializeNBT());
-        }
-        values.sort(Comparator.naturalOrder());
-        key.append(values.size()).append(':');
-        for (var value : values) appendValue(key, value);
-    }
-
-    private static void appendValue(StringBuilder key, String value) {
-        key.append(value.length()).append(':').append(value);
+        return RecipeImportSupport.distinct(result);
     }
 
     @SuppressWarnings("SameParameterValue")
@@ -203,7 +186,10 @@ public final class Ic2RecipeSources {
     private static RecipeBuilder draft(ResourceLocation poolId, String group, int index,
                                        MachineRecipe<IRecipeInput, Collection<ItemStack>> source, int durationTicks, long energyPerTick, boolean needsWater) {
         var input = source.getInput();
-        var recipeId = RecipeImportSupport.id(poolId, "ic2/" + group + "/" + index);
+        var order = new RecipeSourceOrder();
+        var recipeId = RecipeImportSupport.id(poolId, "ic2/" + group + "/" + order.key(
+            order.stacks(source.getInput().getInputs()), source.getInput().getAmount(),
+            order.stacks(source.getOutput()), source.getMetaData(), durationTicks, energyPerTick, needsWater).fingerprint());
         var recipe = new RecipeBuilder(recipeId, durationTicks);
         var dynamic = input(recipeId, "input_matcher", input);
         var outputs = new ObjectArrayList<GenericStack>();
@@ -245,6 +231,6 @@ public final class Ic2RecipeSources {
         return metadata == null ? new NBTTagCompound() : metadata.copy();
     }
 
-    private record OrderedSource(String key, MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
+    private record OrderedSource(RecipeSourceOrder.Key key, MachineRecipe<IRecipeInput, Collection<ItemStack>> source) {
     }
 }

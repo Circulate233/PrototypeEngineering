@@ -58,7 +58,7 @@ import net.minecraft.item.crafting.FurnaceRecipes;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Comparator;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -383,7 +383,8 @@ public final class NuclearCraftRecipeSources {
     static List<BasicRecipe> electricFurnaceSources(BasicRecipeHandler handler) {
         var sources = new ObjectArrayList<>(handler.getRecipeList());
         var entries = new ObjectArrayList<>(FurnaceRecipes.instance().getSmeltingList().entrySet());
-        entries.sort(Comparator.comparing(entry -> entry.getKey().serializeNBT().toString()));
+        var order = new RecipeSourceOrder();
+        entries.sort((a, b) -> order.compareStacks(a.getKey(), b.getKey()));
         for (var entry : entries) {
             var input = entry.getKey().copy();
             input.setCount(1);
@@ -408,7 +409,7 @@ public final class NuclearCraftRecipeSources {
             }
             accept(recipes, source, baseDuration, baseEnergyPerTick, onCreate, result);
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     private static @Nullable SourceCreationHandler sourceHandler(@Nullable CreationHandler onCreate) {
@@ -431,9 +432,29 @@ public final class NuclearCraftRecipeSources {
         return result;
     }
 
+    private static String identity(BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
+        var order = new RecipeSourceOrder();
+        var parts = new ObjectArrayList<Object>();
+        for (var ingredient : source.getItemIngredients()) parts.add(order.key(order.stacks(ingredient.getInputStackList()), ingredient.getMaxStackSize(0)));
+        for (var ingredient : source.getFluidIngredients()) {
+            var candidates = new ObjectArrayList<String>();
+            for (var stack : ingredient.getInputStackList()) candidates.add(order.key(stack).fingerprint());
+            candidates.sort(null);
+            parts.add(order.key(candidates, ingredient.getMaxStackSize(0)));
+        }
+        var inputs = order.key(parts.toArray());
+        parts.clear();
+        for (var ingredient : source.getItemProducts()) parts.add(order.key(ingredient.getStack(), ingredient.getMaxStackSize(0),
+            ingredient instanceof IChanceItemIngredient chance ? order.key(chance.getMinStackSize(), chance.getChancePercent()) : null));
+        for (var ingredient : source.getFluidProducts()) parts.add(order.key(ingredient.getStack(), ingredient.getMaxStackSize(0),
+            ingredient instanceof IChanceFluidIngredient chance ? order.key(chance.getMinStackSize(), chance.getStackDiff(), chance.getSizeIncrSteps(), chance.getChancePercent()) : null));
+        return order.key(source.getClass().getName(), inputs, parts, source.getExtras(),
+            source.getBaseProcessTime(baseDuration), source.getBaseProcessPower(baseEnergyPerTick)).fingerprint();
+    }
+
     private static List<RecipeBuilder> drafts(ResourceLocation poolId, String group,
                                               int sourceIndex, BasicRecipe source, double baseDuration, double baseEnergyPerTick) {
-        var sourceId = RecipeImportSupport.id(poolId, "nuclearcraft/" + group + "/" + sourceIndex);
+        var sourceId = RecipeImportSupport.id(poolId, "nuclearcraft/" + group + "/" + identity(source, baseDuration, baseEnergyPerTick));
         double duration = source.getBaseProcessTime(baseDuration);
         double energy = source.getBaseProcessPower(baseEnergyPerTick);
         var template = new RecipeBuilder(sourceId, RecipeImportSupport.duration(duration));
@@ -472,10 +493,19 @@ public final class NuclearCraftRecipeSources {
 
         var result = new ObjectArrayList<RecipeBuilder>(variants.size());
         for (int variantIndex = 0; variantIndex < variants.size(); variantIndex++) {
-            var recipeId = RecipeImportSupport.id(sourceId, "variant/" + variantIndex);
+            var chosen = variants.get(variantIndex);
+            var order = new RecipeSourceOrder();
+            var signature = new ObjectArrayList<Object>();
+            for (var option : chosen) {
+                var candidates = new ObjectArrayList<String>();
+                for (var key : option.displayed) candidates.add(order.key(key instanceof AEItemKey item ? item.toStack(1)
+                    : ((AEFluidKey) key).toStack(1)).fingerprint());
+                candidates.sort(null);
+                signature.add(order.key(option.amount, candidates));
+            }
+            var recipeId = RecipeImportSupport.id(sourceId, "variant/" + order.key(signature).fingerprint());
             var recipe = new RecipeBuilder(recipeId, template.durationTicks()).addRequirements(template.requirements());
             var inputs = new ObjectArrayList<DynamicInputGroup>();
-            var chosen = variants.get(variantIndex);
             for (int slotIndex = 0; slotIndex < chosen.size(); slotIndex++) {
                 var option = chosen.get(slotIndex);
                 if (option.amount == 0) continue;

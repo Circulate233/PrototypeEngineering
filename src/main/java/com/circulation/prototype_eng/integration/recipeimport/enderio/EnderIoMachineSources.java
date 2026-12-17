@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import com.circulation.prototype_eng.integration.recipeimport.RegisteredRecipeImports;
 import com.enderio.core.common.util.NNList;
 import crazypants.enderio.base.farming.FarmingTool;
@@ -38,7 +39,6 @@ import crazypants.enderio.util.CapturedMob;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
@@ -122,7 +122,7 @@ public final class EnderIoMachineSources {
         for (var input : source.getInputs()) {
             key.append('|').append(input.getSlotNumber()).append(':').append(input.getStackSize()).append(':').append(input.getMulitplier()).append(':');
             if (input.isFluid()) {
-                key.append(input.getFluidInput().writeToNBT(new NBTTagCompound()));
+                key.append(new RecipeSourceOrder().key(input.getFluidInput()).fingerprint());
             } else {
                 var candidates = input.getEquivelentInputs();
                 var signatures = new ObjectArrayList<String>(candidates.length);
@@ -134,7 +134,7 @@ public final class EnderIoMachineSources {
         for (var output : source.getOutputs()) {
             key.append('|').append(output.getChance()).append(':').append(output.getExperiance()).append(':');
             var fluid = output.getFluidOutput();
-            if (fluid != null) key.append(fluid.writeToNBT(new NBTTagCompound()));
+            if (fluid != null) key.append(new RecipeSourceOrder().key(fluid).fingerprint());
             else key.append(RegisteredRecipeImports.stackKey(output.getOutput()));
         }
         return key.toString();

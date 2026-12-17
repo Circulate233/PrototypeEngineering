@@ -172,4 +172,23 @@ class ForgeStructureBlocksTest {
         assertNull(StructureResolution.current());
     }
 
+    @Test void differentRegexesKeepFullMatchingAndSortedDisplaysAcrossCycles() {
+        var stone = net.minecraft.init.Blocks.STONE;
+        var dirt = net.minecraft.init.Blocks.DIRT;
+        var sid = new ResourceLocation("minecraft:stone");
+        var did = new ResourceLocation("minecraft:dirt");
+        var ids = new ArrayList<>(List.of(sid, did, new ResourceLocation("minecraft:air")));
+        var blocks = Map.of(sid, stone, did, dirt, new ResourceLocation("minecraft:air"), net.minecraft.init.Blocks.AIR);
+        var resolver = new ForgeStructureBlocks(blocks::get, () -> new ArrayList<>(ids));
+        try (var scope = StructureResolution.open(resolver)) {
+            assertEquals(List.of(did, sid), resolver.displayRegex("minecraft:.*").stream().map(StructureDisplay.BlockOption::blockId).toList());
+            assertEquals(List.of(sid), resolver.displayRegex("minecraft:(stone|missing)").stream().map(StructureDisplay.BlockOption::blockId).toList());
+            assertTrue(resolver.displayRegex("stone").isEmpty());
+        }
+        ids.remove(sid);
+        try (var scope = StructureResolution.open(resolver)) {
+            assertEquals(List.of(did), resolver.displayRegex("minecraft:.*").stream().map(StructureDisplay.BlockOption::blockId).toList());
+        }
+    }
+
 }

@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
+import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -32,16 +33,18 @@ public final class TConstructDryingSource {
     static List<MachineRecipe> convertAll(ResourceLocation poolId, List<DryingRecipe> sources, @Nullable DryingRecipePool.OnCreate onCreate) {
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index = 0; index < sources.size(); index++) {
+            var source = sources.get(index);
+            var order = new RecipeSourceOrder();
             RecipeBuilder recipe;
             try {
-                recipe = draft(RecipeImportSupport.id(poolId, "drying/" + index), sources.get(index));
+                recipe = draft(RecipeImportSupport.id(poolId, "drying/" + order.key(source.getClass().getName(), order.stacks(source.input.getInputs()), source.input.amountNeeded, source.getResult(), source.getTime()).fingerprint()), sources.get(index));
             } catch (RuntimeException failure) {
                 PrototypeEngineering.LOGGER.error("Rejected TConstruct drying recipe {} in pool {}", index, poolId, failure);
                 continue;
             }
             if (onCreate == null || onCreate.create(recipe)) result.add(recipe.build());
         }
-        return result;
+        return RecipeImportSupport.distinct(result);
     }
 
     private static RecipeBuilder draft(ResourceLocation id, DryingRecipe source) {

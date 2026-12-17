@@ -124,16 +124,19 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
 
     private List<Block> expand(String expression) {
         return cached(cache().regexBlocks, expression, () -> {
-            var regex = Pattern.compile(expression);
+            var matcher = Pattern.compile(expression).matcher("");
             var result = new ArrayList<Block>();
             if (cache().sortedIds == null) {
                 var ids = registryIds.get();
                 ids.sort(Comparator.naturalOrder());
                 cache().sortedIds = ids;
+                cache().idStrings = new String[ids.size()];
+                for (int i = 0; i < ids.size(); i++) cache().idStrings[i] = ids.get(i).toString();
             }
-            for (var id : cache().sortedIds) {
-                if (regex.matcher(id.toString()).matches()) {
-                    var block = nativeBlock(id);
+            var cached = cache();
+            for (int i = 0; i < cached.sortedIds.size(); i++) {
+                if (matcher.reset(cached.idStrings[i]).matches()) {
+                    var block = nativeBlock(cached.sortedIds.get(i));
                     if (block != Blocks.AIR) result.add(block);
                 }
             }
@@ -193,5 +196,6 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
         final Map<String, Result<StructurePredicate>> regexPredicates = new HashMap<>();
         final Map<String, Result<List<StructureDisplay.BlockOption>>> regexDisplays = new HashMap<>();
         List<ResourceLocation> sortedIds;
+        String[] idStrings;
     }
 }
