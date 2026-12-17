@@ -4497,11 +4497,11 @@
       "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/gui/gui_structure_preview/top_machine_prefix_name_base.png": {
-      "input_sha256": "07b0cb07863762b7636105c7fe25d4f477a1c625599b74d119988ec9e08de243",
-      "sha256": "e838dcc111fcdae8ba0507df163744cf4769c201156057e13b4d6f8aa9cd1c55",
-      "before_bytes": 124,
-      "after_bytes": 122,
-      "optimizer": "oxipng-zopfli"
+      "input_sha256": "89e6d88d0f896849d0bd9f19530441d8f41cdf06e5f2b1c2097856a3c87a297b",
+      "sha256": "6c2531ed826db9f131d8aff675a28de158d88f19faaafd231a369cb6e76c0263",
+      "before_bytes": 201,
+      "after_bytes": 163,
+      "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/gui/hatch_color_button.png": {
       "input_sha256": "4a89aa7241fa03746d45f5ae573402aff26cfd1b07d935c63aa5b5f79ae021b3",
