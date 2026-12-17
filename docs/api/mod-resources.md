@@ -135,3 +135,13 @@ researches 可以包含其他命名空间的已注册研究，layout 支持 auto
 `/pe research reload` 重新读取模组和配置目录中的研究内容，失败时保留原目录。客户端翻译通过资源重载刷新。
 
 结构和研究文件可替换为同名 BIN，导出指令、离线工具和覆盖规则见[二进制预编译](resource-compilation.md)。
+
+## 结构解析周期缓存
+
+JSON、BIN、配置目录、模组资源和重载共用当前解析周期的方块解析器。MachineRuntimeRegistrationEvent.blocks() 提供同一个 Java 解析入口，注册回调内的 ZS 方块谓词也使用该解析器。已提供原生状态时可调用 blocks().state(state)，不再进行方块 ID 和元数据解析。
+
+解析器统一复用方块查询、元数据状态、属性状态、带 NBT 的匹配条件、显式显示和正则展开结果。相同原生状态及 NBT 的不同声明形式复用同一结果。解析失败也记录在本周期缓存中，调用位置仍会报告错误。NBT 或属性不同的定义分别处理。
+
+StructureJsonLoader.resolve(...) 自动建立并结束周期。需要让 Java 注册与后续文件解析共用缓存时，使用 StructureResolution.open(blocks) 并在 try-with-resources 中完成整个注册和解析过程。同一解析器的嵌套周期在最外层结束时释放缓存，异常退出也会释放。缓存不保存在结构定义中，不跨重载使用，也不跨线程共享。
+
+直接调用其他模组或 Minecraft 的注册表 API 不经过 PE 解析器。需要共享解析结果时，必须使用当前周期的 blocks() 或 StructureResolution.current()，传入的 NBT 和属性映射按只读处理。

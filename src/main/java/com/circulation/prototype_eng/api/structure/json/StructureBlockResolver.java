@@ -15,6 +15,13 @@ import java.util.Map;
 public interface StructureBlockResolver {
     StructurePredicate block(ResourceLocation id);
 
+    default StructurePredicate state(net.minecraft.block.state.IBlockState state) {
+        return StructurePredicates.state(state);
+    }
+
+    default void resolutionFinished() {
+    }
+
     StructurePredicate state(ResourceLocation id, int meta, Map<String, String> nbt);
 
     /**

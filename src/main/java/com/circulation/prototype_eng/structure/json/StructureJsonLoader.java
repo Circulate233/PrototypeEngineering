@@ -325,6 +325,12 @@ public final class StructureJsonLoader {
      * Resolves JSON/Java references together, never consulting the already published catalog.
      */
     public StructureCatalog resolve(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
+        try (var scope = com.circulation.prototype_eng.api.structure.json.StructureResolution.open(blocks)) {
+            return resolveCandidate(javaDefinitions, factories, blocks);
+        }
+    }
+
+    private StructureCatalog resolveCandidate(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
         var composites = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
         var alternativesCache = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
         var pending = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(definitions.size());

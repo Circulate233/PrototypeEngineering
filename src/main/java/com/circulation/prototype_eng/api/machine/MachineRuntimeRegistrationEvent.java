@@ -21,6 +21,12 @@ import java.util.Map;
  */
 public final class MachineRuntimeRegistrationEvent extends Event {
     private final MachineTypeRegistry registry;
+    private final com.circulation.prototype_eng.api.structure.json.StructureBlockResolver blocks =
+        new com.circulation.prototype_eng.structure.json.ForgeStructureBlocks();
+
+    public com.circulation.prototype_eng.api.structure.json.StructureBlockResolver blocks() {
+        return blocks;
+    }
     private final Object2ObjectLinkedOpenHashMap<ResourceLocation, StructureDefinition> structures = new Object2ObjectLinkedOpenHashMap<>();
     private final Object2ObjectLinkedOpenHashMap<ResourceLocation, MachineAssembly> assemblies = new Object2ObjectLinkedOpenHashMap<>();
     private Map<ResourceLocation, MachineStructure> shapeView;

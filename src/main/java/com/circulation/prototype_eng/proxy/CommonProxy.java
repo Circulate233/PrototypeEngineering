@@ -80,7 +80,6 @@ import com.circulation.prototype_eng.storage.MEPatternMirrorLinks;
 import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
 import com.circulation.prototype_eng.storage.ServerHatchConfigurations;
 import com.circulation.prototype_eng.structure.json.BuiltinStructurePredicates;
-import com.circulation.prototype_eng.structure.json.ForgeStructureBlocks;
 import com.circulation.prototype_eng.structure.json.StructureJsonLoader;
 import com.circulation.prototype_eng.structure.reload.ServerStructureReloads;
 import com.circulation.prototype_eng.structure.tool.ConstructionConfig;
@@ -170,11 +169,13 @@ public class CommonProxy implements IGuiHandler {
         MinecraftForge.EVENT_BUS.post(new StructurePredicateRegistrationEvent(structurePredicates));
         structurePredicates.freeze();
         var machines = new MachineRuntimeRegistrationEvent(MachineTypeRegistry.INSTANCE);
-        MinecraftForge.EVENT_BUS.post(machines);
-        javaStructures = machines.structureDefinitions();
-        structureFactories = structurePredicates;
-        var structures = structureData.withResources(modResources).resolve(javaStructures, structurePredicates, new ForgeStructureBlocks());
-        MachineTypeRegistry.INSTANCE.resolveRuntime(structures, machines.assemblies());
+        try (var scope = com.circulation.prototype_eng.api.structure.json.StructureResolution.open(machines.blocks())) {
+            MinecraftForge.EVENT_BUS.post(machines);
+            javaStructures = machines.structureDefinitions();
+            structureFactories = structurePredicates;
+            var structures = structureData.withResources(modResources).resolve(javaStructures, structurePredicates, machines.blocks());
+            MachineTypeRegistry.INSTANCE.resolveRuntime(structures, machines.assemblies());
+        }
         MinecraftForge.EVENT_BUS.post(new StructureConstructionRegistrationEvent());
         StructureConstructionRegistry.INSTANCE.freeze(MachineTypeRegistry.INSTANCE.structureCatalog());
         TopIntegration.registerExtensions();

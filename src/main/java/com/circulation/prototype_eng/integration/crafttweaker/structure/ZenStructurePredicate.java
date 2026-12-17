@@ -99,6 +99,9 @@ public record ZenStructurePredicate(StructurePredicate value) {
 
     @ZenMethod
     public static ZenStructurePredicate block(String id) {
+        var resolver = com.circulation.prototype_eng.api.structure.json.StructureResolution.current();
+        if (resolver != null) return new ZenStructurePredicate(resolver.block(new ResourceLocation(id)));
+
         var name = new ResourceLocation(id);
         if (!Block.REGISTRY.containsKey(name)) throw new IllegalArgumentException("Unknown structure block: " + id);
         return new ZenStructurePredicate(StructurePredicates.blocks(List.of(Block.REGISTRY.getObject(name))));
@@ -106,7 +109,9 @@ public record ZenStructurePredicate(StructurePredicate value) {
 
     @ZenMethod
     public static ZenStructurePredicate state(IBlockState state) {
-        return new ZenStructurePredicate(StructurePredicates.state(CraftTweakerMC.getBlockState(state)));
+        var nativeState = CraftTweakerMC.getBlockState(state);
+        var resolver = com.circulation.prototype_eng.api.structure.json.StructureResolution.current();
+        return new ZenStructurePredicate(resolver == null ? StructurePredicates.state(nativeState) : resolver.state(nativeState));
     }
 
     @ZenMethod
