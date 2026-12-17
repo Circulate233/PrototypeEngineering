@@ -152,7 +152,7 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
     @Override
     @SuppressWarnings("resource") // The runtime belongs to the server owner; this component owns only its registration.
     public void onLoaded(MachineLifecycleEvent.Loaded event) {
-        if (automatic() && !owner.requiresNetwork()) return;
+        if (automatic() && !owner.requiresNetwork() && !owner.hasNetworkRecipes()) return;
         var ownership = owner.components().get(ownershipType);
         var identity = ownership.registration();
         registration = runtime.apply(event.context().host()).register(identity, this::capture);

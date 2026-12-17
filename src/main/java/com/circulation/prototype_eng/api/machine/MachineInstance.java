@@ -65,6 +65,7 @@ public class MachineInstance implements PlannedMachineTask {
     private ObjectArrayList<BooleanSupplier> recipeWorkGates;
     @Nullable
     private MachineNetworkDevice networkDevice;
+    private boolean networkRecipes;
     @Nullable
     private ControllerEnergy controllerEnergy;
     /**
@@ -190,7 +191,12 @@ public class MachineInstance implements PlannedMachineTask {
 
     public final void registerRecipeScanner(RecipeScanner scanner) {
         if (scanner.host().owner() != this) throw new IllegalArgumentException("Foreign recipe scanner");
+        networkRecipes |= scanner.usesNetwork();
         if (recipeScanners.add(scanner)) recipeScannerSnapshot = null;
+    }
+
+    public final boolean hasNetworkRecipes() {
+        return networkRecipes;
     }
 
     public final List<RecipeScanner> recipeScanners() {

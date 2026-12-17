@@ -110,7 +110,7 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
             } else if (requirement.type() == RecipeRequirements.ENERGY) {
                 var payload = (EnergyRequirement) effective.payload();
                 energy.include(payload);
-            } else {
+            } else if (requirement.type() != RecipeRequirements.NETWORK) {
                 // Earlier requirements may change later IO, attributes or process-local state.
                 return ProcessResult.SUCCESS;
             }
@@ -216,7 +216,7 @@ public final class FixedIoScanConstraint implements RecipeParallelismConstraint 
                     } else if (requirement.type() == RecipeRequirements.ENERGY) {
                         var payload = (EnergyRequirement) effective.payload();
                         energy.include(payload);
-                    } else {
+                    } else if (requirement.type() != RecipeRequirements.NETWORK) {
                         phase = 8;
                         return true;
                     }

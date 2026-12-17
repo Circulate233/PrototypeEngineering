@@ -1,11 +1,13 @@
 package com.circulation.prototype_eng.api.recipe.requirement;
 
 import com.circulation.prototype_eng.Tags;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.recipe.requirement.AttributeRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CatalystRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.CheckpointRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.EnergyRequirementSystem;
 import com.circulation.prototype_eng.recipe.requirement.InventoryInputSystem;
+import com.circulation.prototype_eng.recipe.requirement.NetworkRecipeWorkSystem;
 import com.circulation.prototype_eng.recipe.requirement.RandomAmountSystem;
 import com.circulation.prototype_eng.recipe.requirement.RecipeConditionSystem;
 import com.circulation.prototype_eng.recipe.requirement.RecipeEventRequirementSystem;
@@ -38,6 +40,8 @@ public final class RecipeRequirements {
         new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "resource_presence"), new ResourcePresenceRequirementSystem());
     public static final RecipeRequirementType<EnergyRequirement> ENERGY =
         new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "energy"), new EnergyRequirementSystem());
+    public static final RecipeRequirementType<NetworkRecipeWork.Binding> NETWORK =
+        new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "network_work"), new NetworkRecipeWorkSystem());
     public static final RecipeRequirementType<SelectiveRequirement> SELECTIVE =
         new RecipeRequirementType<>(new ResourceLocation(Tags.MOD_ID, "selective"), new SelectiveRequirementSystem());
 

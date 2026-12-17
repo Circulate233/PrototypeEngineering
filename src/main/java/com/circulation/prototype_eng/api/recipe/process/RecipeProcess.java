@@ -16,6 +16,7 @@ import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttrib
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeDefinitionIndex;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
@@ -24,6 +25,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.MachineRecipeRequire
 import com.circulation.prototype_eng.api.recipe.requirement.RecipePureComputation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementType;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementAlternatives;
@@ -141,7 +143,7 @@ public final class RecipeProcess {
             attributes.setResolvedBase(StandardMachineAttributes.PROCESS_PARALLELISM, 1);
         }
         orderedRequirements = captured != null ? captured : materialHatches == null ? captureRequirements(owner, recipe)
-            : recipe.orderedRequirements();
+            : recipe.executionRequirements();
     }
 
     public static Creation beginCreation(MachineInstance owner, MachineRecipe recipe, long seed, ProbabilityTuning tuning) {
@@ -172,7 +174,7 @@ public final class RecipeProcess {
     }
 
     private static List<RecipeRequirement<?>> captureRequirements(MachineInstance owner, MachineRecipe recipe) {
-        var declared = recipe.orderedRequirements();
+        var declared = recipe.executionRequirements();
         ObjectArrayList<RecipeRequirement<?>> supplied = null;
         var elements13 = owner.components().assemblyBindings();
         for (int index13 = 0; index13 < elements13.size(); index13++) {
@@ -187,16 +189,19 @@ public final class RecipeProcess {
             }
         }
         if (supplied == null) return declared;
-        validateCanonicalRequirements(supplied);
+        int networkRoots = validateCanonicalRequirements(supplied);
         supplied.sort(Comparator.comparing(root -> root.type().id()));
+        if (networkRoots > 1) NetworkRecipeWork.combineRoots(supplied);
         return supplied;
     }
 
-    private static void validateCanonicalRequirements(List<RecipeRequirement<?>> roots) {
+    private static int validateCanonicalRequirements(List<RecipeRequirement<?>> roots) {
+        int networkRoots = 0;
         var types = new Object2ObjectOpenHashMap<ResourceLocation, RecipeRequirementType<?>>(roots.size());
         var ids = new ObjectOpenHashSet<ResourceLocation>(roots.size());
         for (int index15 = 0; index15 < roots.size(); index15++) {
             var root = roots.get(index15);
+            if (root.type() == RecipeRequirements.NETWORK) networkRoots++;
             if (root != root.definition()) {
                 throw new IllegalArgumentException("Machine recipe requirements contain an effective view");
             }
@@ -208,6 +213,7 @@ public final class RecipeProcess {
                 throw new IllegalArgumentException("Duplicate machine recipe requirement " + root.id());
             }
         }
+        return networkRoots;
     }
 
     /**
@@ -1135,11 +1141,11 @@ public final class RecipeProcess {
                         supplied = additional;
                         suppliedCursor = 0;
                         if (roots == null)
-                            roots = new ObjectArrayList<>(recipe.orderedRequirements().size() + additional.size());
+                            roots = new ObjectArrayList<>(recipe.executionRequirements().size() + additional.size());
                     }
-                    while (declaredCursor < recipe.orderedRequirements().size()) {
+                    while (declaredCursor < recipe.executionRequirements().size()) {
                         if (!budget.take()) return false;
-                        roots.add(recipe.orderedRequirements().get(declaredCursor++));
+                        roots.add(recipe.executionRequirements().get(declaredCursor++));
                     }
                     while (suppliedCursor < supplied.size()) {
                         if (!budget.take()) return false;
@@ -1152,7 +1158,7 @@ public final class RecipeProcess {
             if (phase == 2) {
                 if (roots == null) {
                     if (!budget.take()) return false;
-                    process = new RecipeProcess(owner, recipe, seed, tuning, null, recipe.orderedRequirements());
+                    process = new RecipeProcess(owner, recipe, seed, tuning, null, recipe.executionRequirements());
                     phase = 4;
                     return true;
                 }
@@ -1182,6 +1188,8 @@ public final class RecipeProcess {
                     if (bucket == null) {
                         if (!budget.take()) return false;
                         bucket = buckets.next();
+                        if (bucket.size() > 1 && bucket.getFirst().type() == RecipeRequirements.NETWORK)
+                            NetworkRecipeWork.combineRoots(bucket);
                         bucketCursor = 0;
                     }
                     while (bucketCursor < bucket.size()) {
@@ -1191,8 +1199,7 @@ public final class RecipeProcess {
                     bucket = null;
                 }
                 if (!budget.take()) return false;
-                process = new RecipeProcess(owner, recipe, seed, tuning, null,
-                    sorted);
+                process = new RecipeProcess(owner, recipe, seed, tuning, null, sorted);
                 phase = 4;
             }
             return true;

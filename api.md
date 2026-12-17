@@ -273,7 +273,25 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `ResearchResourceFormula.builder().constant(type, total)` / `.affine(type, base, slope)` 定义网络资源总量，`.perTick(type, limit)` / `.affinePerTick(type, base, slope)` 按单站每 tick 用量定义，并乘研究时间 T 换算为总量。等级增长使用 `目标等级 - 阶段首级`，数量为 double；同一资源重复添加及混用总量/tick 定义会相加。`ResearchLevelStage.resourceDemandForLevel(int level)` 返回合计总量，`resourceLimitsForLevel(int level)` 返回合计总量除以 T 的单站限制，均校验等级属于本阶段。实际网络增量同时受该限制、研究站自身 `rates`、可用网络量及剩余需求约束。公式直接借用 builder 完成的 Map，交付后必须停止修改；总览不显示“单站上限”文案，业务公式与研究站速率接口仍保留。普通研究完成时对当时的全体队员写个人等级，队伍按当前成员最高等级聚合。`DATABASE_AND_ITEM` 可写入数据库或下载成物品；`ITEM_ONLY` 仅改变交付方式，不改变等级归属。
 
-计算网络资源由使用方实现并复用 `NetworkResourceType` 单例，不需要资源注册，库没有默认资源。提供资源的物品实现 `NetworkComputerComponent`；已有显式物品适配仍可用组件注册事件，但登记适配不会使普通物品符合默认运算仓的插入条件。物品接口定义优先于适配表。机器用 `MachineOwnership` 保存所有者，`MachineNetworkDevice` 声明角色，`NetworkRecipeWork` 处理研究和数值需求。
+计算网络资源由使用方实现并复用 `NetworkResourceType` 单例，无需注册资源。提供资源的物品实现 `NetworkComputerComponent`。登记物品适配不会使普通物品符合默认运算仓的插入条件。物品接口定义优先于适配表。
+
+在 `RecipeBuilder` 或 `RecipePool` 上直接声明活动数据库的最低研究等级和每个工作单位的网络资源消耗。下例中，整个池要求一级研究和 8 单位算力，单条配方将要求提高到二级和 12 单位。
+
+```java
+var recipe = RecipeBuilder.from(baseRecipe)
+    .requireResearch(researchId, 2)
+    .requireNetworkResource(COMPUTE, 4)
+    .build();
+RecipePool pool = new DefaultRecipePool(poolId, titleKey, List.of(recipe))
+    .requireResearch(researchId, 1)
+    .requireNetworkResource(COMPUTE, 8);
+```
+
+必须注册返回的池，并用最终的 `pool.recipes()` 绑定版本和保存编解码器。后续追加的配方也继承池条件。批量声明可用 `builder.networkRequirements(demands)`、`pool.withNetworkRequirements(demands)` 或 `RecipeConfiguration.builder().networkRequirements(demands)`，其中 `demands` 由 `NetworkWorkRequirements.builder()` 构建。需要指定需求 ID 时使用 `NetworkRecipeWork.requirement(id, demands)`。
+
+同一研究取最高等级，同一资源单例的数量相加。PE 的默认 JEI 页面自动显示合并后的本地化研究名称、等级和资源用量。开始时检查额度，正时长配方每个成功运行的 tick 按实际工作量扣费，零时长配方在开始时扣费，结束时复核权限。
+
+有所有者的普通控制器在装配时根据声明的配方池自动接网。只给部分配方添加需求时，其余配方仍按机器原有联网规则运行。整机必须联网时使用 `requiresNetwork(true)`。动态选择声明范围外的池或在运行时首次引入网络需求时，应提前声明网络设备。只有机器级默认需求或目录扩展需要额外安装 `NetworkRecipeWork` 组件。
 
 默认 `NetworkCenterController(type, level, threadCapacity, energyPerTick)` 提供网络等级和线程额度；默认 `ResearchStationController(type, level, rates, energyPerTick)` 提供研究等级、各资源每 tick 推进速率及 FE 消耗。二者直接继承 `MachineInstance`，不安装配方工位或机器业务 tick。中心通过网络发布服务工作，研究站通过共享研究服务工作。构造网络中心时，未指定的线程额度和每 tick 耗能默认为 0。
 

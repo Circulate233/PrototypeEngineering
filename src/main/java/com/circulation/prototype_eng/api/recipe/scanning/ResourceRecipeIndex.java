@@ -126,7 +126,7 @@ public final class ResourceRecipeIndex implements RecipeCandidateIndex {
         var elements7 = recipe.orderedRequirements();
         for (int index7 = 0; index7 < elements7.size(); index7++) {
             var requirement = elements7.get(index7);
-            if (requirement.type() == RecipeRequirements.ENERGY) {
+            if (requirement.type() == RecipeRequirements.ENERGY || requirement.type() == RecipeRequirements.NETWORK) {
                 continue;
             }
             if (requirement.type() != RecipeRequirements.RESOURCES) return ObjectLists.emptyList();

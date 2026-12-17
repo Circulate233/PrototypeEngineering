@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.api.recipe.scanning;
 
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.recipe.CompositeRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
@@ -12,6 +13,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -38,6 +40,7 @@ public final class RecipeCatalog {
     private final Map<ResourceLocation, MachineRecipe> recipes;
     private final List<MachineRecipe> orderedRecipes;
     private final boolean stableFixedInputLowerBounds;
+    private final ObjectOpenHashSet<ResourceLocation> networkPools = new ObjectOpenHashSet<>();
     private final Reference2ObjectOpenHashMap<RecipePool, PoolMembers> members = new Reference2ObjectOpenHashMap<>();
     private final Reference2ObjectOpenHashMap<MachineRecipe, ObjectArrayList<RecipePool>> owners = new Reference2ObjectOpenHashMap<>();
     private final Reference2IntOpenHashMap<MachineRecipe> priority = new Reference2IntOpenHashMap<>();
@@ -51,10 +54,12 @@ public final class RecipeCatalog {
             if (knownPools.putIfAbsent(pool.id(), pool) != null)
                 throw new IllegalArgumentException("Duplicate catalog pool: " + pool.id());
             var poolRecipes = pool.recipes();
+            boolean network = false;
             var membership = new ReferenceOpenHashSet<MachineRecipe>(poolRecipes.size());
             var groups = new Object2ObjectOpenHashMap<ResourceLocation, List<MachineRecipe>>();
             for (int index = 0; index < poolRecipes.size(); index++) {
                 var recipe = poolRecipes.get(index);
+                if (!network && NetworkRecipeWork.usesNetwork(recipe)) network = true;
                 if (!membership.add(recipe))
                     throw new IllegalArgumentException("Duplicate recipe in pool: " + recipe.id());
                 var previous = canonical.putIfAbsent(recipe.id(), recipe);
@@ -65,6 +70,7 @@ public final class RecipeCatalog {
                 for (var group : recipe.recipeGroups())
                     groups.computeIfAbsent(group, _ -> new ObjectArrayList<>(6)).add(recipe);
             }
+            if (network) networkPools.add(pool.id());
             members.put(pool, new PoolMembers(poolRecipes, membership,
                 groups));
         }
@@ -81,6 +87,13 @@ public final class RecipeCatalog {
             }
         }
         stableFixedInputLowerBounds = stable;
+    }
+
+    public boolean usesNetwork(MachineType type) {
+        if (networkPools.isEmpty()) return false;
+        var ids = type.recipePoolIds();
+        for (int i = 0; i < ids.size(); i++) if (networkPools.contains(ids.get(i))) return true;
+        return false;
     }
 
     public List<RecipePool> pools() {

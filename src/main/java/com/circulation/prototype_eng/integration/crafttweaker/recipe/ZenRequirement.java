@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -27,6 +28,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
+import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkRequirements;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
@@ -82,6 +84,11 @@ public final class ZenRequirement {
     @ZenMethod
     public static ZenRequirement resources(String id, ZenResource[] inputs, ZenResource[] outputs) {
         return resources(id, new ResourceRequirement(ZenRecipeSupport.stacks(inputs), ZenRecipeSupport.stacks(outputs)));
+    }
+
+    @ZenMethod
+    public static ZenRequirement network(String id, ZenNetworkRequirements demands) {
+        return new ZenRequirement(NetworkRecipeWork.requirement(ZenRecipeSupport.id(id), demands.value()));
     }
 
     @ZenMethod

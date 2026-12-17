@@ -124,6 +124,12 @@ public final class NetworkRecipeExtensions {
         return snapshot().require(recipe);
     }
 
+    /** Display-only definitions such as computer input recipes may be outside the published catalog. */
+    public @Nullable NetworkWorkRequirements find(MachineRecipe recipe) {
+        var current = frozen;
+        return current == null ? null : current.requirements.get(recipe);
+    }
+
     /**
      * Adopts the table for the same concrete session that owns recipe directory publication.
      */
@@ -172,6 +178,9 @@ public final class NetworkRecipeExtensions {
 
     @SuppressWarnings("DataFlowIssue")
     private NetworkWorkRequirements configure(MachineRecipe recipe) {
+        var roots = recipe.executionRequirements();
+        for (int i = 0; i < roots.size(); i++) NetworkRecipeWork.inspect(roots.get(i), research);
+        if (configuration.isEmpty()) return NetworkWorkRequirements.EMPTY;
         Configuration state;
         synchronized (this) {
             state = configured.get(recipe);
@@ -192,6 +201,7 @@ public final class NetworkRecipeExtensions {
                 registration.extension.extend(recipe, builder);
             }
             var requirements = builder.build();
+            if (requirements.isEmpty()) requirements = NetworkWorkRequirements.EMPTY;
             requirements.validate(research);
             synchronized (this) {
                 state.requirements = requirements;

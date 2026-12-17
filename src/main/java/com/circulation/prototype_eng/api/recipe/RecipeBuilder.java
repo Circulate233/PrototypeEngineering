@@ -4,6 +4,9 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
+import com.circulation.prototype_eng.api.network.recipe.NetworkWorkRequirements;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
@@ -268,6 +271,36 @@ public final class RecipeBuilder {
         var replacement = RecipeRequirements.ENERGY.requirement(requirementId, updated);
         if (index < 0) requirements.add(replacement);
         else requirements.set(index, replacement);
+        return this;
+    }
+
+    public RecipeBuilder requireResearch(ResourceLocation researchId, int minimumLevel) {
+        return editNetwork(builder -> builder.research(researchId, minimumLevel));
+    }
+
+    public RecipeBuilder requireNetworkResource(NetworkResourceType resource, double amountPerWorkUnit) {
+        return editNetwork(builder -> builder.resource(resource, amountPerWorkUnit));
+    }
+
+    public RecipeBuilder networkRequirements(NetworkWorkRequirements demands) {
+        if (demands.isEmpty()) return this;
+        return editNetwork(builder -> builder.addAll(demands));
+    }
+
+    private RecipeBuilder editNetwork(Consumer<NetworkWorkRequirements.Builder> edit) {
+        var key = RecipeRequirements.NETWORK.id();
+        int index = findIndex(key);
+        var builder = NetworkWorkRequirements.builder();
+        if (index >= 0) {
+            var previous = requirements.get(index);
+            if (previous.type() != RecipeRequirements.NETWORK)
+                throw new IllegalArgumentException("Recipe requirement is not a network requirement: " + key);
+            builder.addAll(((NetworkRecipeWork.Binding) previous.payload()).requirements());
+        }
+        edit.accept(builder);
+        var updated = NetworkRecipeWork.requirement(key, builder.build());
+        if (index < 0) requirements.add(updated);
+        else requirements.set(index, updated);
         return this;
     }
 

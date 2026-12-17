@@ -18,7 +18,7 @@ public final class RecipeDefinitionIndex {
     private final Map<RequirementPath, RecipeRequirement<?>> requirements;
 
     public RecipeDefinitionIndex(MachineRecipe recipe) {
-        this(recipe.orderedRequirements());
+        this(recipe.executionRequirements());
     }
 
     public RecipeDefinitionIndex(RecipeProcess process) {

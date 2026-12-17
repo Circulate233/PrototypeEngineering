@@ -3,6 +3,9 @@ package com.circulation.prototype_eng.api.recipe;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
+import com.circulation.prototype_eng.api.network.recipe.NetworkWorkRequirements;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
@@ -30,6 +33,7 @@ import java.util.function.Consumer;
 public final class RecipeConfiguration {
     private final List<RecipeEventBinding<?>> events;
     private final List<RecipeRequirement<?>> requirements;
+    private final NetworkWorkRequirements network;
     private final List<GenericStack> auxiliaryInputs;
     private final boolean auxiliaryInputsSet;
     private final int durationTicks;
@@ -40,6 +44,7 @@ public final class RecipeConfiguration {
     private RecipeConfiguration(Builder builder) {
         events = List.copyOf(builder.events);
         requirements = new ObjectArrayList<>(builder.requirements);
+        network = builder.network;
         var ids = new ObjectOpenHashSet<ResourceLocation>(requirements.size());
         for (var requirement : requirements) {
             if (!ids.add(requirement.id()))
@@ -64,6 +69,7 @@ public final class RecipeConfiguration {
     RecipeConfiguration merge(RecipeConfiguration additional) {
         var merged = toBuilder();
         merged.requirements.addAll(additional.requirements);
+        merged.networkRequirements(additional.network);
         merged.events.addAll(additional.events);
         if (additional.auxiliaryInputsSet) merged.auxiliaryInputs(additional.auxiliaryInputs);
         if (additional.durationTicks >= 0) merged.durationTicks = additional.durationTicks;
@@ -76,6 +82,7 @@ public final class RecipeConfiguration {
     private Builder toBuilder() {
         var builder = new Builder();
         builder.requirements.addAll(requirements);
+        builder.network = network;
         builder.events.addAll(events);
         builder.auxiliaryInputs = auxiliaryInputs;
         builder.auxiliaryInputsSet = auxiliaryInputsSet;
@@ -87,9 +94,18 @@ public final class RecipeConfiguration {
     }
 
     List<RecipeRequirement<?>> materialize(ResourceLocation poolId) {
-        if (auxiliaryInputs.isEmpty()) return requirements;
-        var result = new ObjectArrayList<RecipeRequirement<?>>(requirements.size() + 1);
+        if (auxiliaryInputs.isEmpty() && network.isEmpty()) return requirements;
+        var result = new ObjectArrayList<RecipeRequirement<?>>(requirements.size() + 2);
         result.addAll(requirements);
+        if (!network.isEmpty()) {
+            var networkId = new ResourceLocation(poolId.getNamespace(), poolId.getPath() + "/pool_network_work");
+            for (var requirement : requirements) {
+                if (requirement.id().equals(networkId))
+                    throw new IllegalArgumentException("Common requirement conflicts with network work: " + networkId);
+            }
+            result.add(NetworkRecipeWork.requirement(networkId, network));
+        }
+        if (auxiliaryInputs.isEmpty()) return result;
         var auxiliaryId = new ResourceLocation(poolId.getNamespace(), poolId.getPath() + "/auxiliary_inputs");
         for (var requirement : requirements) {
             if (requirement.id().equals(auxiliaryId))
@@ -135,7 +151,8 @@ public final class RecipeConfiguration {
         for (var event : events) if (event.type().isAssignableFrom(RecipeCheckEvent.class)) return false;
         if (parallelismSelection != null && parallelismSelection != RecipeParallelismSelection.NONE) return false;
         for (var requirement : requirements) {
-            if (requirement.type() != RecipeRequirements.RESOURCES && requirement.type() != RecipeRequirements.ENERGY)
+            if (requirement.type() != RecipeRequirements.RESOURCES && requirement.type() != RecipeRequirements.ENERGY
+                && requirement.type() != RecipeRequirements.NETWORK)
                 return false;
         }
         return true;
@@ -144,6 +161,7 @@ public final class RecipeConfiguration {
     public static final class Builder {
         private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
         private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
+        private NetworkWorkRequirements network = NetworkWorkRequirements.EMPTY;
         private List<GenericStack> auxiliaryInputs = List.of();
         private boolean auxiliaryInputsSet;
         private int durationTicks = -1;
@@ -162,6 +180,21 @@ public final class RecipeConfiguration {
 
         public Builder addRequirement(RecipeRequirement<?> value) {
             requirements.add(Objects.requireNonNull(value, "Common recipe requirement"));
+            return this;
+        }
+
+        public Builder requireResearch(ResourceLocation researchId, int minimumLevel) {
+            network = NetworkWorkRequirements.builder().addAll(network).research(researchId, minimumLevel).build();
+            return this;
+        }
+
+        public Builder requireNetworkResource(NetworkResourceType resource, double amountPerWorkUnit) {
+            network = NetworkWorkRequirements.builder().addAll(network).resource(resource, amountPerWorkUnit).build();
+            return this;
+        }
+
+        public Builder networkRequirements(NetworkWorkRequirements demands) {
+            network = NetworkWorkRequirements.combined(network, demands);
             return this;
         }
 

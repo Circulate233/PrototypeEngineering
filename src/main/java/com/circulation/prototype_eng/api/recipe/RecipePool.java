@@ -5,6 +5,8 @@ import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
+import com.circulation.prototype_eng.api.network.recipe.NetworkWorkRequirements;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
@@ -39,6 +41,18 @@ public interface RecipePool {
 
     default RecipePool withRequirements(List<RecipeRequirement<?>> requirements) {
         return withConfiguration(RecipeConfiguration.builder().requirements(requirements).build());
+    }
+
+    default RecipePool requireResearch(ResourceLocation researchId, int minimumLevel) {
+        return withConfiguration(RecipeConfiguration.builder().requireResearch(researchId, minimumLevel).build());
+    }
+
+    default RecipePool requireNetworkResource(NetworkResourceType resource, double amountPerWorkUnit) {
+        return withConfiguration(RecipeConfiguration.builder().requireNetworkResource(resource, amountPerWorkUnit).build());
+    }
+
+    default RecipePool withNetworkRequirements(NetworkWorkRequirements demands) {
+        return withConfiguration(RecipeConfiguration.builder().networkRequirements(demands).build());
     }
 
     default RecipePool withAuxiliaryInputs(List<GenericStack> inputs) {

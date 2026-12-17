@@ -145,10 +145,8 @@ public final class SimpleRecipePool implements RecipePool {
         var replacement = new ResourceRequirement(inputs, resource.inputsPerTick(), resource.outputsPerTick(), resource.outputs(),
             resource.voidExcessOutputs(), resource.chance(), resource.randomOutputs(), resource.fuzzyInputs(),
             resource.dynamicInputs(), resource.inputAllocation());
-        var requirement = recipe.orderedRequirements().getFirst();
-        return new MachineRecipe(recipe.id(), recipe.durationTicks(),
-            List.of(RecipeRequirements.RESOURCES.requirement(requirement.id(), replacement)), recipe.recipeGroups(),
-            recipe.maxConcurrentThreads(), recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
+        var requirement = recipe.requirements().get(RecipeRequirements.RESOURCES).getFirst();
+        return RecipeBuilder.from(recipe).replaceRequirement(RecipeRequirements.RESOURCES.requirement(requirement.id(), replacement)).build();
     }
 
     private static ResourceRequirement resource(MachineRecipe recipe, List<GenericStack> auxiliary) {
@@ -217,8 +215,8 @@ public final class SimpleRecipePool implements RecipePool {
             return recipe;
         }
         if (auxiliaryInputs.isEmpty()) return recipe;
-        var requirements = recipe.orderedRequirements();
-        if (requirements.size() == 1
+        var requirements = recipe.requirements().get(RecipeRequirements.RESOURCES);
+        if (requirements != null && requirements.size() == 1
             && requirements.getFirst().payload() instanceof ResourceRequirement resource && resource.inputs().size() != 1) {
             resource(recipe, auxiliaryInputs);
             return recipe;
@@ -259,7 +257,7 @@ public final class SimpleRecipePool implements RecipePool {
             if (requirement.type() == RecipeRequirements.SELECTIVE || requirement.type() == RecipeRequirements.CHECKPOINT)
                 throw new IllegalArgumentException("Single-input recipes require flat START inputs: " + recipe.id());
             if (requirement.type() != RecipeRequirements.RESOURCES) {
-                fixed &= requirement.type() == RecipeRequirements.ENERGY;
+                fixed &= requirement.type() == RecipeRequirements.ENERGY || requirement.type() == RecipeRequirements.NETWORK;
                 continue;
             }
             var resources = (ResourceRequirement) requirement.payload();
@@ -354,8 +352,10 @@ public final class SimpleRecipePool implements RecipePool {
         }
 
         private static ResourceRequirement resource(MachineRecipe recipe, int inputCount) {
-            var requirements = recipe.orderedRequirements();
-            if (requirements.size() != 1 || requirements.getFirst().type() != RecipeRequirements.RESOURCES
+            var types = recipe.requirements();
+            var requirements = types.get(RecipeRequirements.RESOURCES);
+            if (requirements == null || requirements.size() != 1
+                || types.size() != (types.containsKey(RecipeRequirements.NETWORK) ? 2 : 1)
                 || !(requirements.getFirst().payload() instanceof ResourceRequirement resource)
                 || resource.inputs().size() != inputCount
                 || !resource.inputsPerTick().isEmpty() || !resource.outputsPerTick().isEmpty()

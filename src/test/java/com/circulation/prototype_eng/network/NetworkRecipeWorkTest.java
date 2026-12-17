@@ -31,6 +31,7 @@ import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifie
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -134,6 +135,40 @@ class NetworkRecipeWorkTest {
 
     private static ResourceLocation id(String name) {
         return new ResourceLocation("network_work_test", name);
+    }
+
+    @Test
+    void poolAndRecipeDemandsShareOneReservationAndAppendedRecipesInheritThePool() {
+        try (var fixture = new Fixture(1, 30, false)) {
+            var type = type("direct").component(fixture.ownership).component(fixture.workerRole).build();
+            var assembly = MachineAssembly.builder(type, "direct-v1").component(fixture.ownership, MachineOwnership.CODEC)
+                .recreated(fixture.workerRole).build();
+            var worker = fixture.attach(assembly.create(fixture.host(type.id()), new MachineLifecycleRegistry()));
+            var compute = ComputingResourceFixtures.COMPUTE;
+            var recipe = RecipeBuilder.from(fixture.normal).requireResearch(id("gate"), 2).requireNetworkResource(compute, 4).build();
+            var pool = new DefaultRecipePool(id("direct_pool"), "network_work_test.recipes", List.of(recipe))
+                .requireResearch(id("gate"), 1).requireNetworkResource(compute, 8);
+            var prepared = pool.recipes().getFirst();
+            var appended = pool.prepareRecipe(fixture.fast);
+            var frozen = pool.freeze(List.of(prepared, appended), List.of(type));
+            var process = fixture.process(worker, frozen.recipes().getFirst(), 2);
+            fixture.player.completeAtLeast(id("gate"), 1);
+            var storage = fixture.storage(fixture.primaryDataCenter);
+            storage.downloadResearch(id("gate"), 1, fixture.cloud());
+            fixture.refresh();
+            assertInstanceOf(ProcessResult.Blocked.class, process.tick());
+            assertEquals(30, fixture.permit(worker).availableResources().getDouble(compute));
+            fixture.player.completeAtLeast(id("gate"), 2);
+            storage.synchronizeLoopingResearch(fixture.cloud());
+            fixture.refresh();
+            assertSame(ProcessResult.SUCCESS, process.tick());
+            assertEquals(6, fixture.permit(worker).availableResources().getDouble(compute));
+            var next = fixture.process(worker, frozen.prepareRecipe(appended), 1);
+            assertInstanceOf(ProcessResult.Blocked.class, next.tick());
+            fixture.nextTick();
+            assertSame(ProcessResult.SUCCESS, next.tick());
+            assertEquals(22, fixture.permit(worker).availableResources().getDouble(compute));
+        }
     }
 
     @Test

@@ -184,6 +184,7 @@ public final class ServerTaskSchedulers {
         }
 
         private static boolean networkMachine(MachineInstance machine) {
+            if (machine.hasNetworkRecipes()) return true;
             var elements1 = machine.components().assemblyBindings();
             for (int index1 = 0; index1 < elements1.size(); index1++) {
                 var binding = elements1.get(index1);

@@ -112,7 +112,7 @@ MachineType.create("example:controller", "machine.example.controller", "example:
 
 普通 `Builder.create/from` 和模组导入回调共用同一编辑 API。`addInput/addOutput/addInputPerTick/addOutputPerTick(id, Resource)` 追加材料；`removeInput/removeOutput/removeInputPerTick/removeOutputPerTick(id, index)` 删除一个逻辑槽；`clearInputs/clearOutputs(id)` 或无参版本清空指定或全部顶层材料。`energy(id, input, inputPerTick, outputPerTick, output)` 修改四阶段 FE。`requirement(id)` 查询需求快照，`replaceRequirement/removeRequirement` 替换或删除整项需求。可用 `isResource/isEnergy` 判断类型，`inputCount/outputCount/inputCandidates(index)/output(index)` 查看材料，`inputsPerTick/outputsPerTick` 查看 TICK 材料，`energyInput/energyInputPerTick/energyOutputPerTick/energyOutput` 查看 FE。索引从零开始，模糊或动态输入按整组删除，动态展示候选不代表实际可匹配资源。编辑保留未改方向、概率、来源分配及事件，缺失需求或错误类型明确报错。完整行为与脚本见[普通配方编辑](docs/api/recipe-imports.md#编辑普通配方)。
 
-`Pool.create(id, titleKey, recipes)` 创建普通池，适用于有多个输入、FE、逐 tick IO 或复杂输出的配方。`Pool.simple(...)` 建立只有一个固定开始输入的索引池，结束输出数量不限；输入以外的需求不能放入该池。`Pool.combine(...)` 把多个池组成一个机器扫描入口，保留每个子池的匹配规则，但不会自动注册子池。
+`Pool.create(id, titleKey, recipes)` 创建普通池，适用于有多个输入、FE、逐 tick IO 或复杂输出的配方。`Pool.simple(...)` 建立只有一个固定开始输入的索引池，允许任意数量的固定结束输出及研究和网络资源需求。`Pool.combine(...)` 把多个池组成一个机器扫描入口，保留每个子池的匹配规则，但不会自动注册子池。
 
 所有池均可调用 `.auxiliaryInputs(Resource[])` 设置整池公共 START 辅助输入。例如 `Pool.simple("example:washing", "pool.example.washing", recipes).auxiliaryInputs([Resource.fluid(<liquid:water>, 1)])` 为每份配方增加 1 mB 水，N 并行按 N 倍支付。材料类型、数量、倍率、来源分配、缺料与事务处理均沿普通固定输入，主辅同键累加。普通材料配置保留原候选策略，单输入池仍只看原主输入。方法返回新池，重复设置替换列表，传 `[]` 清除，必须使用返回值注册。新池自动把原 codec 重绑到完整配方，保留 revision、自定义组件、overlay 和校验函数；更改需求后必须更新 revision，按准确配方对象登记的行为须使用新池实际配方。
 
@@ -407,7 +407,22 @@ Events.onDevice(function(event as DeviceEvent) {
 
 ## 普通配方的网络要求
 
-`NetworkRequirements.create().research(id, minimumLevel)` 添加当前活动数据库的研究门槛，`.resource(resource, amountPerWorkUnit)` 添加每个有效工作单位的数值消耗。`.bind(recipe, priority)` 绑定准确的 Recipe 对象，重新创建相同 ID 的配方也需要重新绑定；定义后禁止再修改该需求对象。正时长配方在成功 TICK 消耗，零时长配方在 START 消耗，END 重新核对权限。临时失去网络条件会等待，保留进度。
+`Builder` 和 `Pool` 均可直接调用 `.requireResearch(id, minimumLevel)` 和 `.requireNetworkResource(resource, amountPerWorkUnit)`。前者检查活动数据库内的研究等级，后者声明单并行每个工作单位的网络资源消耗。池方法返回新池，必须使用返回值注册。池内已有和后续追加的配方都会继承条件。
+
+```zenscript
+val recipe = Builder.from(baseRecipe)
+    .requireResearch("example:automation", 2)
+    .requireNetworkResource(compute, 4.0)
+    .build("v2");
+Pool.create("example:processing", "pool.example.processing", [recipe])
+    .requireResearch("example:automation", 1)
+    .requireNetworkResource(compute, 8.0)
+    .register();
+```
+
+同一研究取最高等级，同一资源累加。上例的 JEI 页面会自动显示二级研究的本地化名称和 12 单位资源需求。正时长配方每个成功运行的 tick 按实际工作量消耗，零时长配方在开始时消耗，结束时复核权限。临时失去网络条件会等待并保留进度。
+
+批量需求可用 `NetworkRequirements.create().research(id, minimumLevel).resource(resource, amountPerWorkUnit)` 构建，再传给 `builder.networkRequirements(demands)`、`pool.networkRequirements(demands)` 或 `Requirement.network(id, demands)`。提交后禁止继续修改该需求对象。`demands.bind(recipe, priority)` 仅供目录扩展使用，绑定具体的配方对象，替换后必须重新绑定。
 
 `NetworkRecipes.register(priority, callback)` 在目录发布时追加要求，数值小的优先，同优先级保持注册顺序。回调参数为 `(NetworkRecipeContext, NetworkRequirements)`；上下文提供 `id/durationTicks/maxConcurrentThreads/requirements`，以及 `matches(recipe)` 和 `inGroup(groupId)`。它处理配方声明，不读取运行机器。
 

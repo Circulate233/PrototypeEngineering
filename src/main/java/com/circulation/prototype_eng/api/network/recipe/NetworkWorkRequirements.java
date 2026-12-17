@@ -28,12 +28,13 @@ public final class NetworkWorkRequirements {
         return new Builder();
     }
 
-    /**
-     * Numeric demands are summed exactly before scaling; a failed sum never returns a partial vector.
-     */
+    public boolean isEmpty() {
+        return research.isEmpty() && resources.isEmpty();
+    }
+
     public static NetworkWorkRequirements combined(NetworkWorkRequirements defaults, NetworkWorkRequirements recipe) {
-        if (defaults.research.isEmpty() && defaults.resources.isEmpty()) return recipe;
-        if (recipe.research.isEmpty() && recipe.resources.isEmpty()) return defaults;
+        if (defaults.isEmpty()) return recipe;
+        if (recipe.isEmpty()) return defaults;
         return builder().addAll(defaults).addAll(recipe).build();
     }
 
@@ -92,8 +93,8 @@ public final class NetworkWorkRequirements {
      * Add-only loading context. Do not retain callback builders or modify them after build().
      */
     public static final class Builder {
-        private final Object2IntOpenHashMap<ResourceLocation> research = new Object2IntOpenHashMap<>();
-        private final Reference2DoubleOpenHashMap<NetworkResourceType> resources = new Reference2DoubleOpenHashMap<>();
+        private final Object2IntOpenHashMap<ResourceLocation> research = new Object2IntOpenHashMap<>(1);
+        private final Reference2DoubleOpenHashMap<NetworkResourceType> resources = new Reference2DoubleOpenHashMap<>(1);
 
         private Builder() {
         }

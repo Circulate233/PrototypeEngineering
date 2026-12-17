@@ -1,8 +1,10 @@
 package com.circulation.prototype_eng.api.recipe;
 
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementType;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeParallelismSelection;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -32,6 +34,7 @@ public final class MachineRecipe {
     private final Set<ResourceLocation> recipeGroups;
     private final Map<RecipeRequirementType<?>, List<RecipeRequirement<?>>> requirements;
     private final List<RecipeRequirement<?>> orderedRequirements;
+    private final List<RecipeRequirement<?>> executionRequirements;
     private final int maxConcurrentThreads;
     private final RecipeParallelismSelection parallelismSelection;
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements) {
@@ -99,6 +102,12 @@ public final class MachineRecipe {
             grouped.computeIfAbsent(requirement.type(), ignored -> new ObjectArrayList<>(6)).add(requirement);
         }
         this.requirements = grouped;
+        var network = grouped.get(RecipeRequirements.NETWORK);
+        if (network != null && network.size() > 1) {
+            var combined = new ObjectArrayList<>(sorted);
+            NetworkRecipeWork.combineRoots(combined);
+            executionRequirements = combined;
+        } else executionRequirements = sorted;
     }
 
     public List<RecipeEventBinding<?>> events() {
@@ -138,6 +147,11 @@ public final class MachineRecipe {
 
     public List<RecipeRequirement<?>> orderedRequirements() {
         return orderedRequirements;
+    }
+
+    /** Pool editing retains individual declaration identities; execution and JEI share the combined demand. */
+    public List<RecipeRequirement<?>> executionRequirements() {
+        return executionRequirements;
     }
 
     public int maxConcurrentThreads() {

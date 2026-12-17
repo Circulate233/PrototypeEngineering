@@ -25,6 +25,8 @@ import com.circulation.prototype_eng.api.registration.DefinitionRegistrations;
 import com.circulation.prototype_eng.integration.crafttweaker.jei.ClientJeiDeclarations;
 import com.circulation.prototype_eng.integration.crafttweaker.jei.ZenJeiOptions;
 import com.circulation.prototype_eng.integration.crafttweaker.jei.ZenJeiPage;
+import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkRequirements;
+import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputingResource;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -184,6 +186,21 @@ public class ZenRecipePool {
     @ZenMethod
     public ZenRecipePool requirements(ZenRequirement[] requirements) {
         return transformed(value.withRequirements(ZenRecipeSupport.requirements(requirements)));
+    }
+
+    @ZenMethod
+    public ZenRecipePool requireResearch(String researchId, int minimumLevel) {
+        return transformed(value.requireResearch(ZenRecipeSupport.id(researchId), minimumLevel));
+    }
+
+    @ZenMethod
+    public ZenRecipePool requireNetworkResource(ZenComputingResource resource, double amountPerWorkUnit) {
+        return transformed(value.requireNetworkResource(resource.value(), amountPerWorkUnit));
+    }
+
+    @ZenMethod
+    public ZenRecipePool networkRequirements(ZenNetworkRequirements demands) {
+        return transformed(value.withNetworkRequirements(demands.value()));
     }
 
     @ZenMethod

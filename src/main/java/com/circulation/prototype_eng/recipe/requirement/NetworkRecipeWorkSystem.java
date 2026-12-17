@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.recipe.requirement;
 
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.network.MachineNetworkDevice;
 import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
@@ -22,7 +23,8 @@ import java.util.List;
 public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<NetworkRecipeWork.Binding> {
     private static RequirementTransaction acquire(RecipeProcess process, NetworkRecipeWork.Binding binding,
                                                   boolean occupying, boolean checkCapacity) {
-        var device = process.owner().components().get(binding.device());
+        var device = binding.device() == MachineNetworkDevice.DEFAULT
+            ? process.owner().networkDevice() : process.owner().components().get(binding.device());
         var permit = device == null ? null : device.workPermit();
         if (permit == null) {
             return rejected(RecipeText.NetworkUnavailable.blocked());

@@ -215,6 +215,11 @@ public final class RecipeScanner {
         return stablePipeline && (source == null ? catalog : source.snapshot().catalog()).supportsStableFixedInputLowerBounds();
     }
 
+    public boolean usesNetwork() {
+        var type = host.owner().type();
+        return type != null && catalog.usesNetwork(type);
+    }
+
     /**
      * Decorates the owner's exact creation pipeline before binding/scanning. The decorator must
      * retain cooperative creation and candidate identity. An explicit lower-bound assertion can

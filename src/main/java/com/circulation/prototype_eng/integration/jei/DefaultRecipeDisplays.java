@@ -3,6 +3,9 @@ package com.circulation.prototype_eng.integration.jei;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.RecipeJeiDisplays;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeExtensions;
+import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
+import com.circulation.prototype_eng.api.network.recipe.NetworkWorkRequirements;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
@@ -16,6 +19,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
+import com.circulation.prototype_eng.client.research.ClientResearchContents;
 import com.circulation.prototype_eng.localization.JeiText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -36,12 +40,34 @@ public class DefaultRecipeDisplays {
     public static JeiRecipeDisplay describe(MachineRecipe recipe, RecipeJeiDisplays extensions) {
         var display = new JeiRecipeDisplay.Builder();
         display.information(of(JeiText.Duration, recipe.durationTicks(), recipe.durationTicks() / 20.0));
-        var elements6 = recipe.orderedRequirements();
-        for (int index6 = 0; index6 < elements6.size(); index6++) {
-            var requirement = elements6.get(index6);
-            describe(recipe, requirement, display, extensions);
+        var demands = NetworkRecipeExtensions.INSTANCE.find(recipe);
+        var requirements = recipe.executionRequirements();
+        for (int i = 0; i < requirements.size(); i++) {
+            var requirement = requirements.get(i);
+            if (requirement.type() == RecipeRequirements.NETWORK) {
+                if (!extensions.describeCustom(recipe, requirement, display)) {
+                    var declared = ((NetworkRecipeWork.Binding) requirement.payload()).requirements();
+                    demands = demands == null ? declared : NetworkWorkRequirements.combined(demands, declared);
+                }
+            } else {
+                describe(recipe, requirement, display, extensions);
+            }
         }
+        if (demands != null && !demands.isEmpty()) network(demands, display);
         return display.build();
+    }
+
+    private static void network(NetworkWorkRequirements demands, JeiRecipeDisplay.Builder display) {
+        for (var entry : demands.researchRequirements().object2IntEntrySet()) {
+            var name = ClientResearchContents.name(entry.getKey());
+            int level = entry.getIntValue();
+            display.information(level == 1 ? of(JeiText.ResearchRequired, name)
+                : of(JeiText.ResearchLevelRequired, name, level));
+        }
+        for (var entry : demands.resources().reference2DoubleEntrySet()) {
+            var resource = entry.getKey();
+            display.information(of(JeiText.NetworkResourceRequired, resource.displayName(), resource.format(entry.getDoubleValue())));
+        }
     }
 
     private static void describe(MachineRecipe recipe, RecipeRequirement<?> requirement,
@@ -74,6 +100,8 @@ public class DefaultRecipeDisplays {
             }
         } else if (requirement.type() == RecipeRequirements.ENERGY) {
             energy((EnergyRequirement) requirement.payload(), display, inputStage);
+        } else if (requirement.payload() instanceof NetworkRecipeWork.Binding binding) {
+            network(binding.requirements(), display);
         } else if (requirement.type() == RecipeRequirements.CONDITION && requirement.payload() instanceof EnvironmentConditions.Declared condition) {
             display.environment(condition.description());
         } else if (requirement.type() == AstralRequirements.STARLIGHT) {

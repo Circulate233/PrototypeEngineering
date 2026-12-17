@@ -313,7 +313,8 @@ public final class MachineAssembly {
     }
 
     private void supplementDefaults(MachineInstance machine) {
-        if (machine.requiresNetwork() && machine.networkDevice() == null) {
+        if (machine.networkDevice() == null && (machine.requiresNetwork()
+            || machine.hasNetworkRecipes() && machine.components().get(MachineOwnership.TYPE) != null)) {
             if (machine.components().get(MachineOwnership.TYPE) == null)
                 createBinding(machine, require(MachineOwnership.TYPE));
             createBinding(machine, require(MachineNetworkDevice.DEFAULT));

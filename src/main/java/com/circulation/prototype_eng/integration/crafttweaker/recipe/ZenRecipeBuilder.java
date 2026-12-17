@@ -11,6 +11,8 @@ import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeTickEvent;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkRequirements;
+import com.circulation.prototype_eng.integration.crafttweaker.resource.ZenComputingResource;
 import crafttweaker.annotations.ZenRegister;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
@@ -97,6 +99,24 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
     @ZenMethod
     public ZenRecipeBuilder removeRequirement(String id) {
         value.removeRequirement(ZenRecipeSupport.id(id));
+        return this;
+    }
+
+    @ZenMethod
+    public ZenRecipeBuilder requireResearch(String researchId, int minimumLevel) {
+        value.requireResearch(ZenRecipeSupport.id(researchId), minimumLevel);
+        return this;
+    }
+
+    @ZenMethod
+    public ZenRecipeBuilder requireNetworkResource(ZenComputingResource resource, double amountPerWorkUnit) {
+        value.requireNetworkResource(resource.value(), amountPerWorkUnit);
+        return this;
+    }
+
+    @ZenMethod
+    public ZenRecipeBuilder networkRequirements(ZenNetworkRequirements demands) {
+        value.networkRequirements(demands.value());
         return this;
     }
 
