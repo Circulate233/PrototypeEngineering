@@ -133,3 +133,5 @@ researches 可以包含其他命名空间的已注册研究，layout 支持 auto
 研究配置目录为 `config/prototype_eng/research_content/`。基础内容位于 `data/<namespace>/<研究路径>.json`，翻译位于 `<语言>/<namespace>/<研究路径>.json`，分页位于 `data/<分页ID>.json`。对象按字段合并，数组整体替换。编辑器将修改写到配置目录，删除覆盖文件后重载即可恢复模组内容。
 
 `/pe research reload` 重新读取模组和配置目录中的研究内容，失败时保留原目录。客户端翻译通过资源重载刷新。
+
+结构和研究文件可替换为同名 BIN，导出指令、离线工具和覆盖规则见[二进制预编译](resource-compilation.md)。

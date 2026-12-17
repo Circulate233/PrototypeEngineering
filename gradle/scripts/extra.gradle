@@ -590,3 +590,5 @@ if (curseforgeProjectId != null && !curseforgeProjectId.toString().isBlank()) {
         logger.lifecycle("Applied CurseForge addon script: ${curseforgeAddon}")
     }
 }
+
+sourceSets.main.java.srcDir(rootProject.file('resource-compiler/src/main/java'))

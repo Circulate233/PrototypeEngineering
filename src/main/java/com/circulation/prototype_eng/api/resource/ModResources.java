@@ -1,4 +1,5 @@
 package com.circulation.prototype_eng.api.resource;
+import com.circulation.prototype_eng.resource.BinaryDocuments;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
@@ -7,6 +8,8 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.io.InputStream;
+import com.google.gson.JsonObject;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -35,7 +38,7 @@ public final class ModResources {
         this.roots = roots;
     }
 
-    private static void visitDirectory(Path root, String prefix, Visitor visitor) throws IOException {
+    private static void visitDirectory(Path root, String prefix, boolean binary, SourceVisitor visitor) throws IOException {
         var assets = root.resolve("assets");
         if (Files.notExists(assets)) return;
         var names = new ObjectArrayList<String>();
@@ -46,7 +49,7 @@ public final class ModResources {
                 Files.walkFileTree(directory, new SimpleFileVisitor<>() {
                     @Override
                     public @NotNull FileVisitResult visitFile(@NotNull Path file, @NotNull BasicFileAttributes attributes) {
-                        if (attributes.isRegularFile() && file.getFileName().toString().endsWith(".json"))
+                        if (attributes.isRegularFile() && (binary ? BinaryDocuments.supported(file.getFileName().toString()) : file.getFileName().toString().endsWith(".json")))
                             names.add(root.relativize(file).toString().replace('\\', '/'));
                         return FileVisitResult.CONTINUE;
                     }
@@ -56,28 +59,34 @@ public final class ModResources {
         names.sort(null);
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
-            try (var reader = Files.newBufferedReader(root.resolve(name), StandardCharsets.UTF_8)) {
-                visitor.read(root + "!/" + name, location(name), reader);
+            if (name.endsWith(".bin") && Files.exists(root.resolve(BinaryDocuments.stem(name) + ".json"))) continue;
+            try (var input = Files.newInputStream(root.resolve(name))) {
+                visitor.read(root + "!/" + name, location(name.endsWith(".bin") ? BinaryDocuments.stem(name) + ".json" : name), input);
+            } catch (IOException | RuntimeException failure) {
+                throw new IOException("Cannot read mod resource " + root + "!/" + name + ": " + failure.getMessage(), failure);
             }
         }
     }
 
-    private static void visitJar(Path root, String prefix, Visitor visitor) throws IOException {
+    private static void visitJar(Path root, String prefix, boolean binary, SourceVisitor visitor) throws IOException {
         try (var jar = new ZipFile(root.toFile())) {
             var names = new ObjectArrayList<String>();
             var entries = jar.entries();
             while (entries.hasMoreElements()) {
                 var entry = entries.nextElement();
                 String name = entry.getName();
-                if (entry.isDirectory() || !name.startsWith("assets/") || !name.endsWith(".json")) continue;
+                if (entry.isDirectory() || !name.startsWith("assets/") || !(binary ? BinaryDocuments.supported(name) : name.endsWith(".json"))) continue;
                 int namespaceEnd = name.indexOf('/', 7);
                 if (namespaceEnd != -1 && name.startsWith(prefix, namespaceEnd + 1)) names.add(name);
             }
             names.sort(null);
             for (int i = 0; i < names.size(); i++) {
                 String name = names.get(i);
-                try (var reader = new InputStreamReader(jar.getInputStream(jar.getEntry(name)), StandardCharsets.UTF_8)) {
-                    visitor.read(root + "!/" + name, location(name), reader);
+                if (name.endsWith(".bin") && jar.getEntry(BinaryDocuments.stem(name) + ".json") != null) continue;
+                try (var input = jar.getInputStream(jar.getEntry(name))) {
+                    visitor.read(root + "!/" + name, location(name.endsWith(".bin") ? BinaryDocuments.stem(name) + ".json" : name), input);
+                } catch (IOException | RuntimeException failure) {
+                    throw new IOException("Cannot read mod resource " + root + "!/" + name + ": " + failure.getMessage(), failure);
                 }
             }
         }
@@ -100,18 +109,42 @@ public final class ModResources {
      * Readers are valid during the callback only and are closed by the scanner.
      */
     public void visit(String directory, Visitor visitor) {
+        visitSources(directory, false, (source, location, input) ->
+            visitor.read(source, location, new InputStreamReader(input, StandardCharsets.UTF_8)));
+    }
+
+    public void visitStreams(String directory, SourceVisitor visitor) {
+        visitSources(directory, true, visitor);
+    }
+
+    public void visitDocuments(String directory, DocumentVisitor visitor) {
+        visitSources(directory, true, (source, location, input) ->
+            visitor.read(source, location, BinaryDocuments.read(source, input)));
+    }
+
+    private void visitSources(String directory, boolean binary, SourceVisitor visitor) {
         String prefix = ROOT + directory + "/";
         for (int i = 0; i < roots.size(); i++) {
             var root = roots.get(i);
             try {
-                if (Files.isDirectory(root)) visitDirectory(root, prefix, visitor);
-                else visitJar(root, prefix, visitor);
+                if (Files.isDirectory(root)) visitDirectory(root, prefix, binary, visitor);
+                else visitJar(root, prefix, binary, visitor);
             } catch (IOException | RuntimeException failure) {
                 String message = "Cannot discover mod resources at " + root + " / " + prefix + ": " + failure.getMessage();
                 LOGGER.log(System.Logger.Level.ERROR, message, failure);
                 throw new IllegalStateException(message, failure);
             }
         }
+    }
+
+    @FunctionalInterface
+    public interface SourceVisitor {
+        void read(String source, ResourceLocation location, InputStream input) throws IOException;
+    }
+
+    @FunctionalInterface
+    public interface DocumentVisitor {
+        void read(String source, ResourceLocation location, JsonObject document) throws IOException;
     }
 
     @FunctionalInterface

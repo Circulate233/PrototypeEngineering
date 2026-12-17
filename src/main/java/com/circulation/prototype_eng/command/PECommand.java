@@ -22,6 +22,7 @@ public final class PECommand extends CommandTreeBase {
         addSubcommand(new Group("research", CommandText.ResearchUsage.getTranslationKey(),
             new ResearchEditCommand(), new ResearchReloadCommand()));
         addSubcommand(new Group("structures", "structure.prototype_eng.ReloadUsage", new StructureReloadCommand()));
+        addSubcommand(new Group("resources", "/pe resources compile", new CompileResourcesCommand()));
         addSubcommand(new SchedulerCommand());
     }
 

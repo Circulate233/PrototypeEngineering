@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.structure.json;
 
 import ae2.api.orientation.BlockOrientation;
+import com.circulation.prototype_eng.resource.BinaryDocuments;
 import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
@@ -28,8 +29,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.StringReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
+import com.google.gson.*;
+import java.io.StringReader;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,7 +40,6 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -68,7 +70,7 @@ public final class StructureJsonLoader {
                 @Override
                 public @NotNull FileVisitResult visitFile(@NotNull Path file, @NotNull BasicFileAttributes attributes) {
                     if ((attributes.isRegularFile() || attributes.isSymbolicLink() && Files.isRegularFile(file))
-                        && file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json"))
+                        && BinaryDocuments.supported(file.getFileName().toString()))
                         files.add(directory.relativize(file).toString().replace('\\', '/'));
                     return FileVisitResult.CONTINUE;
                 }
@@ -76,8 +78,9 @@ public final class StructureJsonLoader {
             files.sort(Comparator.naturalOrder());
             for (int index8 = 0; index8 < files.size(); index8++) {
                 String source = files.get(index8);
-                try (var reader = Files.newBufferedReader(directory.resolve(source), StandardCharsets.UTF_8)) {
-                    add(definitions, StructureJsonParameters.read(source, reader));
+                if (source.endsWith(".bin") && Files.exists(directory.resolve(BinaryDocuments.stem(source) + ".json"))) continue;
+                try (var input = Files.newInputStream(directory.resolve(source))) {
+                    addData(definitions, readDefinition(source, input));
                 } catch (IOException failure) {
                     throw new StructureJsonException(source, "$", "Cannot read structure file", failure);
                 }
@@ -103,10 +106,13 @@ public final class StructureJsonLoader {
     }
 
     private static void add(Object2ObjectLinkedOpenHashMap<ResourceLocation, Data> definitions, StructureJsonParameters root) {
-        var definition = data(root);
+        addData(definitions, data(root));
+    }
+
+    private static void addData(Object2ObjectLinkedOpenHashMap<ResourceLocation, Data> definitions, Data definition) {
         var prior = definitions.putIfAbsent(definition.id, definition);
         if (prior != null)
-            throw root.at("id").error("Duplicate structure ID " + definition.id + "; first declared in " + prior.location.source());
+            throw definition.location.at("id").error("Duplicate structure ID " + definition.id + "; first declared in " + prior.location.source());
     }
 
     private static Data data(StructureJsonParameters root) {
@@ -238,7 +244,7 @@ public final class StructureJsonLoader {
                 try {
                     alternatives.add(blocks.resolveState(option.id, option.meta, option.nbt, option.properties));
                 } catch (RuntimeException failure) {
-                    StructureBlockFallback.report(option.location.at("blockId"), option.id, failure);
+                    StructureBlockFallback.report(option.location.atPatternIndex(index17).at("blockId"), option.id, failure);
                     alternatives.add(blocks.resolveState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
                 }
             }
@@ -306,7 +312,7 @@ public final class StructureJsonLoader {
      */
     public StructureJsonLoader withResources(ModResources resources) {
         var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
-        resources.visit("structures", (source, _, reader) -> add(combined, StructureJsonParameters.read(source, reader)));
+        resources.visitStreams("structures", (source, _, input) -> addData(combined, readDefinition(source, input)));
         if (combined.isEmpty()) return this;
         for (int i = 0; i < definitions.size(); i++) {
             var definition = definitions.get(i);
@@ -373,6 +379,53 @@ public final class StructureJsonLoader {
             ordered.add(resolved.get(definition.id));
         }
         return new StructureCatalog(ordered);
+    }
+
+    private static final int BINARY_MAGIC = com.circulation.prototype_eng.resource.StructureCompiler.MAGIC;
+
+    private static Data readDefinition(String source, InputStream stream) throws IOException {
+        if (!source.endsWith(".bin"))
+            return data(StructureJsonParameters.read(source, new InputStreamReader(stream, StandardCharsets.UTF_8)));
+        var input = new DataInputStream(new BufferedInputStream(stream));
+        if (input.readInt() != BINARY_MAGIC) throw new IOException("Unsupported compiled structure version: " + source);
+        var palette = data(StructureJsonParameters.fromDocument(source, BinaryDocuments.readEmbedded(input)));
+        int count = input.readInt();
+        if (count < 0) throw new IOException("Negative compiled structure cell count");
+        var cells = new ObjectArrayList<Cell>();
+        var seen = new com.circulation.prototype_eng.util.BlockPos2ObjectMap<Boolean>();
+        for (int i = 0; i < count; i++) {
+            var position = new BlockPos(input.readInt(), input.readInt(), input.readInt());
+            int index = input.readInt();
+            if (!BlockPos2ObjectMap.canPackY(position.getY()) || index < 0 || index >= palette.pattern.size())
+                throw new IOException("Invalid compiled structure coordinate or palette index: " + source);
+            if (seen.put(position, Boolean.TRUE) != null) throw new IOException("Duplicate compiled structure coordinate: " + position);
+            var entry = palette.pattern.get(index);
+            var specs = new ObjectArrayList<Spec>(entry.predicates.size());
+            for (var spec : entry.predicates)
+                specs.add(new Spec(spec.identifier.atPatternIndex(i), spec.parameters.atPatternIndex(i)));
+            cells.add(new Cell(position, entry.options, specs, entry.display));
+        }
+        if (input.read() != -1) throw new IOException("Trailing compiled structure data: " + source);
+        return new Data(palette.id, palette.translationKey, palette.type, palette.offset, palette.hide, cells,
+            palette.validators, palette.children, palette.min, palette.max, palette.sliceOffset, palette.location);
+    }
+
+    public static void compileDocument(String source, InputStream input, Path output) throws IOException {
+        if (!source.endsWith(".bin")) {
+            var root = StructureJsonParameters.read(source, new InputStreamReader(input, StandardCharsets.UTF_8));
+            data(root);
+            com.circulation.prototype_eng.resource.StructureCompiler.write(output, root.json());
+            return;
+        }
+        Files.createDirectories(output.getParent());
+        var temporary = Files.createTempFile(output.getParent(), ".pe-structure-", ".tmp");
+        try {
+            Files.copy(input, temporary, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try (var compiled = Files.newInputStream(temporary)) {
+                readDefinition(source, compiled);
+            }
+            Files.move(temporary, output, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
     }
 
     private record Data(ResourceLocation id, @Nullable String translationKey, String type, BlockPos offset,

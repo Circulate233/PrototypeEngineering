@@ -183,6 +183,10 @@ public class CommonProxy implements IGuiHandler {
         PacketRegistry.INSTANCE.freeze();
     }
 
+    public int compileResources(Path output) throws java.io.IOException {
+        return com.circulation.prototype_eng.api.resource.ResourceCompiler.export(configRoot, modResources, output);
+    }
+
     public final void serverAboutToStart(FMLServerAboutToStartEvent event) {
         ServerTaskSchedulers.start(event.getServer());
         try {

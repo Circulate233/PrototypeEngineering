@@ -6,6 +6,7 @@ import com.circulation.prototype_eng.api.research.content.ResearchContentLoadRes
 import com.circulation.prototype_eng.api.research.content.ResearchContentResources;
 import com.circulation.prototype_eng.api.research.content.ResearchPage;
 import com.google.gson.Gson;
+import com.circulation.prototype_eng.resource.BinaryDocuments;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -160,18 +161,17 @@ public final class ResearchContentLoader {
     }
 
     private static JsonObject read(Path path) {
-        try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            var data = GSON.fromJson(reader, JsonObject.class);
-            if (data == null) throw new IllegalArgumentException("Expected a JSON object");
-            return data;
+        try {
+            return BinaryDocuments.read(path);
         } catch (IOException | RuntimeException failure) {
             throw failed(path, failure);
         }
     }
 
     private static @Nullable JsonObject readEffective(Path configured, @Nullable JsonObject data) {
-        if (Files.exists(configured)) {
-            var override = read(configured);
+        var file = BinaryDocuments.effective(configured);
+        if (file.equals(configured) || Files.exists(file)) {
+            var override = read(file);
             if (data == null) data = override;
             else data = overlay(data, override);
         }
@@ -349,12 +349,12 @@ public final class ResearchContentLoader {
         var directory = root.resolve("data");
         var ids = new ObjectArrayList<>(resources.pageIds());
         if (Files.exists(directory)) {
-            try (var files = Files.newDirectoryStream(directory, "*.json")) {
+            try (var files = Files.newDirectoryStream(directory)) {
                 for (var file : files) {
                     if (!Files.isRegularFile(file)) continue;
                     String name = file.getFileName().toString();
-                    if (!name.endsWith(".json")) continue;
-                    ids.add(name.substring(0, name.length() - 5));
+                    if (!BinaryDocuments.supported(name)) continue;
+                    ids.add(BinaryDocuments.stem(name));
                 }
             } catch (IOException failure) {
                 throw failed(directory, failure);

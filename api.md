@@ -7,6 +7,7 @@
 | 机器与结构 | [注册机器](#创建能运行配方的机器) · [结构模板](#模板子结构与可变长度结构) · [模组资源与研究文件](docs/api/mod-resources.md) |
 | 配方 | [编写配方](#物料需求能源与配方) · [条件与事件](docs/api/recipes.md) · [线程选择](docs/api/recipe-execution-policy.md) |
 | 导入配方 | [创建与编辑](docs/api/recipe-imports.md) · [机器类型与回调参数](docs/api/machine-recipe-pools.md) |
+| 二进制资源 | [游戏内导出与离线预编译](docs/api/resource-compilation.md) |
 | 模组资源 | [植物魔法与 Mekanism](docs/api/botania-mana.md) · [神秘时代](docs/api/thaumcraft-essentia.md) · [血魔法](docs/api/blood-magic.md) · [星辉魔法](docs/api/astral-sorcery.md) |
 | 研究与网络 | [研究与计算网络](#研究与计算网络) · [网络设备事件](docs/api/network-events.md) · [计算机与运算仓](#计算机与运算仓) |
 | 界面与消息 | [机器界面](docs/api/machine-gui.md) · [TOP](docs/api/top-integration.md) · [文本组件](docs/api/text-components.md) · [自定义网络包](docs/api/script-packets.md) |

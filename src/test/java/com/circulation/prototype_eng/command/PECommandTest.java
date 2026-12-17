@@ -54,9 +54,15 @@ class PECommandTest {
             () -> command.execute(null, sender, new String[]{"builder", "reload"}));
         assertEquals("commands.generic.permission", builderDenied.getMessage());
 
+        var compileDenied = assertThrows(CommandException.class,
+            () -> command.execute(null, sender, new String[]{"resources", "compile"}));
+        assertEquals("commands.generic.permission", compileDenied.getMessage());
         sender.permission = 2;
         assertTrue(command.checkPermission(null, sender));
-        assertEquals(List.of("builder", "research", "scheduler", "structures"),
+        assertEquals(List.of("compile"), command.getTabCompletions(null, sender, new String[]{"resources", ""}, null));
+        assertThrows(WrongUsageException.class,
+            () -> command.execute(null, sender, new String[]{"resources", "compile", "extra"}));
+        assertEquals(List.of("builder", "research", "resources", "scheduler", "structures"),
             command.getTabCompletions(null, sender, new String[]{""}, null));
         assertEquals(List.of("budget", "reload"),
             command.getTabCompletions(null, sender, new String[]{"builder", ""}, null));

@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.api.research.content;
 
 import com.circulation.prototype_eng.api.resource.ModResources;
-import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
@@ -15,7 +14,6 @@ import java.util.regex.Pattern;
  */
 public final class ResearchContentResources {
     public static final ResearchContentResources EMPTY = new ResearchContentResources(ModResources.EMPTY);
-    private static final Gson GSON = new Gson();
     private static final Pattern LANGUAGE = Pattern.compile("[a-z0-9_]+");
     private static final Pattern PAGE = Pattern.compile("[a-z0-9_.-]+");
     private static ResearchContentResources current = EMPTY;
@@ -38,20 +36,13 @@ public final class ResearchContentResources {
 
     public static ResearchContentResources read(ModResources sources) {
         var result = new ResearchContentResources(sources);
-        sources.visit("research", (source, location, reader) -> {
+        sources.visitDocuments("research", (source, location, data) -> {
             String relative = location.getPath().substring((ModResources.ROOT + "research/").length());
             int separator = relative.indexOf('/');
             if (separator == -1)
                 throw new IllegalArgumentException(source + ": Expected a research language or pages directory");
             String language = relative.substring(0, separator);
             String id = relative.substring(separator + 1, relative.length() - 5);
-            JsonObject data;
-            try {
-                data = GSON.fromJson(reader, JsonObject.class);
-            } catch (RuntimeException failure) {
-                throw new IllegalArgumentException(source + ": Cannot parse research JSON", failure);
-            }
-            if (data == null) throw new IllegalArgumentException(source + ": Expected a JSON object");
             if (language.equals("pages")) {
                 if (!PAGE.matcher(id).matches() || id.equals(".") || id.equals(".."))
                     throw new IllegalArgumentException(source + ": Invalid research page ID: " + id);

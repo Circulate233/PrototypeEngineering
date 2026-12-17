@@ -2,7 +2,7 @@ package com.circulation.prototype_eng.client.research;
 
 import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.research.content.ResearchContentLoader;
-import com.google.gson.Gson;
+import com.circulation.prototype_eng.resource.BinaryDocuments;
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.client.resources.IResource;
@@ -12,15 +12,12 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
  * Client-thread cache shared by node names, details and the language editor.
  */
 public final class ClientResearchTranslations implements ResearchContentLoader.TranslationSource {
-    private static final Gson GSON = new Gson();
     private static final System.Logger LOGGER = System.getLogger("prototype_eng/research_content");
     private final IResourceManager resources;
     private final Object2ObjectOpenHashMap<String, Object2ObjectOpenHashMap<ResourceLocation, JsonObject>> languages = new Object2ObjectOpenHashMap<>();
@@ -43,7 +40,9 @@ public final class ClientResearchTranslations implements ResearchContentLoader.T
         if (cached.containsKey(id)) return cached.get(id);
         var location = new ResourceLocation(id.getNamespace(), ModResources.ROOT + "research/" + language + "/" + id.getPath() + ".json");
         try {
+            var binary = readPacks(new ResourceLocation(location.getNamespace(), BinaryDocuments.stem(location.getPath()) + ".bin"));
             var data = readPacks(location);
+            if (binary != null) data = data == null ? binary : ResearchContentLoader.overlay(binary, data);
             cached.put(id, data);
             return data;
         } catch (IOException | RuntimeException failure) {
@@ -67,7 +66,7 @@ public final class ClientResearchTranslations implements ResearchContentLoader.T
                 var resource = matches.get(i);
                 JsonObject data;
                 try {
-                    data = GSON.fromJson(new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8), JsonObject.class);
+                    data = BinaryDocuments.read(location.getPath(), resource.getInputStream());
                     if (data == null) throw new IllegalArgumentException("Expected a JSON object");
                 } catch (RuntimeException failure) {
                     throw new IllegalArgumentException("Invalid research translation in " + resource.getResourcePackName() + " / " + location, failure);

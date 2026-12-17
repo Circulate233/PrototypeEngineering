@@ -758,7 +758,7 @@ gui.prototype_eng.research_overview.RewardDisplayUnavailable=无法显示该奖�
 gui.prototype_eng.research_overview.ContentTarget=编辑目标
 commands.prototype_eng.research_reload.success=研究内容和分页已重新载入。
 commands.prototype_eng.research_reload.failed=研究内容重新载入失败，请查看服务端日志。
-commands.prototype_eng.pe.usage=/pe builder <reload|budget> | /pe research edit [玩家名] | /pe research reload | /pe structures reload | /pe scheduler <status|report|reload|metrics|strategy>
+commands.prototype_eng.pe.usage=/pe builder <reload|budget> | /pe research edit [玩家名] | /pe research reload | /pe structures reload | /pe scheduler <status|report|reload|metrics|strategy> | /pe resources compile
 commands.prototype_eng.pe.researchusage=/pe research edit [玩家名] | /pe research reload
 commands.prototype_eng.pe.builderusage=/pe builder reload | /pe builder budget <毫秒>
 commands.prototype_eng.pe.builderupdated=搭建与拆卸共用每刻 %s 毫秒，自下一次施工调度起生效。
@@ -851,3 +851,6 @@ recipe.prototype_eng.starlight.focus=输入仓须接收%s的星光束
 recipe.prototype_eng.starlight.night=需要星辉魔法判定为夜间
 recipe.prototype_eng.enderio.weather=当前世界已是目标天气，或机器未绑定世界
 jei.prototype_eng.starlight.amount=%s 点星能
+
+commands.prototype_eng.resources.compiled=已导出 %s 个二进制资源至 %s
+commands.prototype_eng.resources.compile_failed=资源编译失败，请查看日志。导出目录可能含有未完成的文件。

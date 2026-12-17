@@ -37,6 +37,21 @@ public final class StructureJsonParameters {
         this.value = value;
     }
 
+    public StructureJsonParameters atPatternIndex(int index) {
+        if (!path.startsWith("$.pattern[")) return this;
+        int end = path.indexOf(']');
+        return new StructureJsonParameters(source, "$.pattern[" + index + "]" + path.substring(end + 1), value);
+    }
+
+    public static StructureJsonParameters fromDocument(String source, JsonObject document) {
+        return new StructureJsonParameters(source, "$", document);
+    }
+
+    /** The returned document is borrowed read-only. */
+    public JsonObject json() {
+        return object();
+    }
+
     /**
      * The caller retains ownership of the supplied reader.
      */
