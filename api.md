@@ -666,3 +666,7 @@ ZS 示例由机器声明 [00_machine.zs](docs/api-examples/zs/00_machine.zs)、�
 中文名称见 [zh_cn.lang](docs/api-examples/zh_cn.lang)。Java addon 放入 `assets/example/lang/zh_cn.lang`；资源包也使用该路径，根目录必须有 `pack.mcmeta`，Minecraft 1.12.2 的 `pack_format` 为 3。缺少该文件会使语言资源不能按资源包正确加载。
 
 AE 原生物品文本通过 Text.item 创建，脚本可使用 CustomTexts.register 注册自定义文本类型，完整开放显示、JSON 和网络编解码回调。方法与示例见[ZS 文本组件](docs/api/text-components.md)。
+
+## 结构谓词复用
+
+`StructurePredicateRegistry.register(id, fields, factory)` 保持每个声明单独调用工厂的行为。工厂返回不可变谓词、显示结果固定且允许跨坐标共享时，可以使用 `registerReusable(id, fields, factory)`，让同一次结构解析复用由这些谓词组成的组合条件和显示结果。工厂应返回可共享的谓词实例。普通注册不参与此类复用，新的结构解析重新建立组合缓存。

@@ -1,20 +1,26 @@
 package com.circulation.prototype_eng.integration.jei;
 
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
+import com.circulation.prototype_eng.mixin.client.HeiRecipeRegistryAccessor;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import mezz.jei.api.recipe.IFocus;
 import mezz.jei.api.recipe.IIngredientType;
+import mezz.jei.api.recipe.IRecipeWrapper;
 import mezz.jei.config.Config;
 import mezz.jei.gui.recipes.RecipesGui;
+import mezz.jei.ingredients.IngredientInformation;
 import mezz.jei.recipes.RecipeRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The HEI 4.35.1 add/hide and tail-map contract, confined to this version-specific integration.
+ * HEI 4.35.1 registration and visibility checks.
  */
 @SideOnly(Side.CLIENT)
 final class HeiRecipeGeneration {
@@ -29,11 +35,14 @@ final class HeiRecipeGeneration {
      * Candidates are fresh objects: failed hidden objects must never be added again.
      */
     static <R> boolean install(Access<R> access, List<R> previous, List<R> next) {
+        return install(access, previous, next, () -> {});
+    }
+
+    static <R> boolean install(Access<R> access, List<R> previous, List<R> next, Runnable publish) {
         try {
             for (int index4 = 0; index4 < next.size(); index4++) {
                 var recipe = next.get(index4);
                 access.add(recipe);
-                // Equal material hashes legitimately overwrite the tail. Confirm each insertion immediately.
                 if (!access.confirmed(recipe, true)) {
                     hideAll(access, previous, next);
                     return false;
@@ -43,12 +52,10 @@ final class HeiRecipeGeneration {
                 var recipe = previous.get(index1);
                 access.hide(recipe);
             }
-            for (int index2 = 0; index2 < next.size(); index2++) {
-                var recipe = next.get(index2);
-                if (!access.confirmed(recipe, false)) {
-                    hideAll(access, previous, next);
-                    return false;
-                }
+            publish.run();
+            if (!access.confirmedAll(next)) {
+                hideAll(access, previous, next);
+                return false;
             }
             return true;
         } catch (RuntimeException | Error failure) {
@@ -93,6 +100,11 @@ final class HeiRecipeGeneration {
         void hide(R recipe);
 
         boolean confirmed(R recipe, boolean immediateTail);
+
+        default boolean confirmedAll(List<R> recipes) {
+            for (var recipe : recipes) if (!confirmed(recipe, false)) return false;
+            return true;
+        }
     }
 
     static final class NativeAccess implements Access<RecipePoolJeiRecipe> {
@@ -100,11 +112,6 @@ final class HeiRecipeGeneration {
 
         NativeAccess(RecipeRegistry registry) {
             this.registry = registry;
-        }
-
-        private static boolean containsRecipe(Iterable<?> candidates, RecipePoolJeiRecipe recipe) {
-            for (var candidate : candidates) if (candidate == recipe) return true;
-            return false;
         }
 
         @Override
@@ -120,24 +127,59 @@ final class HeiRecipeGeneration {
 
         @Override
         public boolean confirmed(RecipePoolJeiRecipe recipe, boolean immediateTail) {
-            var category = recipe.page();
-            if (registry.getRecipeCategory(category.getUid()) != category
-                || !containsRecipe(registry.getRecipeWrappers(category), recipe)) return false;
-            if (immediateTail && registry.getRecipeById(registry.getRecipeId(recipe), category) != recipe) return false;
-            var ingredients = registry.getIngredients(recipe);
-            return focuses(recipe, ingredients.getInputIngredients(), IFocus.Mode.INPUT)
-                && focuses(recipe, ingredients.getOutputIngredients(), IFocus.Mode.OUTPUT);
+            var ids = ((HeiRecipeRegistryAccessor) registry).prototype_eng$recipeIds();
+            if (!ids.containsKey(recipe)) return false;
+            return immediateTail
+                ? registry.getRecipeById(ids.getLong(recipe), recipe.page()) == recipe
+                : confirmedAll(List.of(recipe));
         }
 
-        @SuppressWarnings("rawtypes") // HEI's Ingredients exposes flattened maps with erased ingredient types.
-        private boolean focuses(RecipePoolJeiRecipe recipe, Map<IIngredientType, List> entries, IFocus.Mode mode) {
-            for (var ingredients : entries.values())
-                for (int index3 = 0; index3 < ingredients.size(); index3++) {
-                    Object ingredient = ingredients.get(index3);
-                    if (ingredient != null && !containsRecipe(registry.getRecipeWrappers(recipe.page(), registry.createFocus(mode, ingredient)), recipe))
-                        return false;
-                }
+        @Override
+        public boolean confirmedAll(List<RecipePoolJeiRecipe> recipes) {
+            var categories = new HashMap<String, List<RecipePoolJeiRecipe>>();
+            var focuses = new HashMap<FocusKey, FocusCheck>();
+            var nativeRegistry = (HeiRecipeRegistryAccessor) registry;
+            var ids = nativeRegistry.prototype_eng$recipeIds();
+            for (var recipe : recipes) {
+                var category = recipe.page();
+                if (!ids.containsKey(recipe) || registry.getRecipeCategory(category.getUid()) != category) return false;
+                categories.computeIfAbsent(category.getUid(), _ -> new ArrayList<>()).add(recipe);
+                var ingredients = registry.getIngredients(recipe);
+                collectFocuses(recipe, ingredients.getInputIngredients(), IFocus.Mode.INPUT, focuses);
+                collectFocuses(recipe, ingredients.getOutputIngredients(), IFocus.Mode.OUTPUT, focuses);
+            }
+            for (var group : categories.values()) {
+                var visible = new ReferenceOpenHashSet<IRecipeWrapper>(registry.getRecipeWrappers(group.getFirst().page()));
+                if (!visible.containsAll(group)) return false;
+            }
+            for (var entry : focuses.entrySet()) {
+                var check = entry.getValue();
+                var candidates = new ReferenceOpenHashSet<IRecipeWrapper>(registry.getRecipeWrappers(
+                    check.recipes.getFirst().page(), registry.createFocus(entry.getKey().mode, check.ingredient)));
+                if (!candidates.containsAll(check.recipes)) return false;
+            }
             return true;
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private void collectFocuses(RecipePoolJeiRecipe recipe, Map<IIngredientType, List> entries, IFocus.Mode mode,
+                                    Map<FocusKey, FocusCheck> groups) {
+            var ingredientRegistry = ((HeiRecipeRegistryAccessor) registry).prototype_eng$ingredientRegistry();
+            for (var ingredients : entries.values()) {
+                for (Object ingredient : ingredients) {
+                    if (ingredient == null) continue;
+                    var helper = ingredientRegistry.getIngredientHelper(ingredient);
+                    var keys = new ArrayList<String>(IngredientInformation.getUniqueIdsWithWildcard(helper, ingredient));
+                    var key = new FocusKey(recipe.page().getUid(), mode, keys);
+                    groups.computeIfAbsent(key, _ -> new FocusCheck(ingredient, new ArrayList<>())).recipes.add(recipe);
+                }
+            }
+        }
+
+        private record FocusKey(String category, IFocus.Mode mode, List<String> keys) {
+        }
+
+        private record FocusCheck(Object ingredient, List<RecipePoolJeiRecipe> recipes) {
         }
     }
 }

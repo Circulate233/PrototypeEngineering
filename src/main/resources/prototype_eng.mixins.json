@@ -9,6 +9,7 @@
     "client.TileEntityRendererDispatcherMachineMixin",
     "client.GuiContainerPreviewMixin",
     "client.ModRegistryRecipePoolPagesMixin",
+    "client.HeiRecipeRegistryAccessor",
     "client.HeiPreviewInputMixin"
   ],
   "injectors": {

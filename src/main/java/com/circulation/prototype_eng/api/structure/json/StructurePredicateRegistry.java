@@ -15,7 +15,19 @@ public final class StructurePredicateRegistry {
 
     public synchronized void register(ResourceLocation id, Set<String> parameterFields, StructurePredicateFactory factory) {
         if (frozen) throw new IllegalStateException("Predicate registrations are closed");
-        var registration = new Registration(parameterFields.toArray(String[]::new), factory);
+        register(id, parameterFields, factory, false);
+    }
+
+    /**
+     * The factory must return immutable predicates whose display and behavior can be shared across cells.
+     */
+    public synchronized void registerReusable(ResourceLocation id, Set<String> parameterFields, StructurePredicateFactory factory) {
+        if (frozen) throw new IllegalStateException("Predicate registrations are closed");
+        register(id, parameterFields, factory, true);
+    }
+
+    private void register(ResourceLocation id, Set<String> parameterFields, StructurePredicateFactory factory, boolean reusable) {
+        var registration = new Registration(parameterFields.toArray(String[]::new), factory, reusable);
         if (factories.putIfAbsent(id, registration) != null)
             throw new IllegalArgumentException("Duplicate structure predicate ID: " + id);
     }
@@ -40,6 +52,11 @@ public final class StructurePredicateRegistry {
         }
     }
 
-    private record Registration(String[] fields, StructurePredicateFactory factory) {
+    public synchronized boolean reusable(ResourceLocation id) {
+        var registration = factories.get(id);
+        return registration != null && registration.reusable;
+    }
+
+    private record Registration(String[] fields, StructurePredicateFactory factory, boolean reusable) {
     }
 }

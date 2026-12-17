@@ -73,6 +73,30 @@ class HeiRecipeGenerationTest {
         assertEquals(PatternRecipeTransfer.EventOutcome.PROCEED, PatternRecipeTransfer.dispatch(next::current, () -> false));
     }
 
+    @Test
+    void finalVisibilityIsCheckedAfterPagePublication() {
+        var previous = new Entry("previous", 0);
+        var next = new Entry("next", 0);
+        var protocol = new Protocol();
+        protocol.add(previous);
+        assertFalse(HeiRecipeGeneration.install(protocol, List.of(previous), List.of(next),
+            () -> protocol.focused.remove(next)));
+        assertTrue(protocol.hidden.containsAll(List.of(previous, next)));
+    }
+
+    @Test
+    void failingPagePublicationWithdrawsBothGenerations() {
+        var previous = new Entry("previous", 0);
+        var next = new Entry("next", 0);
+        var protocol = new Protocol();
+        protocol.add(previous);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+            () -> HeiRecipeGeneration.install(protocol, List.of(previous), List.of(next), () -> {
+                throw new IllegalStateException("page failure");
+            }));
+        assertTrue(protocol.hidden.containsAll(List.of(previous, next)));
+    }
+
     private record Entry(String name, long materialHash) {
     }
 

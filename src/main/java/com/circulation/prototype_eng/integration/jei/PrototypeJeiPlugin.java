@@ -4,6 +4,7 @@ import ae2.api.integrations.hei.IngredientConverters;
 import ae2.container.me.patternencode.ContainerPEATerm;
 import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
 import com.circulation.prototype_eng.PrototypeEngineering;
+import com.circulation.prototype_eng.mixin.client.HeiRecipeRegistryAccessor;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarationRegistrationEvent;
 import com.circulation.prototype_eng.api.client.jei.ClientRecipeDeclarations;
 import com.circulation.prototype_eng.api.client.jei.JeiBloodMagicIngredients;
@@ -79,6 +80,11 @@ public class PrototypeJeiPlugin implements IModPlugin {
     private static RecipeJeiDisplays.Snapshot registrationDescriptions;
     private static ComputerRecipeJeiRegistration computerRecipes;
     private static boolean pageDataCurrent;
+    @Nullable
+    private static RegisteredGeneration registeredGeneration;
+
+    private record RegisteredGeneration(Generation generation, IIngredientRegistry ingredients, long invalidation) {
+    }
     @Nullable
     private static Definitions localStaticBaseline;
     private static boolean declarationEventPosted;
@@ -206,26 +212,18 @@ public class PrototypeJeiPlugin implements IModPlugin {
             JeiRecipeInputs.reset();
             HeiRecipeGeneration.closeLayout(Minecraft.getMinecraft(), gui);
             var access = new HeiRecipeGeneration.NativeAccess(registry);
-            if (!HeiRecipeGeneration.install(access, previous == null ? List.of() : previous.wrappers, wrappers)) {
+            if (!HeiRecipeGeneration.install(access, previous == null ? List.of() : previous.wrappers, wrappers, () -> {
+                pageDataCurrent = false;
+                for (var update : updates) update.apply();
+                for (var update : updates) {
+                    if (update.page().pool() != update.pool())
+                        throw new IllegalStateException("JEI page did not install its prepared pool");
+                }
+            })) {
                 token.revoke();
                 if (invalidationEpoch == capturedInvalidation)
                     unreadyReason = "HEI did not confirm all category, focus and recipe ID mappings";
                 return status();
-            }
-            pageDataCurrent = false;
-            for (int index = 0; index < updates.size(); index++) {
-                var update = updates.get(index);
-                update.apply();
-            }
-            for (int index7 = 0; index7 < updates.size(); index7++) {
-                var update = updates.get(index7);
-                if (update.page().pool() != update.pool())
-                    throw new IllegalStateException("JEI page did not install its prepared pool");
-            }
-            for (int index8 = 0; index8 < wrappers.size(); index8++) {
-                var wrapper = wrappers.get(index8);
-                if (!access.confirmed(wrapper, false))
-                    throw new IllegalStateException("HEI category or focus mappings changed after page data installation");
             }
             var preparedGeneration = new Generation(snapshot, displays.frozenCopy(), descriptions, identities, wrappers, token);
             if (invalidationEpoch != capturedInvalidation || runtime != capturedRuntime || ingredients != capturedIngredients)
@@ -393,7 +391,6 @@ public class PrototypeJeiPlugin implements IModPlugin {
         }
 
         allDisplays.addAll(computerRecipes.displays());
-        // Finish the global identity audit before registering any pool's wrappers.
         var identities = JeiQueryIdentityIndex.capture(converters, registration.getIngredientRegistry(), allDisplays);
 
 
@@ -444,6 +441,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
         generation = new Generation(registrationSnapshot, displays.frozenCopy(), descriptions,
             identities, allWrappers, token);
         pageDataCurrent = true;
+        registeredGeneration = new RegisteredGeneration(generation, ingredients, invalidationEpoch);
         registerExternalCatalysts(registration);
     }
 
@@ -481,8 +479,35 @@ public class PrototypeJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime available) {
         requireClientOwner();
+        var registered = registeredGeneration;
+        registeredGeneration = null;
+        boolean initial = runtime == null && registered != null && registered.generation == generation
+            && registered.ingredients == ingredients && registered.invalidation == invalidationEpoch
+            && pageDataCurrent && generation.snapshot == registrationSnapshot
+            && registrationDisplays.sameProviders(generation.displays);
         runtime = available;
-        apply(registrationSnapshot, registrationDisplays);
+        if (initial && available.getRecipeRegistry() instanceof mezz.jei.recipes.RecipeRegistry registry
+            && available.getRecipesGui() instanceof RecipesGui) {
+            try {
+                if (((HeiRecipeRegistryAccessor) registry)
+                    .prototype_eng$ingredientRegistry() != registered.ingredients)
+                    throw new IllegalStateException("HEI ingredient registry changed after recipe registration");
+                boolean confirmed = new HeiRecipeGeneration.NativeAccess(registry).confirmedAll(registered.generation.wrappers);
+                if (runtime != available || generation != registered.generation
+                    || ingredients != registered.ingredients || invalidationEpoch != registered.invalidation) return;
+                if (confirmed) {
+                    generation.token.activate();
+                    unreadyReason = "";
+                } else {
+                    withdrawDefinitions("HEI did not confirm the initially registered recipe mappings");
+                }
+            } catch (RuntimeException | Error failure) {
+                PrototypeEngineering.LOGGER.error("Cannot activate registered JEI recipes", failure);
+                withdrawDefinitions("HEI initial recipe confirmation failed: " + failure);
+            }
+        } else {
+            apply(registrationSnapshot, registrationDisplays);
+        }
         if (generation != null && !generation.token.current()) withdrawDefinitions(unreadyReason);
     }
 

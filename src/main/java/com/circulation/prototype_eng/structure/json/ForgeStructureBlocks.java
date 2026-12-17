@@ -22,6 +22,10 @@ import java.util.regex.Pattern;
 public final class ForgeStructureBlocks implements StructureBlockResolver {
     private final Object2ObjectLinkedOpenHashMap<String, List<Block>> regexBlocks = new Object2ObjectLinkedOpenHashMap<>();
 
+    private List<ResourceLocation> sortedIds;
+    private final Map<StructureDisplay.BlockOption, StructurePredicate> states = new java.util.HashMap<>();
+    private final Map<String, StructurePredicate> regexPredicates = new java.util.HashMap<>();
+
     @SuppressWarnings("deprecation")
     private static IBlockState resolveState(ResourceLocation id, int meta) {
         if (!Block.REGISTRY.containsKey(id)) throw new IllegalArgumentException("Unknown block ID: " + id);
@@ -52,7 +56,8 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
 
     @Override
     public StructurePredicate resolveState(ResourceLocation id, int meta, Map<String, String> nbt, Map<String, String> properties) {
-        return state(id, meta, nbt, properties);
+        var key = new StructureDisplay.BlockOption(id, meta, nbt, properties);
+        return states.computeIfAbsent(key, _ -> state(id, meta, nbt, properties));
     }
 
     private List<Block> expand(String expression) {
@@ -60,10 +65,13 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
         if (existing != null) return existing;
         var regex = Pattern.compile(expression);
         var result = new ObjectArrayList<Block>(6);
-        var ids = new ObjectArrayList<>(Block.REGISTRY.getKeys());
-        ids.sort(Comparator.naturalOrder());
-        for (int index = 0; index < ids.size(); index++) {
-            var id = ids.get(index);
+        if (sortedIds == null) {
+            var ids = new ObjectArrayList<>(Block.REGISTRY.getKeys());
+            ids.sort(Comparator.naturalOrder());
+            sortedIds = ids;
+        }
+        for (int index = 0; index < sortedIds.size(); index++) {
+            var id = sortedIds.get(index);
             if (regex.matcher(id.toString()).matches()) {
                 var block = Block.REGISTRY.getObject(id);
                 if (block != Blocks.AIR) result.add(block);
@@ -75,7 +83,7 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
 
     @Override
     public StructurePredicate regex(String expression) {
-        return StructurePredicates.blocks(expand(expression));
+        return regexPredicates.computeIfAbsent(expression, value -> StructurePredicates.blocks(expand(value)));
     }
 
     @Override

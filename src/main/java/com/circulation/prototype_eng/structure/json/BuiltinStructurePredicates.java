@@ -34,7 +34,7 @@ public final class BuiltinStructurePredicates {
         constant(registry, "clear_weather_only", StructurePredicates.all(List.of(
             StructurePredicates.test(StructureQueries.RAINING, Boolean.FALSE::equals),
             StructurePredicates.test(StructureQueries.THUNDERING, Boolean.FALSE::equals))));
-        registry.register(id("block_id_regex"), Set.of("pattern"), (parameters, blocks) -> {
+        registry.registerReusable(id("block_id_regex"), Set.of("pattern"), (parameters, blocks) -> {
             parameters.fields("pattern");
             String expression = parameters.nonBlank("pattern");
             try {
@@ -80,7 +80,7 @@ public final class BuiltinStructurePredicates {
     }
 
     private static void constant(StructurePredicateRegistry registry, String path, StructurePredicate predicate) {
-        registry.register(id(path), Set.of(), (parameters, _) -> {
+        registry.registerReusable(id(path), Set.of(), (parameters, _) -> {
             parameters.fields();
             return predicate;
         });

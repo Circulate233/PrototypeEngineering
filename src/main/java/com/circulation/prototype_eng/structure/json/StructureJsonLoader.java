@@ -224,7 +224,9 @@ public final class StructureJsonLoader {
     }
 
     private static StructureDefinition build(Data data, List<MachineStructure> children,
-                                             StructurePredicateRegistry factories, StructureBlockResolver blocks) {
+                                             StructurePredicateRegistry factories, StructureBlockResolver blocks,
+                                             Map<List<StructurePredicate>, StructurePredicate> composites,
+                                             Map<List<StructurePredicate>, StructurePredicate> alternativesCache) {
         var pattern = new BlockPos2ObjectMap<StructurePredicate>(data.pattern.size());
         var displays = new BlockPos2ObjectMap<StructureDisplay>(data.pattern.size());
         for (int index17 = 0; index17 < data.pattern.size(); index17++) {
@@ -240,14 +242,20 @@ public final class StructureJsonLoader {
                     alternatives.add(blocks.resolveState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
                 }
             }
-            if (!alternatives.isEmpty()) parts.add(StructurePredicates.any(alternatives));
+            boolean reusable = true;
+            if (!alternatives.isEmpty()) parts.add(alternativesCache.computeIfAbsent(alternatives, StructurePredicates::any));
             for (int index11 = 0; index11 < cell.predicates.size(); index11++) {
                 var spec = cell.predicates.get(index11);
+                reusable &= factories.reusable(spec.identifier.id());
                 parts.add(factories.create(spec.identifier, spec.parameters, blocks));
             }
-            pattern.put(cell.position, StructurePredicates.all(parts));
-            String defaultKey = data.id + "@" + cell.position.getX() + "," + cell.position.getY() + "," + cell.position.getZ();
-            if (cell.display != null) displays.put(cell.position, display(cell.display, defaultKey, blocks));
+            pattern.put(cell.position, reusable
+                ? composites.computeIfAbsent(parts, StructurePredicates::all) : StructurePredicates.all(parts));
+            if (cell.display != null) {
+                String defaultKey = cell.display.key == null
+                    ? data.id + "@" + cell.position.getX() + "," + cell.position.getY() + "," + cell.position.getZ() : cell.display.key;
+                displays.put(cell.position, display(cell.display, defaultKey, blocks));
+            }
         }
         var validators = new ObjectArrayList<StructurePredicate>();
         for (int index12 = 0; index12 < data.validators.size(); index12++) {
@@ -311,6 +319,8 @@ public final class StructureJsonLoader {
      * Resolves JSON/Java references together, never consulting the already published catalog.
      */
     public StructureCatalog resolve(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
+        var composites = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
+        var alternativesCache = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
         var pending = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(definitions.size());
         var resolved = new Object2ObjectLinkedOpenHashMap<>(javaDefinitions.definitions());
         for (int index13 = 0; index13 < definitions.size(); index13++) {
@@ -351,7 +361,7 @@ public final class StructureJsonLoader {
                         stack.add(new Frame(childData));
                     }
                 } else {
-                    resolved.put(frame.data.id, build(frame.data, frame.children, factories, blocks));
+                    resolved.put(frame.data.id, build(frame.data, frame.children, factories, blocks, composites, alternativesCache));
                     visiting.remove(frame.data.id);
                     stack.removeLast();
                 }

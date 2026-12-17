@@ -575,6 +575,68 @@ class StructureJsonLoaderTest {
     private record Token(ResourceLocation id, int meta) {
     }
 
+    @Test
+    void reusablePredicatesShareDisplayDerivationButCustomFactoriesKeepPerCellCalls() {
+        for (boolean reusable : List.of(false, true)) {
+            var calls = new int[2];
+            var shared = new StructurePredicate() {
+                @Override
+                public void collectReads(StructureReadPlan.Builder plan, BlockPos position) {
+                }
+
+                @Override
+                public boolean matches(StructureSnapshot snapshot, BlockPos position) {
+                    return true;
+                }
+
+                @Override
+                public StructureDisplay display() {
+                    calls[1]++;
+                    return new StructureDisplay("shared", List.of(
+                        new StructureDisplay.BlockOption(id("first"), 0, Map.of())), null);
+                }
+            };
+            var registry = new StructurePredicateRegistry();
+            com.circulation.prototype_eng.api.structure.json.StructurePredicateFactory factory = (_, _) -> {
+                calls[0]++;
+                return shared;
+            };
+            if (reusable) registry.registerReusable(id("custom"), Set.of(), factory);
+            else registry.register(id("custom"), Set.of(), factory);
+            registry.freeze();
+            var loader = load("""
+                {"id":"test:shape","type":"template","pattern":[
+                  {"pos":{"x":1,"y":0,"z":0},"predicates":[{"id":"test:custom"}]},
+                  {"pos":{"x":2,"y":0,"z":0},"predicates":[{"id":"test:custom"}]}]}
+                """);
+            var definition = definition(loader.resolve(emptyCatalog(), registry, new FakeBlocks()), "shape");
+            assertEquals(2, calls[0]);
+            assertEquals(reusable ? 1 : 2, calls[1]);
+            assertEquals(2, definition.displays().size());
+            assertTrue(matches(definition.shape(), new FakeSource(), BlockOrientation.NORTH_UP));
+            loader.resolve(emptyCatalog(), registry, new FakeBlocks());
+            assertEquals(reusable ? 2 : 4, calls[1]);
+        }
+    }
+
+    @Test
+    void sharedMatchingPredicatesKeepCoordinateSpecificDisplayOverrides() {
+        var catalog = load("""
+            {"id":"test:shape","type":"template","pattern":[
+              {"pos":{"x":1,"y":0,"z":0},"predicates":[{"id":"prototype_eng:any"}],
+               "display":{"blocks":[{"blockId":"test:first"}],"tileNbt":"{amount:1}"}},
+              {"pos":{"x":2,"y":0,"z":0},"predicates":[{"id":"prototype_eng:any"}],
+               "display":{"blocks":[{"blockId":"test:second"}],"tileNbt":"{amount:2}"}}]}
+            """).resolve(emptyCatalog(), builtins(), new FakeBlocks());
+        var definition = definition(catalog, "shape");
+        var first = definition.displays().get(new BlockPos(1, 0, 0));
+        var second = definition.displays().get(new BlockPos(2, 0, 0));
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.key(), second.key());
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.options(), second.options());
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.tileNbt(), second.tileNbt());
+        assertTrue(matches(definition.shape(), new FakeSource(), BlockOrientation.NORTH_UP));
+    }
+
     private static class FakeBlocks implements StructureBlockResolver {
         private final ObjectLinkedOpenHashSet<ResourceLocation> known = new ObjectLinkedOpenHashSet<>(List.of(id("first"), id("second"),
             new ResourceLocation("minecraft", "air"), new ResourceLocation("minecraft", "bedrock")));
