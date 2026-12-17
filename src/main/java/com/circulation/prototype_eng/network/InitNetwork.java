@@ -34,7 +34,16 @@ public final class InitNetwork {
         registerClientbound(ConstructionEffectPacket.class);
         registerClientbound(CustomClientPacket.class);
         CHANNEL.registerMessage(CustomServerPacket.Handler.class, CustomServerPacket.class, nextPacketId++, Side.SERVER);
+        CHANNEL.registerMessage(BuilderTaskTransferPacket.Handler.class, BuilderTaskTransferPacket.class, nextPacketId++, Side.SERVER);
         registered = true;
+    }
+
+    public static void requestQuickBuilder(BuilderTaskRequest request) {
+        requestBuilderTask(-1, request);
+    }
+
+    public static void requestBuilderTask(int window, BuilderTaskRequest request) {
+        ResearchViewTransfer.send(request::toBytes, part -> CHANNEL.sendToServer(new BuilderTaskTransferPacket(window, part)));
     }
 
     @SideOnly(Side.CLIENT)

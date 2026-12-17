@@ -74,6 +74,8 @@ public final class ContainerStructureTool extends AEBaseContainer {
         return builder;
     }
 
+    public int toolSlot() { return slot; }
+
     public ItemStack tool() {
         return tool;
     }
@@ -112,6 +114,10 @@ public final class ContainerStructureTool extends AEBaseContainer {
     }
 
     public void action(String kind, String key, String value) {
+        if (builder && kind.equals("task")) {
+            PrototypeEngineering.proxy.requestBuilderTask(this);
+            return;
+        }
         sendClientAction("structure_tool", new Action(kind, key, value));
     }
 
@@ -124,8 +130,7 @@ public final class ContainerStructureTool extends AEBaseContainer {
                 getPlayer().openGui(PrototypeEngineering.instance, ContainerBuilderUpgrades.GUI_ID, world, slot, 0, 0);
                 return;
             }
-            if (action.kind.equals("task")) StructureBuildTasks.toggle(getPlayer(), slot, tool);
-            else if (action.kind.equals("builder_setting") && !StructureBuildTasks.controlsTask(getPlayer(), tag)) {
+            if (action.kind.equals("builder_setting") && !StructureBuildTasks.controlsTask(getPlayer(), tag)) {
                 for (var setting : BuilderState.Setting.VALUES)
                     if (setting.name().equals(action.key)) setting.toggle(tag);
                 switch (action.key) {
@@ -372,6 +377,7 @@ public final class ContainerStructureTool extends AEBaseContainer {
     @Override
     public void onContainerClosed(@NotNull EntityPlayer player) {
         closed = true;
+        com.circulation.prototype_eng.network.BuilderTaskTransferPacket.cancel(player, windowId);
         export = null;
         super.onContainerClosed(player);
     }

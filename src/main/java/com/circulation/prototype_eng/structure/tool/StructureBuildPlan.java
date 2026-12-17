@@ -66,20 +66,28 @@ public final class StructureBuildPlan {
         private final StructureTransform rotation;
         private final Object2ObjectOpenHashMap<StructureDisplay.BlockOption, IBlockState> states = new Object2ObjectOpenHashMap<>();
         private final boolean perCell;
+        private final BuilderDefaults.Selection defaults;
         private StructureDisplay previous;
         private IBlockState previousState;
 
         Palette(NBTTagCompound settings, BlockOrientation orientation, StructureTransform rotation) {
+            this(settings, orientation, rotation, BuilderDefaults.Selection.EMPTY);
+        }
+
+        Palette(NBTTagCompound settings, BlockOrientation orientation, StructureTransform rotation, BuilderDefaults.Selection defaults) {
+            this.defaults = defaults;
             this.settings = settings;
             this.orientation = orientation;
             this.rotation = rotation;
-            perCell = settings.getTag("CellMaterialSelections") instanceof NBTTagCompound cells && !cells.isEmpty();
+            perCell = settings.getTag("CellMaterialSelections") instanceof NBTTagCompound cells && !cells.isEmpty()
+                || defaults.hasCells();
         }
 
         @SuppressWarnings("deprecation")
         @Nullable IBlockState resolve(StructureDisplay display, BlockPos position) {
             if (!perCell && display == previous) return previousState;
-            var option = perCell ? BuilderState.choice(settings, display, position, orientation) : BuilderState.choice(settings, display);
+            int selected = BuilderState.selectedOption(settings, display, perCell ? position : null, orientation);
+            var option = selected >= 0 ? display.options().get(selected) : defaults.choice(display, perCell ? position : null);
             var state = states.get(option);
             if (state == null) {
                 if (!Block.REGISTRY.containsKey(option.blockId())) return null;

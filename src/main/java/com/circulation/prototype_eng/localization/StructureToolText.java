@@ -9,6 +9,7 @@ import com.circulation.prototype_eng.Tags;
 public enum StructureToolText implements LocalizationEnum {
     ScannerTitle,
     BuilderTitle,
+    BuilderQuickToggle, BuilderQuickUsage, BuilderQuickEnabled, BuilderQuickDisabled, BuilderQuickPreparing,
     BuilderRequireMaterials, BuilderRequireMaterialsHelp,
     BuilderMe, BuilderMeHelp, BuilderMeOff, BuilderMeSupply, BuilderMeCraft,
     BuilderRequireSpace, BuilderRequireSpaceHelp, BuilderReplaceFluids, BuilderReplaceFluidsHelp,

@@ -1,5 +1,12 @@
 package com.circulation.prototype_eng.api.client.structure;
 
+import java.util.Map;
+import java.util.HashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import com.circulation.prototype_eng.api.structure.StructureDisplay;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMaps;
+
 import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
@@ -30,6 +37,40 @@ public final class StructurePreviews implements AutoCloseable {
     private @Nullable Object connection;
     private long projectionStartedNanos, projectionDurationNanos;
     private boolean closed;
+    private final Map<ResourceLocation, StructurePreviewSettings> builderDefaults = new HashMap<>();
+
+    public StructurePreviewSettings builderSettings(ResourceLocation id, StructurePreviewSettings base) {
+        requireOpen();
+        var saved = builderDefaults.get(id);
+        if (saved == null) return base;
+        var rotated = saved.withOrientation(base.orientation());
+        return new StructurePreviewSettings(base.orientation(), base.sliceCounts(), base.maxOccurrences(), base.maxCellVisits(),
+            rotated.displayOptions(), rotated.cellOptions());
+    }
+
+    public void rememberBuilderMaterials(ResourceLocation id, StructurePreviewSettings settings) {
+        requireOpen();
+        var global = new Object2IntOpenHashMap<StructureDisplay>();
+        settings.displayOptions().forEach((display, option) -> {
+            if (display.options().size() > 1 && option != 0) global.put(display, option);
+        });
+        var local = new BlockPos2ObjectMap<StructurePreviewSettings.CellChoice>();
+        for (var entries = settings.cellOptions().fastIterator(); entries.hasNext();) {
+            var entry = entries.next();
+            var choice = entry.getValue();
+            if (choice.display().options().size() > 1 && choice.option() != global.getInt(choice.display()))
+                local.put(entry.getLongKey(), choice);
+        }
+        if (global.isEmpty() && local.isEmpty()) builderDefaults.remove(id);
+        else builderDefaults.put(id, new StructurePreviewSettings(settings.orientation(),
+            Object2IntMaps.emptyMap(), settings.maxOccurrences(), settings.maxCellVisits(), global, local));
+    }
+
+    public com.circulation.prototype_eng.client.preview.BuilderMaterialDefaults builderMaterials(ResourceLocation id, BlockOrientation orientation) {
+        requireOpen();
+        return new com.circulation.prototype_eng.client.preview.BuilderMaterialDefaults(this, id,
+            builderSettings(id, new StructurePreviewSettings(orientation)));
+    }
 
     /**
      * Logical model service. ClientProxy separately registers the native world event adapter.
@@ -39,6 +80,7 @@ public final class StructurePreviews implements AutoCloseable {
         connection = catalog.connection();
         requests = new StructurePreviewCache<>(catalog, 32);
         subscription = catalog.onInvalidated(() -> {
+            builderDefaults.clear();
             var nextConnection = catalog.connection();
             boolean changedConnection = connection != nextConnection;
             connection = nextConnection;
@@ -223,6 +265,7 @@ public final class StructurePreviews implements AutoCloseable {
         requireOpen();
         clearProjection();
         closed = true;
+        builderDefaults.clear();
         Throwable failure = null;
         try {
             requests.close();

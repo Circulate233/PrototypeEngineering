@@ -22,6 +22,17 @@ public final class BuilderState {
     private BuilderState() {
     }
 
+    public static boolean quickMode(@Nullable NBTTagCompound tag) {
+        return tag != null && tag.getBoolean("BuilderQuickMode");
+    }
+
+    public static boolean toggleQuickMode(NBTTagCompound tag) {
+        boolean enabled = !quickMode(tag);
+        if (enabled) tag.setBoolean("BuilderQuickMode", true);
+        else tag.removeTag("BuilderQuickMode");
+        return enabled;
+    }
+
     public static int meMode(NBTTagCompound tag) {
         return Math.clamp(tag.getInteger("BuilderMeMode"), 0, 2);
     }
@@ -61,7 +72,7 @@ public final class BuilderState {
             && tag.getString("BoundMachineId").equals(binding) && tag.getString("BoundStructureId").equals(structure);
     }
 
-    static void bind(NBTTagCompound tag, int dimension, BlockPos pos, String binding, String structure) {
+    public static void bind(NBTTagCompound tag, int dimension, BlockPos pos, String binding, String structure) {
         ensureIdentity(tag);
         if (boundTo(tag, dimension, pos, binding, structure)) return;
         tag.removeTag("CellMaterialSelections");
@@ -145,7 +156,7 @@ public final class BuilderState {
             ? optionIndex(display, selections.getString(display.key())) : -1;
     }
 
-    private static int optionIndex(StructureDisplay display, String key) {
+    static int optionIndex(StructureDisplay display, String key) {
         if (key.isEmpty()) return -1;
         var options = display.options();
         for (int index = 0; index < options.size(); index++)
@@ -201,8 +212,12 @@ public final class BuilderState {
 
     public static StructureDisplay.BlockOption choice(NBTTagCompound tag, StructureDisplay display, BlockPos position, BlockOrientation orientation) {
         if (display.options().size() == 1) return display.options().getFirst();
-        int local = cellOption(tag, display, position, orientation);
-        return local < 0 ? choice(tag, display) : display.options().get(local);
+        return display.options().get(Math.max(0, selectedOption(tag, display, position, orientation)));
+    }
+
+    static int selectedOption(NBTTagCompound tag, StructureDisplay display, @Nullable BlockPos position, BlockOrientation orientation) {
+        int local = position == null ? -1 : cellOption(tag, display, position, orientation);
+        return local >= 0 ? local : selectedOption(tag, display);
     }
 
     public static BlockPos2ObjectMap<StructurePreviewSettings.CellChoice> cellChoices(NBTTagCompound tag, BlockPos2ObjectMap<StructureDisplay> displays,

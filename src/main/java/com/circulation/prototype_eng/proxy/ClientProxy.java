@@ -1,5 +1,9 @@
 package com.circulation.prototype_eng.proxy;
 
+import com.circulation.prototype_eng.client.preview.ClientBuilderActions;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.math.BlockPos;
+
 import ae2.container.AEBaseContainer;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.client.gui.MachineScreenRegistry;
@@ -267,6 +271,17 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public void requestBuilderTask(ContainerStructureTool container) {
+        ClientBuilderActions.guiTask(container);
+    }
+
+    @Override
+    public void quickBuilderUse(EntityPlayer player, EnumHand hand,
+                                @Nullable BlockPos position, boolean task) {
+        ClientBuilderActions.use(player, hand, position, task);
+    }
+
+    @Override
     public void postInit() {
         super.postInit();
         ClientResearchContents.configure(Loader.instance().getConfigDir().toPath());
@@ -452,6 +467,7 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(PreviewGuiResources.INSTANCE);
         MinecraftForge.EVENT_BUS.register(PreviewEmbeddedInput.INSTANCE);
         MinecraftForge.EVENT_BUS.register(ProjectionInteractions.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(ClientBuilderActions.class);
         MinecraftForge.EVENT_BUS.register(ConstructionEffectRenderer.INSTANCE);
         MinecraftForge.EVENT_BUS.register(PreviewClientOpenQueue.INSTANCE);
         ProjectionInteractions.INSTANCE.registerKeys();

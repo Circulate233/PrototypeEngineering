@@ -93,6 +93,23 @@ public final class StructureBuildTasks {
     }
 
     public static void toggle(EntityPlayer player, int slot, ItemStack tool) {
+        toggle(player, slot, tool, BuilderDefaults.EMPTY);
+    }
+
+    public static boolean toggleOwnedTask(EntityPlayerMP player, NBTTagCompound builder) {
+        var task = TASKS.get(player.getUniqueID());
+        if (task == null || !task.valid() || !task.controls(builder)) return false;
+        task.setPaused(!task.paused);
+        return true;
+    }
+
+    public static boolean taskAt(EntityPlayerMP player, ConstructionTarget target) {
+        var task = TASKS.get(player.getUniqueID());
+        return task == null || !task.valid() || task.controller.position().equals(target.position())
+            && task.controller.binding().equals(target.binding()) && task.controller.structure().equals(target.structure());
+    }
+
+    public static void toggle(EntityPlayer player, int slot, ItemStack tool, BuilderDefaults defaults) {
         if (!(player instanceof EntityPlayerMP owner) || !(owner.world instanceof WorldServer world)) return;
         var previous = TASKS.get(owner.getUniqueID());
         var tag = BuilderState.data(tool);
@@ -133,7 +150,8 @@ public final class StructureBuildTasks {
                 return;
             }
             if (active != null) cancel(active);
-            TASKS.put(owner.getUniqueID(), new Task(owner, world, slot, tool.copy(), host, view, open, dismantle));
+            TASKS.put(owner.getUniqueID(), new Task(owner, world, slot, tool.copy(), host, view, open, dismantle,
+                defaults.selection(host.orientation(view))));
         });
     }
 
@@ -455,6 +473,7 @@ public final class StructureBuildTasks {
         final WorldServer world;
         final int confirmationSlot;
         final ItemStack tool;
+        final BuilderDefaults.Selection materialDefaults;
         final NBTTagCompound settings;
         final EnumHand hand;
         final ConstructionTarget controller;
@@ -490,7 +509,8 @@ public final class StructureBuildTasks {
         boolean initialized, effectStarted, paused, reportedFluidsSkipped;
 
         Task(EntityPlayerMP owner, WorldServer world, int slot, ItemStack tool, ConstructionTarget controller,
-             StructureCatalogView view, @Nullable Container window, boolean dismantle) {
+             StructureCatalogView view, @Nullable Container window, boolean dismantle, BuilderDefaults.Selection materialDefaults) {
+            this.materialDefaults = materialDefaults;
             this.owner = owner;
             this.world = world;
             confirmationSlot = slot;
@@ -838,7 +858,7 @@ public final class StructureBuildTasks {
                 case EXPAND -> {
                     if (!layout.isDone()) return false;
                     var shape = layout.join();
-                    if (!task.dismantle) palette = new StructureBuildPlan.Palette(task.settings, task.orientation, shape.rotation());
+                    if (!task.dismantle) palette = new StructureBuildPlan.Palette(task.settings, task.orientation, shape.rotation(), task.materialDefaults);
                     cells = shape.cells();
                     columnOrder = shape.columns();
                     groups = shape.plan();

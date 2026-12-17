@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.client.gui;
 
+import com.circulation.prototype_eng.client.preview.ClientBuilderActions;
+
 import ae2.api.orientation.BlockOrientation;
 import ae2.client.Point;
 import ae2.client.gui.AEBaseGui;
@@ -9,7 +11,6 @@ import com.circulation.prototype_eng.api.client.structure.StructurePreviewSettin
 import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.machine.MachineTypeRegistry;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
-import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.client.preview.GuiPreviewNative;
 import com.circulation.prototype_eng.client.preview.StructurePreviewPanel;
 import com.circulation.prototype_eng.client.preview.StructurePreviewView;
@@ -17,8 +18,6 @@ import com.circulation.prototype_eng.container.ContainerStructureTool;
 import com.circulation.prototype_eng.localization.StructureToolText;
 import com.circulation.prototype_eng.structure.tool.BuilderState;
 import com.circulation.prototype_eng.structure.tool.ConstructionTarget;
-import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -149,7 +148,7 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         var machineType = machineId.isBlank() ? null : MachineTypeRegistry.INSTANCE.get(new ResourceLocation(machineId));
         if (machineType != null && !machineType.structureId().equals(id)) machineType = null;
         var service = StructurePreviews.client();
-        var settings = new StructurePreviewSettings(orientation, BuilderState.previewSlices(tag), 65536, 1048576);
+        var settings = service.builderSettings(id, new StructurePreviewSettings(orientation, BuilderState.previewSlices(tag), 65536, 1048576));
         var view = mainBlock == null || external == null ? new StructurePreviewView(service, id, settings, machineType)
             : new StructurePreviewView(service, settings, mainBlock, external);
         view.anchor(anchor);
@@ -180,23 +179,10 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
         var slices = BuilderState.previewSlices(tag);
         if (unchanged && !view.settings().sliceCounts().equals(slices)) return;
         boolean rebuild = !view.settings().sliceCounts().equals(slices);
-        var globals = new Object2IntOpenHashMap<StructureDisplay>();
-        if (tag.getTag("MaterialSelections") instanceof NBTTagCompound selections && !selections.isEmpty()) {
-            for (var line : model.bom()) {
-                var display = line.display();
-                if (display == null) continue;
-                int selected = BuilderState.selectedOption(tag, display);
-                if (selected >= 0) globals.put(display, selected);
-            }
-        }
-        BlockPos2ObjectMap<StructurePreviewSettings.CellChoice> choices = BlockPos2ObjectMap.emptyMap();
-        if (tag.getTag("CellMaterialSelections") instanceof NBTTagCompound overrides && !overrides.isEmpty()) {
-            var displays = new BlockPos2ObjectMap<StructureDisplay>();
-            for (var cell : model.cells()) {
-                if (cell.display() != null) displays.put(cell.position(), cell.display());
-            }
-            choices = BuilderState.cellChoices(tag, displays, view.settings().orientation());
-        }
+        var defaults = view.previews().builderSettings(id, new StructurePreviewSettings(orientation, slices, 65536, 1048576));
+        var selected = ClientBuilderActions.merge(defaults, tag, model);
+        var globals = selected.displayOptions();
+        var choices = selected.cellOptions();
         if (view.replaceSelections(view.token(), globals, choices, slices)) {
             appliedSelections = tag;
             appliedGeneration = model.generation();

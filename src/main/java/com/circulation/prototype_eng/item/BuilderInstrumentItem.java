@@ -105,6 +105,9 @@ public final class BuilderInstrumentItem extends AEBaseItem implements IGuiItem,
         lines.add(StructureToolText.BuilderUsageOpen.getLocal());
         lines.add(StructureToolText.BuilderUsageSneakOpen.getLocal());
         lines.add(StructureToolText.BuilderUsageAir.getLocal());
+        lines.add(StructureToolText.BuilderQuickToggle.getLocal());
+        lines.add(StructureToolText.BuilderQuickUsage.getLocal());
+        lines.add((BuilderState.quickMode(tag) ? StructureToolText.BuilderQuickEnabled : StructureToolText.BuilderQuickDisabled).getLocal());
         lines.add(StructureToolText.BuilderUsageProjection.getLocal());
         lines.add(StructureToolText.BuilderUsageProjectionLayer.getLocal());
         lines.add(StructureToolText.BuilderToolFusion.getLocal());
@@ -117,7 +120,19 @@ public final class BuilderInstrumentItem extends AEBaseItem implements IGuiItem,
     @Override
     public @NotNull ActionResult<ItemStack> onItemRightClick(@NotNull World world, @NotNull EntityPlayer player, @NotNull EnumHand hand) {
         var stack = player.getHeldItem(hand);
-        if (!world.isRemote) {
+        var hit = rayTrace(world, player, false);
+        boolean air = hit == null || hit.typeOfHit == RayTraceResult.Type.MISS;
+        if (player.isSneaking() && air) {
+            if (!world.isRemote) {
+                var data = BuilderState.data(stack);
+                boolean enabled = BuilderState.toggleQuickMode(data);
+                if (enabled) BuilderState.ensureIdentity(data);
+                player.inventory.markDirty();
+                player.sendStatusMessage((enabled ? StructureToolText.BuilderQuickEnabled : StructureToolText.BuilderQuickDisabled).text(), true);
+            }
+        } else if (BuilderState.quickMode(stack.getTagCompound())) {
+            if (air && world.isRemote) PrototypeEngineering.proxy.quickBuilderUse(player, hand, null, false);
+        } else if (!world.isRemote) {
             int slot = hand == EnumHand.MAIN_HAND ? player.inventory.currentItem : 40;
             player.openGui(PrototypeEngineering.instance, ContainerStructureTool.GUI_ID, world, slot, 0, 0);
         }
@@ -139,6 +154,9 @@ public final class BuilderInstrumentItem extends AEBaseItem implements IGuiItem,
         if (target == null) return EnumActionResult.PASS;
         if (!world.isBlockModifiable(player, pos) || !player.canPlayerEdit(pos, side, stack))
             return EnumActionResult.FAIL;
+        boolean quick = BuilderState.quickMode(stack.getTagCompound());
+        if (quick && world.isRemote) PrototypeEngineering.proxy.quickBuilderUse(player, hand, pos, player.isSneaking());
+        if (quick && player.isSneaking()) return EnumActionResult.SUCCESS;
         if (!world.isRemote) {
             var position = pos.toImmutable();
             var open = player.openContainer;
@@ -147,7 +165,7 @@ public final class BuilderInstrumentItem extends AEBaseItem implements IGuiItem,
                 var current = ConstructionTarget.resolve(world, position);
                 if (current == null || !target.current()) return;
                 if (player.world != world || !player.isEntityAlive() || player.getHeldItem(hand) != stack || stack.isEmpty()
-                    || player.openContainer != open || !world.isBlockLoaded(position, false)
+                    || player.openContainer != open || quick != BuilderState.quickMode(stack.getTagCompound()) || !world.isBlockLoaded(position, false)
                     || !world.isBlockModifiable(player, position) || !player.canPlayerEdit(position, side, stack))
                     return;
                 var data = stack.getTagCompound();
@@ -160,7 +178,7 @@ public final class BuilderInstrumentItem extends AEBaseItem implements IGuiItem,
                     player.inventory.markDirty();
                     player.sendStatusMessage(StructureToolText.Bound.text(current.name().text(), position.getX(), position.getY(), position.getZ()), true);
                 }
-                if (same || sneaking) {
+                if (!quick && (same || sneaking)) {
                     int slot = hand == EnumHand.MAIN_HAND ? player.inventory.currentItem : 40;
                     player.openGui(PrototypeEngineering.instance, ContainerStructureTool.GUI_ID, world, slot, 0, 0);
                 }

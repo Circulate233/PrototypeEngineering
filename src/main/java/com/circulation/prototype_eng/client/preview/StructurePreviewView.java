@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.client.preview;
 
+import java.util.function.Consumer;
+
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewPath;
@@ -54,6 +56,11 @@ public final class StructurePreviewView {
     private StructurePreviewSettings settings;
     private StructurePreviews.Request request;
     private StructurePreviewModel model;
+    private Consumer<StructurePreviewSettings> choicesChanged;
+
+    public void onChoicesChanged(Consumer<StructurePreviewSettings> listener) {
+        choicesChanged = listener;
+    }
     private Object token = new Object();
     private Int2ObjectOpenHashMap<StructureProjectionState.Status> statuses = new Int2ObjectOpenHashMap<>();
     private ObjectIterator<StructureDisplay> prune;
@@ -389,6 +396,7 @@ public final class StructurePreviewView {
         alternatives.clear();
         alternatives.putAll(global);
         settings = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(), global, local);
+        if (choicesChanged != null) choicesChanged.accept(settings);
         request = null;
         restorePick = picked == null ? null : picked.position();
         forgetModel();

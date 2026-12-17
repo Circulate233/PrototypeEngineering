@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.client.preview;
 
+import com.circulation.prototype_eng.api.structure.StructureTransform;
+
 import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.api.client.structure.ClientStructureCatalog;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
@@ -91,6 +93,81 @@ class StructurePreviewInteractionTest {
         first.advance(1000);
         second.advance(1000);
         return new Fixture(catalog, session, service, first, second);
+    }
+
+    private static com.circulation.prototype_eng.structure.tool.BuilderDefaults builderMaterials(StructurePreviews service, ResourceLocation id, BlockOrientation orientation) {
+        var request = service.builderMaterials(id, orientation);
+        while (!request.complete()) request.advance(1000);
+        return request.result();
+    }
+
+    @Test
+    void builderMaterialsReadDeclarationsWithoutExpandingRepeatedCells() {
+        var node = new StructureCatalogView.Node(ROOT, BlockOrientation.NORTH_UP, false, StructurePreviewProvider.Kind.SLICE,
+            BlockPos.ORIGIN, 2_000_000, 2_000_000, new BlockPos(1, 0, 0), List.of(BlockPos.ORIGIN), IntList.of(),
+            new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, A)));
+        var catalog = ClientStructureCatalog.local(new StructureCatalogView(UUID.randomUUID(), 0, List.of(node),
+            Map.of(ROOT, new StructureCatalogView.Entry(0, null, new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, A))))));
+        try (var service = new StructurePreviews(catalog)) {
+            var request = service.builderMaterials(ROOT, BlockOrientation.NORTH_UP);
+            request.advance(16);
+            assertTrue(request.complete());
+            assertEquals(BuilderState.optionKey(A.options().getFirst()), request.result().materials().get(A.key()));
+        }
+    }
+
+    @Test
+    void builderMaterialsIncludeChildDefinitionOverrides() {
+        var child = new StructureCatalogView.Node(CHILD, BlockOrientation.NORTH_UP, false, StructurePreviewProvider.Kind.TEMPLATE,
+            BlockPos.ORIGIN, 1, 1, BlockPos.ORIGIN, List.of(new BlockPos(1, 0, 0)), IntList.of(),
+            new BlockPos2ObjectMap<>(Map.of(new BlockPos(1, 0, 0), A)));
+        var root = new StructureCatalogView.Node(ROOT, BlockOrientation.NORTH_UP, false, StructurePreviewProvider.Kind.TEMPLATE,
+            BlockPos.ORIGIN, 1, 1, BlockPos.ORIGIN, List.of(), IntList.of(1, 1));
+        var catalog = ClientStructureCatalog.local(new StructureCatalogView(UUID.randomUUID(), 0, List.of(root, child), Map.of(
+            ROOT, new StructureCatalogView.Entry(0, null, BlockPos2ObjectMap.emptyMap()),
+            CHILD, new StructureCatalogView.Entry(1, null, new BlockPos2ObjectMap<>(Map.of(new BlockPos(1, 0, 0), B))))));
+        try (var service = new StructurePreviews(catalog)) {
+            var request = service.builderMaterials(ROOT, BlockOrientation.NORTH_UP);
+            request.advance(1);
+            assertFalse(request.complete());
+            while (!request.complete()) request.advance(1);
+            assertEquals(Map.of(B.key(), BuilderState.optionKey(B.options().getFirst())), request.result().materials());
+        }
+    }
+
+    @Test
+    void untouchedJeiPreviewStillSuppliesTheClientsFirstAlternative() {
+        try (var f = fixture()) {
+            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            var defaults = builderMaterials(f.service, ROOT, BlockOrientation.NORTH_UP);
+            assertEquals(BuilderState.optionKey(A.options().getFirst()), defaults.materials().get(A.key()));
+            assertEquals(BuilderState.optionKey(B.options().getFirst()), defaults.materials().get(B.key()));
+            assertTrue(defaults.cells().isEmpty());
+        }
+    }
+
+    @Test
+    void jeiMaterialChoicesBecomeSparseClientDefaultsAndExpireWithTheCatalog() {
+        try (var f = fixture()) {
+            f.first.onChoicesChanged(settings -> f.service.rememberBuilderMaterials(ROOT, settings));
+            assertTrue(f.first.alternative(f.first.token(), A, 1));
+            f.first.advance(1000);
+            var cell = f.first.model().cells().stream().filter(c -> A.equals(c.display())).findFirst().orElseThrow();
+            assertTrue(f.first.alternativeCell(f.first.token(), cell, 0));
+            f.first.advance(1000);
+            var defaults = builderMaterials(f.service, ROOT, BlockOrientation.NORTH_UP);
+            assertEquals(BuilderState.optionKey(A.options().get(1)), defaults.materials().get(A.key()));
+            assertEquals(1, defaults.cells().size());
+            assertEquals(cell.position().toLong(), defaults.cells().getFirst().position());
+            assertEquals(BuilderState.optionKey(A.options().get(0)), defaults.cells().getFirst().option());
+            assertTrue(f.service.builderSettings(CHILD, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            var saved = f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP));
+            assertEquals(1, saved.displayOptions().getInt(A));
+            assertTrue(saved.sliceCounts().isEmpty());
+            f.catalog.install(view(f.session, 1));
+            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
+            assertTrue(f.service.builderSettings(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).cellOptions().isEmpty());
+        }
     }
 
     @Test

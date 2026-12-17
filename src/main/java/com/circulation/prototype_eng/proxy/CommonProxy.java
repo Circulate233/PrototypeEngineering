@@ -1,5 +1,11 @@
 package com.circulation.prototype_eng.proxy;
 
+import net.minecraft.util.EnumHand;
+import com.circulation.prototype_eng.api.structure.json.StructureResolution;
+import java.io.IOException;
+import com.circulation.prototype_eng.api.resource.ResourceCompiler;
+import com.circulation.prototype_eng.network.BuilderTaskTransferPacket;
+
 import com.circulation.prototype_eng.ControllerConfig;
 import com.circulation.prototype_eng.HatchConfig;
 import com.circulation.prototype_eng.MEAssemblyConfig;
@@ -117,6 +123,15 @@ public class CommonProxy implements IGuiHandler {
         return new AxisAlignedBB(tile.getPos());
     }
 
+    public void requestBuilderTask(ContainerStructureTool container) {
+        throw new IllegalStateException("Builder task request requires the client");
+    }
+
+    public void quickBuilderUse(EntityPlayer player, EnumHand hand, @Nullable BlockPos position, boolean task) {
+        throw new IllegalStateException("Quick builder interaction requires the client");
+    }
+
+
     public void preInit(FMLPreInitializationEvent event) {
         configRoot = event.getModConfigurationDirectory().toPath();
         EnergyCompatibility.registerCirculationFlowNetworks();
@@ -169,7 +184,7 @@ public class CommonProxy implements IGuiHandler {
         MinecraftForge.EVENT_BUS.post(new StructurePredicateRegistrationEvent(structurePredicates));
         structurePredicates.freeze();
         var machines = new MachineRuntimeRegistrationEvent(MachineTypeRegistry.INSTANCE);
-        try (var scope = com.circulation.prototype_eng.api.structure.json.StructureResolution.open(machines.blocks())) {
+        try (var scope = StructureResolution.open(machines.blocks())) {
             MinecraftForge.EVENT_BUS.post(machines);
             javaStructures = machines.structureDefinitions();
             structureFactories = structurePredicates;
@@ -184,8 +199,8 @@ public class CommonProxy implements IGuiHandler {
         PacketRegistry.INSTANCE.freeze();
     }
 
-    public int compileResources(Path output) throws java.io.IOException {
-        return com.circulation.prototype_eng.api.resource.ResourceCompiler.export(configRoot, modResources, output);
+    public int compileResources(Path output) throws IOException {
+        return ResourceCompiler.export(configRoot, modResources, output);
     }
 
     public final void serverAboutToStart(FMLServerAboutToStartEvent event) {
@@ -225,6 +240,7 @@ public class CommonProxy implements IGuiHandler {
 
     public final void serverStopping() {
         try {
+            BuilderTaskTransferPacket.clear();
             StructureBuildTasks.stop();
             ServerRecipeDefinitions.stopping();
             ServerResearch.stop();

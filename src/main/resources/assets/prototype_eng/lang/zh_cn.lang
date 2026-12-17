@@ -331,10 +331,10 @@ tooltip.prototype_eng.hatch.EnergyCapacity=%s：%s FE
 tooltip.prototype_eng.hatch.EnergyOperationLimit=%s单次操作上限：%s FE
 tooltip.prototype_eng.hatch.InvalidSavedData=保存的仓室数据无效
 structure_tool.prototype_eng.BuildInstrumentDoubleClickReplaceAll=双击选择整种材料的替换项。
-structure_tool.prototype_eng.BuilderUsageBind=右键其他控制器进行绑定。
-structure_tool.prototype_eng.BuilderUsageOpen=右键已绑定的控制器打开构造界面。
-structure_tool.prototype_eng.BuilderUsageSneakOpen=潜行右键控制器，直接绑定并打开构造界面。
-structure_tool.prototype_eng.BuilderUsageAir=右键空气打开构造界面。
+structure_tool.prototype_eng.BuilderUsageBind=普通模式：右键其他控制器进行绑定。
+structure_tool.prototype_eng.BuilderUsageOpen=普通模式：右键已绑定的控制器打开构造界面。
+structure_tool.prototype_eng.BuilderUsageSneakOpen=普通模式：潜行右键控制器，直接绑定并打开构造界面。
+structure_tool.prototype_eng.BuilderUsageAir=普通模式：右键空气打开构造界面。
 structure_tool.prototype_eng.BuilderUsageProjection=放置的结构投影持续 30 秒。
 structure_tool.prototype_eng.BuilderUsageProjectionLayer=手持构造器时，按住 Shift 并滚动鼠标滚轮，循环切换投影片层与完整投影。
 structure_tool.prototype_eng.ScannerUsageExport=选择两个角点后，打开界面调整范围并导出结构。
@@ -854,3 +854,9 @@ jei.prototype_eng.starlight.amount=%s 点星能
 
 commands.prototype_eng.resources.compiled=已导出 %s 个二进制资源至 %s
 commands.prototype_eng.resources.compile_failed=资源编译失败，请查看日志。导出目录可能含有未完成的文件。
+
+structure_tool.prototype_eng.BuilderQuickToggle=对着空气潜行右键，切换快速模式。
+structure_tool.prototype_eng.BuilderQuickUsage=快速模式：右键控制器投影，潜行右键搭建或拆卸；再次触发暂停或继续。
+structure_tool.prototype_eng.BuilderQuickEnabled=构造器快速模式已开启。
+structure_tool.prototype_eng.BuilderQuickDisabled=构造器快速模式已关闭。
+structure_tool.prototype_eng.BuilderQuickPreparing=正在准备结构预览和默认材料。
