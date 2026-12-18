@@ -159,13 +159,11 @@ public final class PreviewBlockModels implements AutoCloseable {
         return boxes;
     }
 
-    /**
-     * Same actual Baker, four layer meshes, sample cursor and GL restoration as world rendering.
-     */
-    public void renderScene(StructurePreviewView view, PreviewBlockAccess access, double cameraX, double cameraY, double cameraZ) {
+    /** A pending mesh still needs the scene's loading outlines. */
+    public boolean renderScene(StructurePreviewView view, PreviewBlockAccess access, double cameraX, double cameraY, double cameraZ) {
         requireOwner();
         var model = view.model();
-        if (model == null || !access.ready() || !current(model)) return;
+        if (model == null || !access.ready() || !current(model)) return false;
         var previousLayer = sceneInput == null ? null : sceneInput.options().layer();
         boolean threeDimensional = view.threeDimensional;
         if (sceneToken != view.token() || (previousLayer == null) != threeDimensional
@@ -189,9 +187,9 @@ public final class PreviewBlockModels implements AutoCloseable {
             } finally {
                 bakingModel = null;
             }
-            if (ready == null) return;
+            if (ready == null) return false;
         }
-        if (!valid.getAsBoolean()) return;
+        if (!valid.getAsBoolean()) return false;
         var before = State.capture(colors);
         Throwable failure = null;
         try {
@@ -240,6 +238,7 @@ public final class PreviewBlockModels implements AutoCloseable {
             }
             PreviewBlockModelCache.rethrow(failure);
         }
+        return true;
     }
 
     private void drawChunks(PreviewBlockModelCache.Ready ready, StructurePreviews.Projection intent, double x, double y, double z) {

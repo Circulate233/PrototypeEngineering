@@ -57,7 +57,6 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -76,6 +75,7 @@ public final class StructurePreviewScene implements AutoCloseable {
     private final AutoCloseable invalidationSubscription, closeSubscription;
     private final PreviewTileEntities<TileEntity> tiles = new PreviewTileEntities<>(new NativeTiles());
     private final IntArrayList boundaryCells = new IntArrayList();
+    private final IntArrayList boundaryAir = new IntArrayList();
     private final Int2ObjectOpenHashMap<IntArrayList> layerCells = new Int2ObjectOpenHashMap<>();
     private final PreviewRayIndex rayIndex = new PreviewRayIndex();
     private final FloatBuffer colors = BufferUtils.createFloatBuffer(4);
@@ -174,6 +174,7 @@ public final class StructurePreviewScene implements AutoCloseable {
         hovered = null;
         token = null;
         boundaryCells.clear();
+        boundaryAir.clear();
         layerCells.clear();
         rayIndex.clear();
         boundaryCursor = 0;
@@ -219,12 +220,12 @@ public final class StructurePreviewScene implements AutoCloseable {
         var round = view.token();
         prepareController();
         if (access == null) access = new PreviewBlockAccess(view);
-        access.advance(2048);
+        int resolved = access.advance(2048);
         camera.prepare(bounds);
-        prepareBoundaries();
         var mainState = !view.threeDimensional && view.layer != 0 ? null : controller == null ? view.externalMainBlock()
             : controller.previewState(view.settings().orientation(), view.formingModelsVisible());
         if (closed || view.token() != round || view.model() != model || mc.world != world) return;
+        prepareBoundaries(model, resolved);
         access.controllerState(mainState);
         if (pickWorld == null) pickWorld = new StructurePickWorld(mc.world, access::getBlockState, position -> {
             var cell = view.at(position);
@@ -284,14 +285,14 @@ public final class StructurePreviewScene implements AutoCloseable {
                     var ray = camera.ray(viewport, viewport.x() + viewport.width() / 2, viewport.y() + viewport.height() / 2, bounds);
                     if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell())))
                         drawMainBlock(mainState);
-                    meshes.renderScene(view, access, ray.origin().x, ray.origin().y, ray.origin().z);
+                    boolean rendered = meshes.renderScene(view, access, ray.origin().x, ray.origin().y, ray.origin().z);
                     tiles.draw(view, partialTicks, 512);
                     if (closed || view.token() != round || view.model() != model || mc.world != world) return;
                     if (view.threeDimensional) frame.draw(ray.origin());
                     GlStateManager.disableTexture2D();
                     GlStateManager.disableLighting();
                     if (!highlighted.isEmpty()) drawHighlights();
-                    if (view.wireframe) drawWireframe(model, bounds, mainState);
+                    if (view.wireframe) drawWireframe(model, bounds, mainState, rendered);
                     float lineWidth = GL11.glGetFloat(GL11.GL_LINE_WIDTH);
                     GlStateManager.disableDepth();
                     GlStateManager.depthMask(false);
@@ -349,19 +350,20 @@ public final class StructurePreviewScene implements AutoCloseable {
         draw(new StructurePreviewCamera.Viewport(screenX, screenY, width, height), partialTicks);
     }
 
-    private void prepareBoundaries() {
-        var model = view.model();
-        if (model == null) return;
-        for (int visited = 0; visited < 2048 && boundaryCursor < model.cells().size(); visited++) {
+    private void prepareBoundaries(StructurePreviewModel model, int resolved) {
+        for (int visited = 0; visited < resolved; visited++) {
             int index = boundaryCursor++;
-            rayIndex.add(model.cells().get(index));
-            var pos = model.cells().get(index).position();
+            var cell = model.cells().get(index);
+            rayIndex.add(cell);
+            var pos = cell.position();
             layerCells.computeIfAbsent(pos.getY(), _ -> new IntArrayList()).add(index);
-            var display = model.cells().get(index).display();
+            var display = cell.display();
             if (display != null) representativePositions.putIfAbsent(display, pos);
             for (var facing : EnumFacing.VALUES) {
                 if (view.at(pos.offset(facing)) == null) {
                     boundaryCells.add(index);
+                    var state = access.represented(pos);
+                    if (state != null && state.getMaterial() == Material.AIR) boundaryAir.add(index);
                     break;
                 }
             }
@@ -387,7 +389,7 @@ public final class StructurePreviewScene implements AutoCloseable {
         }
     }
 
-    private void drawWireframe(StructurePreviewModel model, StructureBounds bounds, @Nullable IBlockState mainState) {
+    private void drawWireframe(StructurePreviewModel model, StructureBounds bounds, @Nullable IBlockState mainState, boolean rendered) {
         var buffer = Tessellator.getInstance().getBuffer();
         var min = bounds.min();
         var max = bounds.max();
@@ -400,21 +402,19 @@ public final class StructurePreviewScene implements AutoCloseable {
             buffer.pos(min.getX(), min.getY(), min.getZ()).color(80, 80, 255, 120).endVertex();
             buffer.pos(min.getX(), min.getY(), max.getZ() + 1.0).color(80, 80, 255, 120).endVertex();
             var picked = view.picked();
-            var indices = view.threeDimensional ? boundaryCells : layerCells.get(view.layer);
+            var indices = view.threeDimensional ? (rendered ? boundaryAir : boundaryCells) : layerCells.get(view.layer);
             if (indices != null) for (int index1 = 0; index1 < indices.size(); index1++) {
                 int index = indices.getInt(index1);
                 var cell = model.cells().get(index);
                 if (!view.visible(cell) || mainState != null && cell.position().equals(BlockPos.ORIGIN)) continue;
+                if (rendered && !view.threeDimensional) {
+                    var state = access.represented(cell.position());
+                    if (state == null || state.getMaterial() != Material.AIR) continue;
+                }
                 boolean selected = picked != null && picked.position().equals(cell.position());
                 int color = selected ? 0xff2e6bff : wireColor(view.observation(index), cell.display() == null ? 0 : cell.display().key().hashCode());
                 if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
                 drawWireBox(buffer, cell.position(), color);
-            }
-            if (mainState != null && (view.controllerCell() == null || view.visible(view.controllerCell()))) {
-                boolean selected = picked == view.controllerCell();
-                int color = selected ? 0xff2e6bff : wireColor(null, Objects.requireNonNull(mainState.getBlock().getRegistryName()).hashCode());
-                if (picked != null && !selected) color = 0x55000000 | color & 0xffffff;
-                drawWireBox(buffer, BlockPos.ORIGIN, color);
             }
         } finally {
             buffer.finishDrawing();
