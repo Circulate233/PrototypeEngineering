@@ -12,11 +12,11 @@ import stanhebben.zenscript.annotations.ZenClass;
 import stanhebben.zenscript.annotations.ZenGetter;
 import stanhebben.zenscript.annotations.ZenMethod;
 
+import java.util.List;
 
 /**
  * A concrete recipe/revision binding. Later name declarations never modify this recipe.
  */
-// ZenScript discovers these entry points through annotations rather than Java call sites.
 @SuppressWarnings("unused")
 @ZenRegister
 @ZenClass("mods.prototype_eng.recipe.Recipe")
@@ -43,6 +43,12 @@ public final class ZenRecipe {
     }
 
     @ZenMethod
+    public static ZenRecipe create(String id, String revision, int durationTicks, ZenRequirement[] requirements, boolean loadJEI) {
+        return new ZenRecipe(new MachineRecipe(ZenRecipeSupport.id(id), durationTicks,
+            ZenRecipeSupport.requirements(requirements), loadJEI), revision);
+    }
+
+    @ZenMethod
     public static ZenRecipe withGroups(String id, String revision, int durationTicks, ZenRequirement[] requirements,
                                        String[] groups, int maxConcurrentThreads) {
         return withSelection(id, revision, durationTicks, requirements, groups, maxConcurrentThreads,
@@ -52,10 +58,23 @@ public final class ZenRecipe {
     @ZenMethod
     public static ZenRecipe withSelection(String id, String revision, int durationTicks, ZenRequirement[] requirements,
                                           String[] groups, int maxConcurrentThreads, ZenParallelismSelection selection) {
+        return withSelection(id, revision, durationTicks, requirements, groups, maxConcurrentThreads, selection, true);
+    }
+
+    @ZenMethod
+    public static ZenRecipe withGroups(String id, String revision, int durationTicks, ZenRequirement[] requirements,
+                                       String[] groups, int maxConcurrentThreads, boolean loadJEI) {
+        return withSelection(id, revision, durationTicks, requirements, groups, maxConcurrentThreads,
+            new ZenParallelismSelection(RecipeParallelismSelection.NONE), loadJEI);
+    }
+
+    @ZenMethod
+    public static ZenRecipe withSelection(String id, String revision, int durationTicks, ZenRequirement[] requirements,
+                                          String[] groups, int maxConcurrentThreads, ZenParallelismSelection selection, boolean loadJEI) {
         var ids = new ObjectArrayList<ResourceLocation>(groups.length);
         for (var group : groups) ids.add(ZenRecipeSupport.id(group));
         return new ZenRecipe(new MachineRecipe(ZenRecipeSupport.id(id), durationTicks, ZenRecipeSupport.requirements(requirements),
-            ids, maxConcurrentThreads, selection.value()), revision);
+            ids, maxConcurrentThreads, selection.value(), List.of(), List.of(), loadJEI), revision);
     }
 
     @ZenGetter("id")

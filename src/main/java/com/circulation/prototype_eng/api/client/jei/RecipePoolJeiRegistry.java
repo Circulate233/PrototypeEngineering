@@ -46,9 +46,16 @@ public class RecipePoolJeiRegistry {
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index2 = 0; index2 < pools.size(); index2++) {
             var pool = pools.get(index2);
-            if (externalPage(pool, existingCategoryIds) == null) result.addAll(pool.recipes());
+            if (externalPage(pool, existingCategoryIds) == null) addVisible(result, pool.recipes());
         }
         return result;
+    }
+
+    private static void addVisible(List<MachineRecipe> result, List<MachineRecipe> recipes) {
+        for (int i = 0; i < recipes.size(); i++) {
+            var recipe = recipes.get(i);
+            if (recipe.loadJEI()) result.add(recipe);
+        }
     }
 
     private static Object2ObjectLinkedOpenHashMap<ResourceLocation, RecipePool> indexPools(List<RecipePool> pools) {
@@ -223,7 +230,7 @@ public class RecipePoolJeiRegistry {
         var result = new ObjectArrayList<MachineRecipe>();
         for (int index1 = 0; index1 < pools.size(); index1++) {
             var pool = pools.get(index1);
-            if (pages.containsKey(pool.id())) result.addAll(pool.recipes());
+            if (pages.containsKey(pool.id())) addVisible(result, pool.recipes());
         }
         return result;
     }

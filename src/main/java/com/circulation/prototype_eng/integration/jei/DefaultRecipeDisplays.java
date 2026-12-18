@@ -77,6 +77,13 @@ public class DefaultRecipeDisplays {
 
     private static void describe(MachineRecipe recipe, RecipeRequirement<?> requirement,
                                  JeiRecipeDisplay.Builder display, RecipeJeiDisplays extensions, JeiText inputStage) {
+        int first = display.resourceCount();
+        describeContents(recipe, requirement, display, extensions, inputStage);
+        if (!requirement.previews().isEmpty()) display.applyPreviews(first, requirement.previews());
+    }
+
+    private static void describeContents(MachineRecipe recipe, RecipeRequirement<?> requirement,
+                                         JeiRecipeDisplay.Builder display, RecipeJeiDisplays extensions, JeiText inputStage) {
         if (extensions.describeCustom(recipe, requirement, display)) {
             return;
         }
@@ -87,12 +94,12 @@ public class DefaultRecipeDisplays {
                 display.scoped(of(JeiText.NotConsumed)), inputStage);
         } else if (requirement.type() == RecipeRequirements.CATALYST) {
             var catalyst = (CatalystRequirement) requirement.payload();
-            var details = new JeiRecipeDisplay.Text[catalyst.tooltips().size() + 2];
+            int offset = catalyst.consumptionPercent() == 0 ? 1 : 2;
+            var details = new JeiRecipeDisplay.Text[catalyst.tooltips().size() + offset];
             details[0] = of(JeiText.Catalyst);
-            details[1] = catalyst.consumptionPercent() == 0 ? of(JeiText.NotConsumed)
-                : of(JeiText.ConsumeChance, catalyst.consumptionPercent());
+            if (offset == 2) details[1] = of(JeiText.ConsumeChance, catalyst.consumptionPercent());
             for (int index = 0; index < catalyst.tooltips().size(); index++) {
-                details[index + 2] = of(JeiText.CatalystTooltip, catalyst.tooltips().get(index));
+                details[index + offset] = JeiRecipeDisplay.Text.tooltip(catalyst.tooltips().get(index));
             }
             var slot = display.candidates(new JeiRecipeDisplay.CandidateGroup(requirement.id().toString()));
             for (int index = 0; index < catalyst.candidates().size(); index++) {
@@ -187,7 +194,7 @@ public class DefaultRecipeDisplays {
                 var output = display.candidates(target);
                 if (row.chance() != null)
                     output = output.chance(row.chance().percent(), row.chance().attributeDriven());
-                output.resource(row.stack(), role, row.details().toArray(JeiRecipeDisplay.Text[]::new));
+                output.resourceWithIcon(row.stack(), role, row.preview(), row.details().toArray(JeiRecipeDisplay.Text[]::new));
             }
         }
     }

@@ -4,7 +4,11 @@ import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
+import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
+import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.recipe.SimpleRecipePool;
 import com.circulation.prototype_eng.integration.jei.ExternalRecipePoolPages;
@@ -28,6 +32,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExistingRecipePoolPagesTest {
     private static ResourceLocation id(String name) {
         return new ResourceLocation("existing_jei_page", name);
+    }
+
+    @Test
+    void hiddenRecipesStillMatchAfterConfigurationAndFreezeButDoNotEnterJeiSnapshots() {
+        var type = new KeyType("hidden");
+        var input = new Key(type, "input");
+        var base = new RecipeBuilder(id("hidden"), 5).addInput(id("io"), new GenericStack(input, 2))
+            .loadJEI(false).build();
+        var hidden = RecipeBuilder.from(base, id("derived")).build();
+        var visible = new RecipeBuilder(id("visible"), 7).addInput(id("io"), new GenericStack(input, 4)).build();
+        var pool = new DefaultRecipePool(id("mixed"), "pool.title", List.of(hidden, visible))
+            .withRequirements(List.of(RecipeRequirements.ENERGY.requirement(id("common"), new EnergyRequirement(0, 1, 0, 0, false))));
+        var registry = new RecipeRegistry();
+        registry.register(pool);
+        for (var recipe : pool.recipes()) registry.declareRevision(recipe, "v1");
+        registry.freeze();
+        var pools = registry.snapshot().orderedPools();
+        var frozen = pools.getFirst();
+        var inventory = new AEKeyLinkedOpenHashMap(1);
+        inventory.addTo(input, 2);
+        var matched = frozen.match(inventory);
+        assertSame(frozen.recipes().getFirst(), matched);
+        assertFalse(matched.loadJEI());
+        var displays = new RecipeJeiDisplays();
+        displays.freeze();
+        var snapshot = displays.capture(frozen.recipes());
+        assertNull(snapshot.describe(matched));
+        var expected = List.of(frozen.recipes().getLast());
+        assertEquals(expected, RecipePoolJeiRegistry.recipesForOwnPages(pools, Set.of()));
+        var pages = new RecipePoolJeiRegistry();
+        pages.freeze(pools, source -> JeiTestViews.page(source, new JeiTestViews.Helper(), displays), snapshot, Set.of());
+        assertEquals(expected, pages.ownedRecipes(pools));
+        assertTrue(snapshot.sameDescriptions(frozen.recipes(), displays.capture(expected)));
     }
 
     @Test

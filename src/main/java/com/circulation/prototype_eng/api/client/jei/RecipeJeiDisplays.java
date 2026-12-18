@@ -117,7 +117,7 @@ public class RecipeJeiDisplays {
     public Snapshot capture(Collection<MachineRecipe> recipes) {
         if (!frozen) throw new IllegalStateException("JEI displays are not ready");
         var prepared = new Reference2ObjectOpenHashMap<MachineRecipe, JeiRecipeDisplay>();
-        for (var recipe : recipes) prepared.put(recipe, describe(recipe));
+        for (var recipe : recipes) if (recipe.loadJEI()) prepared.put(recipe, describe(recipe));
         return new Snapshot(prepared);
     }
 
@@ -152,6 +152,7 @@ public class RecipeJeiDisplays {
 
         public boolean sameDescriptions(Collection<MachineRecipe> recipes, Snapshot measured) {
             for (var recipe : recipes) {
+                if (!recipe.loadJEI()) continue;
                 var current = descriptions.get(recipe);
                 if (current == null || current != measured.descriptions.get(recipe)) return false;
             }

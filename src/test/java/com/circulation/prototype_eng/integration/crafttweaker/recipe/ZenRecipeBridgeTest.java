@@ -486,6 +486,39 @@ class ZenRecipeBridgeTest {
     }
 
     @Test
+    void zenPreviewTagChangesOnlyTheDisplayedItemAndHiddenRecipesCanBeDerived() throws Exception {
+        Bootstrap.register();
+        Harness.editedRecipe = null;
+        var compiled = compile("""
+            import mods.prototype_eng.recipe.Builder;
+            import mods.prototype_eng.recipe.Recipe;
+            import mods.prototype_eng.recipe.Requirement;
+            import tests.prototype_eng.Harness;
+
+            val item = Harness.editInput();
+            val catalyst = Requirement.catalyst("bridge:optional", item, 0.0, [], ["shared"])
+                .withPreviewNBT(item, {display: {Name: "Preview"}})
+                .withTooltip(item, ["specific"]);
+            val result = Requirement.resources("bridge:io", [], [Harness.editOutput()])
+                .withPreview(Harness.editOutput(), item);
+            val hidden = Recipe.create("bridge:preview", "v1", 20, [catalyst, result], false);
+            Harness.captureEditedRecipe(Builder.from(hidden).loadJEI(true).build("v2"), true);
+            """, "preview_tag.zs");
+        assertEquals("", compiled.diagnostics());
+        Objects.requireNonNull(compiled.module().getMain()).run();
+        var recipe = Objects.requireNonNull(Harness.editedRecipe).recipe();
+        assertTrue(recipe.loadJEI());
+        var displays = new RecipeJeiDisplays();
+        displays.freeze();
+        var rows = displays.describe(recipe).resources();
+        assertEquals(Harness.editInput().stack(), rows.getFirst().stack());
+        var icon = assertInstanceOf(AEItemKey.class, rows.getFirst().displayKey());
+        assertEquals("Preview", icon.toStack(1).getDisplayName());
+        assertEquals(Harness.editOutput().stack(), rows.getLast().stack());
+        assertEquals(Harness.editInput().key(), rows.getLast().displayKey());
+    }
+
+    @Test
     void catalystFactoryAcceptsAnUnrestrictedResourceAndModifierCallbackInZenScript() throws Exception {
         var compiled = compile("""
             import mods.prototype_eng.recipe.Requirement;

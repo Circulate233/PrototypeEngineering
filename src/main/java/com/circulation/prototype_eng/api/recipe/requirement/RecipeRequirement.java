@@ -1,15 +1,24 @@
 package com.circulation.prototype_eng.api.recipe.requirement;
 
+import ae2.api.stacks.AEItemKey;
+import ae2.api.stacks.AEKey;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading.Step;
 import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.recipe.overlay.RecipeOverlays;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.process.RequirementPath;
 import com.circulation.prototype_eng.recipe.PreparedRequirement;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
 public final class RecipeRequirement<C> {
+    private final Map<AEKey, Preview> previews;
     private final ResourceLocation id;
     private final RecipeRequirementType<C> type;
     private final C payload;
@@ -20,6 +29,11 @@ public final class RecipeRequirement<C> {
     private final RequirementThreading endThreads;
 
     RecipeRequirement(ResourceLocation id, RecipeRequirementType<C> type, C payload) {
+        this(id, type, payload, Map.of());
+    }
+
+    private RecipeRequirement(ResourceLocation id, RecipeRequirementType<C> type, C payload, Map<AEKey, Preview> previews) {
+        this.previews = previews;
         this.id = id;
         this.type = type;
         this.payload = payload;
@@ -33,6 +47,7 @@ public final class RecipeRequirement<C> {
 
     private RecipeRequirement(RecipeRequirement<C> definition, C payload) {
         this.definition = definition;
+        previews = definition.previews;
         startThreads = definition.startThreads;
         tickThreads = definition.tickThreads;
         endThreads = definition.endThreads;
@@ -40,6 +55,51 @@ public final class RecipeRequirement<C> {
         type = definition.type;
         rootPath = definition.rootPath;
         this.payload = payload;
+    }
+
+    public record Preview(@Nullable AEKey icon, List<String> tooltips) {
+        public Preview {
+            tooltips = List.copyOf(tooltips);
+        }
+    }
+
+    public Map<AEKey, Preview> previews() {
+        return previews;
+    }
+
+    public RecipeRequirement<C> withPreview(AEKey actual, AEKey icon) {
+        var old = previews.get(actual);
+        return preview(actual, new Preview(Objects.requireNonNull(icon), old == null ? List.of() : old.tooltips()));
+    }
+
+    public RecipeRequirement<C> withPreviewNBT(AEItemKey actual, NBTTagCompound nbt) {
+        var stack = actual.toStack(1);
+        stack.setTagCompound(nbt.copy());
+        return withPreview(actual, AEItemKey.of(stack));
+    }
+
+    public RecipeRequirement<C> withTooltip(AEKey actual, String... lines) {
+        var old = previews.get(actual);
+        return preview(actual, new Preview(old == null ? null : old.icon(), List.of(lines)));
+    }
+
+    private RecipeRequirement<C> preview(AEKey actual, Preview preview) {
+        if (previews.isEmpty()) return new RecipeRequirement<>(id, type, payload, Map.of(actual, preview));
+        var updated = new HashMap<>(previews);
+        updated.put(actual, preview);
+        return new RecipeRequirement<>(id, type, payload, Map.copyOf(updated));
+    }
+
+    public RecipeRequirement<C> withPreviewsFrom(RecipeRequirement<?> source) {
+        if (source.previews.isEmpty()) return this;
+        if (previews.isEmpty()) return new RecipeRequirement<>(id, type, payload, source.previews);
+        var updated = new HashMap<>(previews);
+        updated.putAll(source.previews);
+        return new RecipeRequirement<>(id, type, payload, Map.copyOf(updated));
+    }
+
+    public RecipeRequirement<C> redeclare(C replacement) {
+        return new RecipeRequirement<>(id, type, replacement, previews);
     }
 
     public RequirementThreading threading(RecipeStage stage) {

@@ -60,6 +60,12 @@ public record ZenRecipeBuilder(RecipeBuilder value) {
     }
 
     @ZenMethod
+    public ZenRecipeBuilder loadJEI(boolean enabled) {
+        value.loadJEI(enabled);
+        return this;
+    }
+
+    @ZenMethod
     public ZenRecipeBuilder setRequirements(ZenRequirement[] requirements) {
         value.requirements(ZenRecipeSupport.requirements(requirements));
         return this;

@@ -136,6 +136,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
         var elements7 = pool.recipes();
         for (int index7 = 0; index7 < elements7.size(); index7++) {
             var recipe = elements7.get(index7);
+            if (!recipe.loadJEI()) continue;
             var display = describe.apply(recipe);
             var measured = RecipeInformationLayout.measure(display, WIDTH, font);
             information.put(display, measured);
@@ -433,7 +434,7 @@ public class AutoLayoutRecipePage implements RecipePoolJeiPage {
                     if (ingredients().queryConflict(row)) {
                         tooltip.add(JeiText.QueryIdentityConflict.getLocal());
                     }
-                    if (AEKeyRendering.get(row.stack().what().getType()) == null) {
+                    if (AEKeyRendering.get(row.displayKey().getType()) == null) {
                         tooltip.add(JeiText.MissingRenderer.getLocal());
                     }
                     return tooltip;

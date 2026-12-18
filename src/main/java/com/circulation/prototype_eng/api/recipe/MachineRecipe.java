@@ -31,14 +31,21 @@ public final class MachineRecipe {
     private final List<RecipeEventBinding<?>> events;
     private final ResourceLocation id;
     private final int durationTicks;
+    private final boolean loadJEI;
     private final Set<ResourceLocation> recipeGroups;
     private final Map<RecipeRequirementType<?>, List<RecipeRequirement<?>>> requirements;
     private final List<RecipeRequirement<?>> orderedRequirements;
     private final List<RecipeRequirement<?>> executionRequirements;
     private final int maxConcurrentThreads;
     private final RecipeParallelismSelection parallelismSelection;
+
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements) {
         this(id, durationTicks, requirements, ObjectSets.emptySet());
+    }
+
+    public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements, boolean loadJEI) {
+        this(id, durationTicks, requirements, ObjectSets.emptySet(), Integer.MAX_VALUE, RecipeParallelismSelection.NONE,
+            List.of(), List.of(), loadJEI);
     }
 
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
@@ -68,6 +75,13 @@ public final class MachineRecipe {
     public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
                          Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection,
                          List<RecipeResultEvent> resultEvents, List<RecipeEventBinding<?>> events) {
+        this(id, durationTicks, requirements, recipeGroups, maxConcurrentThreads, parallelismSelection, resultEvents, events, true);
+    }
+
+    public MachineRecipe(ResourceLocation id, int durationTicks, Collection<? extends RecipeRequirement<?>> requirements,
+                         Collection<ResourceLocation> recipeGroups, int maxConcurrentThreads, RecipeParallelismSelection parallelismSelection,
+                         List<RecipeResultEvent> resultEvents, List<RecipeEventBinding<?>> events, boolean loadJEI) {
+        this.loadJEI = loadJEI;
         this.events = List.copyOf(events);
         this.resultEvents = List.copyOf(resultEvents);
         this.id = id;
@@ -116,6 +130,10 @@ public final class MachineRecipe {
 
     public List<RecipeResultEvent> resultEvents() {
         return resultEvents;
+    }
+
+    public boolean loadJEI() {
+        return loadJEI;
     }
 
     public ResourceLocation id() {

@@ -54,6 +54,7 @@ public final class SingleInputRecipePage extends AutoLayoutRecipePage {
         if (!supports(pool))
             throw new IllegalArgumentException("Single-input JEI page requires a single-input pool: " + pool.id());
         for (var recipe : pool.recipes()) {
+            if (!recipe.loadJEI()) continue;
             if (RecipePanelLayout.maximumSlots(describe.apply(recipe), JeiRecipeDisplay.Role.INPUT, options, Integer.MAX_VALUE) > 1)
                 return false;
         }

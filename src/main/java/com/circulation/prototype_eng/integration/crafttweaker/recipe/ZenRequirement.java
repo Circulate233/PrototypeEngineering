@@ -30,6 +30,9 @@ import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import com.circulation.prototype_eng.integration.crafttweaker.network.ZenNetworkRequirements;
 import crafttweaker.annotations.ZenRegister;
+import crafttweaker.api.data.IData;
+import crafttweaker.mc1120.data.NBTConverter;
+import net.minecraft.nbt.NBTTagCompound;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -94,7 +97,7 @@ public final class ZenRequirement {
     @ZenMethod
     public static ZenRequirement presence(String id, ZenRequirement inputs) {
         var requirement = RecipeRequirements.RESOURCE_PRESENCE.requirement(ZenRecipeSupport.id(id),
-            new ResourcePresenceRequirement(inputs.resource().payload()));
+            new ResourcePresenceRequirement(inputs.resource().payload())).withPreviewsFrom(inputs.value);
         return new ZenRequirement(requirement);
     }
 
@@ -252,6 +255,23 @@ public final class ZenRequirement {
     }
 
     @ZenMethod
+    public ZenRequirement withPreview(ZenResource actual, ZenResource icon) {
+        return new ZenRequirement(value.withPreview(actual.key(), icon.key()));
+    }
+
+    @ZenMethod
+    public ZenRequirement withPreviewNBT(ZenResource actual, IData nbt) {
+        if (!(actual.key() instanceof AEItemKey item)) throw new IllegalArgumentException("Preview NBT requires an item");
+        if (!(NBTConverter.from(nbt) instanceof NBTTagCompound tag)) throw new IllegalArgumentException("Expected compound preview NBT");
+        return new ZenRequirement(value.withPreviewNBT(item, tag));
+    }
+
+    @ZenMethod
+    public ZenRequirement withTooltip(ZenResource actual, String[] lines) {
+        return new ZenRequirement(value.withTooltip(actual.key(), lines));
+    }
+
+    @ZenMethod
     public static ZenRequirement catalyst(String id, ZenResource input, double consumptionPercent,
                                           ZenSelectiveModifier[] modifiers) {
         return new ZenRequirement(CatalystRequirement.of(ZenRecipeSupport.id(id), input.stack(), consumptionPercent,
@@ -261,8 +281,8 @@ public final class ZenRequirement {
     @ZenMethod
     public static ZenRequirement catalyst(String id, ZenResource input, double consumptionPercent,
                                           ZenSelectiveModifier[] modifiers, String[] tooltips) {
-        return new ZenRequirement(RecipeRequirements.CATALYST.requirement(ZenRecipeSupport.id(id),
-            new CatalystRequirement(input.stack(), consumptionPercent, ZenRecipeSupport.modifiers(modifiers), List.of(tooltips))));
+        return new ZenRequirement(CatalystRequirement.of(ZenRecipeSupport.id(id), input.stack(), consumptionPercent,
+            ZenRecipeSupport.modifiers(modifiers), tooltips));
     }
 
     @ZenMethod
@@ -329,7 +349,10 @@ public final class ZenRequirement {
             fuzzy.addAll(base.fuzzyInputs());
             dynamic.addAll(base.dynamicInputs());
         }
-        return resources(id, new ResourceRequirement(inputs, ticksIn, ticksOut, outputs, false, ResourceChance.ALWAYS, null, fuzzy, dynamic));
+        var combined = RecipeRequirements.RESOURCES.requirement(ZenRecipeSupport.id(id),
+            new ResourceRequirement(inputs, ticksIn, ticksOut, outputs, false, ResourceChance.ALWAYS, null, fuzzy, dynamic));
+        for (var requirement : requirements) combined = combined.withPreviewsFrom(requirement.value);
+        return new ZenRequirement(combined);
     }
 
     private static ZenResource[] resources(List<GenericStack> stacks) {
@@ -352,17 +375,17 @@ public final class ZenRequirement {
         for (int i = 0; i < candidates.length; i++)
             entries.add(new WeightedSampling.Weighted<>(candidates[i].stack(), weights[i]));
         var base = resource().payload();
-        return resources(id(), new ResourceRequirement(base.inputs(), base.inputsPerTick(), base.outputsPerTick(), base.outputs(),
+        return new ZenRequirement(resource().redeclare(new ResourceRequirement(base.inputs(), base.inputsPerTick(), base.outputsPerTick(), base.outputs(),
             base.voidExcessOutputs(), base.chance(), new RandomOutputPool(entries, pickCount),
-            base.fuzzyInputs(), base.dynamicInputs(), base.inputAllocation()));
+            base.fuzzyInputs(), base.dynamicInputs(), base.inputAllocation())));
     }
 
     @ZenMethod
     public ZenRequirement chance(double percent, @Nullable String attribute) {
         var base = resource().payload();
-        return resources(id(), new ResourceRequirement(base.inputs(), base.inputsPerTick(), base.outputsPerTick(), base.outputs(),
+        return new ZenRequirement(resource().redeclare(new ResourceRequirement(base.inputs(), base.inputsPerTick(), base.outputsPerTick(), base.outputs(),
             base.voidExcessOutputs(), new ResourceChance(percent, attribute == null ? null : ZenRecipeSupport.id(attribute)),
-            base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs(), base.inputAllocation()));
+            base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs(), base.inputAllocation())));
     }
 
     @ZenMethod
@@ -376,7 +399,7 @@ public final class ZenRequirement {
     }
 
     private ZenRequirement withInputAllocation(InputAllocation allocation) {
-        if (resource != null) return resources(id(), resource.payload().withInputAllocation(allocation));
+        if (resource != null) return new ZenRequirement(resource.redeclare(resource.payload().withInputAllocation(allocation)));
         if (energy != null) {
             var next = RecipeRequirements.ENERGY.requirement(value.id(), energy.payload().withInputAllocation(allocation));
             return new ZenRequirement(next, null, next);

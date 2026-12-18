@@ -48,6 +48,7 @@ public final class RecipeBuilder {
     private final Declarations requirements = new Declarations();
     private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>(1);
     private int durationTicks;
+    private boolean loadJEI = true;
     private int maxConcurrentThreads = Integer.MAX_VALUE;
     private RecipeParallelismSelection parallelismSelection = RecipeParallelismSelection.NONE;
 
@@ -63,7 +64,7 @@ public final class RecipeBuilder {
     public static RecipeBuilder from(MachineRecipe recipe, ResourceLocation id) {
         var builder = new RecipeBuilder(id, recipe.durationTicks())
             .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
-            .parallelismSelection(recipe.parallelismSelection());
+            .parallelismSelection(recipe.parallelismSelection()).loadJEI(recipe.loadJEI());
         builder.requirements.entries.addAll(recipe.orderedRequirements());
         builder.resultEvents.addAll(recipe.resultEvents());
         builder.events.addAll(recipe.events());
@@ -77,13 +78,18 @@ public final class RecipeBuilder {
     }
 
     private static <C> RecipeRequirement<C> declaration(RecipeRequirement<C> value) {
-        return value.definition() == value ? value : value.type().requirement(value.id(), value.payload());
+        return value.definition() == value ? value : value.redeclare(value.payload());
     }
 
     private static ResourceRequirement resource(RecipeRequirement<?> requirement) {
+        return resourceDeclaration(requirement).payload();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static RecipeRequirement<ResourceRequirement> resourceDeclaration(RecipeRequirement<?> requirement) {
         if (requirement.type() != RecipeRequirements.RESOURCES)
             throw new IllegalArgumentException("Recipe requirement is not a resource requirement: " + requirement.id());
-        return (ResourceRequirement) requirement.payload();
+        return (RecipeRequirement<ResourceRequirement>) requirement;
     }
 
     private static EnergyRequirement energy(RecipeRequirement<?> requirement) {
@@ -117,6 +123,11 @@ public final class RecipeBuilder {
 
     public ResourceLocation id() {
         return id;
+    }
+
+    public RecipeBuilder loadJEI(boolean enabled) {
+        loadJEI = enabled;
+        return this;
     }
 
     public int durationTicks() {
@@ -212,7 +223,7 @@ public final class RecipeBuilder {
         if (stack.amount() <= 0) throw new IllegalArgumentException("Resource requirements need positive quantities");
         int index = findIndex(id);
         if (index >= 0 && requirements.entries.get(index) instanceof ResourceDraft draft) return draft;
-        var draft = new ResourceDraft(id, index < 0 ? ResourceDraft.EMPTY : resource(requirements.get(index)));
+        var draft = new ResourceDraft(id, index < 0 ? null : resourceDeclaration(requirements.get(index)));
         requirements.putDraft(index, draft);
         return draft;
     }
@@ -340,8 +351,8 @@ public final class RecipeBuilder {
 
     private RecipeBuilder editResources(ResourceLocation requirementId, UnaryOperator<ResourceRequirement> editor) {
         int index = requiredIndex(requirementId);
-        var base = resource(requirements.get(index));
-        requirements.set(index, RecipeRequirements.RESOURCES.requirement(requirementId, editor.apply(base)));
+        var base = resourceDeclaration(requirements.get(index));
+        requirements.set(index, base.redeclare(editor.apply(base.payload())));
         return this;
     }
 
@@ -349,8 +360,10 @@ public final class RecipeBuilder {
         var updated = new ObjectArrayList<>(requirements);
         for (int i = 0; i < updated.size(); i++) {
             var requirement = updated.get(i);
-            if (requirement.type() == RecipeRequirements.RESOURCES)
-                updated.set(i, RecipeRequirements.RESOURCES.requirement(requirement.id(), editor.apply(resource(requirement))));
+            if (requirement.type() == RecipeRequirements.RESOURCES) {
+                var base = resourceDeclaration(requirement);
+                updated.set(i, base.redeclare(editor.apply(base.payload())));
+            }
         }
         requirements.clear();
         requirements.addAll(updated);
@@ -447,7 +460,7 @@ public final class RecipeBuilder {
     }
 
     public MachineRecipe build() {
-        return new MachineRecipe(id, durationTicks, requirements, groups, maxConcurrentThreads, parallelismSelection, resultEvents, events);
+        return new MachineRecipe(id, durationTicks, requirements, groups, maxConcurrentThreads, parallelismSelection, resultEvents, events, loadJEI);
     }
 
     private interface Draft {
@@ -467,11 +480,13 @@ public final class RecipeBuilder {
         private static final ResourceRequirement EMPTY = new ResourceRequirement(List.of(), List.of());
         private final ResourceLocation id;
         private final ResourceRequirement base;
+        private final @Nullable RecipeRequirement<ResourceRequirement> original;
         private List<GenericStack> inputs, tickInputs, tickOutputs, outputs;
 
-        private ResourceDraft(ResourceLocation id, ResourceRequirement base) {
+        private ResourceDraft(ResourceLocation id, @Nullable RecipeRequirement<ResourceRequirement> original) {
             this.id = id;
-            this.base = base;
+            this.original = original;
+            this.base = original == null ? EMPTY : original.payload();
         }
 
         @Override
@@ -481,10 +496,11 @@ public final class RecipeBuilder {
 
         @Override
         public RecipeRequirement<?> finish() {
-            return RecipeRequirements.RESOURCES.requirement(id, copyResources(base,
+            var updated = copyResources(base,
                 inputs == null ? base.inputs() : inputs, tickInputs == null ? base.inputsPerTick() : tickInputs,
                 tickOutputs == null ? base.outputsPerTick() : tickOutputs, outputs == null ? base.outputs() : outputs,
-                base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+                base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs());
+            return original == null ? RecipeRequirements.RESOURCES.requirement(id, updated) : original.redeclare(updated);
         }
     }
 

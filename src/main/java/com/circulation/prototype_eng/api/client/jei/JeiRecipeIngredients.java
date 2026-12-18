@@ -122,7 +122,7 @@ public class JeiRecipeIngredients {
     }
 
     private static List<String> genericTooltip(JeiRecipeDisplay.Resource resource) {
-        var key = resource.stack().what();
+        var key = resource.displayKey();
         var lines = new ObjectArrayList<String>();
         if (AEKeyRendering.get(key.getType()) != null) {
             var elements11 = AEKeyRendering.getTooltip(key);
@@ -131,7 +131,7 @@ public class JeiRecipeIngredients {
                 lines.add(line.getFormattedText());
             }
         } else lines.add(key.getDisplayName().getFormattedText());
-        appendRecipeDetails(lines, resource, key.formatAmount(resource.stack().amount(), AmountFormat.FULL));
+        appendRecipeDetails(lines, resource, resource.stack().what().formatAmount(resource.stack().amount(), AmountFormat.FULL));
         var mod = Platform.getModName(key.getModId());
         if (!mod.isEmpty() && !lines.contains(mod)) lines.add(GuiText.CellViewMod.getLocal(mod));
         return lines;
@@ -139,7 +139,7 @@ public class JeiRecipeIngredients {
 
     public static List<String> tooltip(JeiRecipeDisplay.Resource resource) {
         var lines = new ObjectArrayList<String>();
-        lines.add(resource.stack().what().getDisplayName().getFormattedText());
+        lines.add(resource.displayKey().getDisplayName().getFormattedText());
         appendRecipeDetails(lines, resource, Long.toString(resource.stack().amount()));
         return lines;
     }
@@ -152,15 +152,18 @@ public class JeiRecipeIngredients {
             if (isTiming(detail)) timing = detail;
         }
         boolean input = resource.role() == JeiRecipeDisplay.Role.INPUT;
-        boolean presence = input && (resource.hasDetail(JeiText.NotConsumed) || resource.hasDetail(JeiText.Catalyst));
-        lines.add(presence ? JeiText.PresentAmount.getLocal(amount)
+        boolean catalyst = input && resource.hasDetail(JeiText.Catalyst);
+        boolean presence = catalyst || input && resource.hasDetail(JeiText.NotConsumed);
+        if (!catalyst) lines.add(presence ? JeiText.PresentAmount.getLocal(amount)
             : timing == null ? (input ? JeiText.Consume : JeiText.Produce).getLocal(amount)
             : (input ? JeiText.ConsumeAt : JeiText.ProduceAt).getLocal(timing.local(), amount));
         var elements16 = resource.details();
         for (int index16 = 0; index16 < elements16.size(); index16++) {
             var detail = elements16.get(index16);
             if (isTiming(detail)) continue;
-            if (detail.text() == JeiText.Chance) {
+            if (detail.text() == JeiText.Catalyst && resource.stack().amount() != 1) {
+                lines.add(detail.local() + " \u00d7 " + amount);
+            } else if (detail.text() == JeiText.Chance) {
                 if (presence) continue;
                 lines.add(new JeiRecipeDisplay.Text(input ? JeiText.ConsumeChance : JeiText.ProduceChance,
                     detail.arguments(), detail.context(), detail.energy()).local());
@@ -232,8 +235,8 @@ public class JeiRecipeIngredients {
         try {
             GlStateManager.translate(slot.x() + slot.inset(), slot.y() + slot.inset(), 0);
             GlStateManager.scale((slot.width() - slot.inset() * 2) / 16.0, (slot.height() - slot.inset() * 2) / 16.0, 1);
-            if (AEKeyRendering.get(resource.stack().what().getType()) != null) {
-                AEKeyRendering.drawInGui(minecraft, 0, 0, resource.stack().what());
+            if (AEKeyRendering.get(resource.displayKey().getType()) != null) {
+                AEKeyRendering.drawInGui(minecraft, 0, 0, resource.displayKey());
             } else {
                 minecraft.fontRenderer.drawString("?", 4, 4, 0xaa2222);
             }
@@ -411,8 +414,8 @@ public class JeiRecipeIngredients {
             this.converter = converter;
         }
 
-        private boolean isWrapped(JeiRecipeDisplay.Resource row) {
-            return wrapped != null && wrapped.contains(row);
+        private boolean usesKeyRenderer(JeiRecipeDisplay.Resource row) {
+            return row.preview() != null || wrapped != null && wrapped.contains(row);
         }
 
         private void put(JeiRecipeDisplay.Resource resource, T ingredient) {
@@ -432,7 +435,7 @@ public class JeiRecipeIngredients {
             group.addTooltipCallback((slot, _, ingredient, lines) -> {
                 var row = displayed(slot, ingredient);
                 if (row != null) {
-                    if (isWrapped(row)) {
+                    if (usesKeyRenderer(row)) {
                         lines.clear();
                         lines.addAll(genericTooltip(row));
                     } else {
@@ -511,7 +514,7 @@ public class JeiRecipeIngredients {
                         // Native coordinates include the category origin, while skin slots are category-relative.
                         if (located.x() != x || located.y() != y)
                             located = new JeiSlot(x, y, slot.width(), slot.height(), slot.inset(), slot.skin());
-                        if (row != null && isWrapped(row)) {
+                        if (row != null && usesKeyRenderer(row)) {
                             renderFallbackContents(minecraft, located, row, chanceLabelFor(row));
                             return;
                         }
@@ -548,14 +551,14 @@ public class JeiRecipeIngredients {
                 @Override
                 public List<String> getTooltip(Minecraft minecraft, T ingredient, ITooltipFlag tooltipFlag) {
                     var row = displayed(index, ingredient);
-                    if (row != null && isWrapped(row)) return ObjectArrayList.of();
+                    if (row != null && usesKeyRenderer(row)) return ObjectArrayList.of();
                     return original.getTooltip(minecraft, ingredient, tooltipFlag);
                 }
 
                 @Override
                 public FontRenderer getFontRenderer(Minecraft minecraft, T ingredient) {
                     var row = displayed(index, ingredient);
-                    if (row != null && isWrapped(row)) return minecraft.fontRenderer;
+                    if (row != null && usesKeyRenderer(row)) return minecraft.fontRenderer;
                     return original.getFontRenderer(minecraft, ingredient);
                 }
             };

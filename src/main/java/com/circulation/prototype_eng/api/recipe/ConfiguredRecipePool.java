@@ -112,7 +112,7 @@ public final class ConfiguredRecipePool implements RecipePool {
         var retained = new ObjectArrayList<RecipeRequirement<?>>(requirements.size());
         for (var requirement : requirements) if (!additions.contains(requirement)) retained.add(requirement);
         return new MachineRecipe(recipe.id(), recipe.durationTicks(), retained, recipe.recipeGroups(), recipe.maxConcurrentThreads(),
-            recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
+            recipe.parallelismSelection(), recipe.resultEvents(), recipe.events(), recipe.loadJEI());
     }
 
     private boolean hasAdditions(MachineRecipe recipe) {

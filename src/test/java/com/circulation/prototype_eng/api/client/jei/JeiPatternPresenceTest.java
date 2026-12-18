@@ -3,7 +3,9 @@ package com.circulation.prototype_eng.api.client.jei;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
+import com.circulation.prototype_eng.api.recipe.requirement.CatalystRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.CheckpointRequirement;
+import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.integration.jei.RecipePanelLayout;
@@ -34,6 +36,46 @@ class JeiPatternPresenceTest {
 
     private static ResourceLocation id(String name) {
         return new ResourceLocation("pattern_presence_test", name);
+    }
+
+    @Test
+    void catalystCandidatesKeepSeparateTranslatedHintsAndIconsWithoutChangingPatternInputs() {
+        var first = new GenericStack(SHARED, 1);
+        var second = new GenericStack(CAST, 3);
+        var catalyst = RecipeRequirements.CATALYST.requirement(id("choice"),
+            new CatalystRequirement(List.of(first, second), 0, List.of(), List.of("shared.hint")))
+            .withPreview(SHARED, PRODUCT).withTooltip(SHARED, "Speed +25%")
+            .withTooltip(CAST, "cast.hint");
+        var recipe = new RecipeBuilder(id("catalyst"), 5).addRequirement(catalyst).build();
+        var display = displays().describe(recipe);
+        var rows = display.resources();
+        assertEquals(PRODUCT, rows.getFirst().displayKey());
+        assertEquals(CAST, rows.getLast().displayKey());
+        assertEquals(first, rows.getFirst().stack());
+        assertEquals(second, rows.getLast().stack());
+        assertTrue(new RecipePanelLayout(display).patternRecipe(5).inputs().isEmpty());
+        JeiTestLocale.withTranslations(Map.of(JeiText.Catalyst.getTranslationKey(), "Catalyst",
+            "shared.hint", "Boost", "cast.hint", "Yield"), () -> {
+            assertEquals(List.of("Catalyst", "Boost", "Speed +25%"),
+                JeiRecipeIngredients.tooltip(rows.getFirst()).stream().skip(1).toList());
+            assertEquals(List.of("Catalyst \u00d7 3", "Boost", "Yield"),
+                JeiRecipeIngredients.tooltip(rows.getLast()).stream().skip(1).toList());
+        });
+    }
+
+    @Test
+    void editingResourcesRetainsThePreviewAndUsesTheActualKeyForProcessingPatterns() {
+        var input = new GenericStack(SHARED, 2);
+        var output = new GenericStack(PRODUCT, 3);
+        var requirement = RecipeRequirements.RESOURCES.requirement(id("io"),
+            new ResourceRequirement(List.of(input), List.of())).withPreview(SHARED, CAST);
+        var recipe = new RecipeBuilder(id("preview"), 2).addRequirement(requirement)
+            .addOutput(id("io"), output).addInput(id("io"), output).removeInput(id("io"), 1).build();
+        var display = displays().describe(recipe);
+        assertEquals(CAST, display.resources().getFirst().displayKey());
+        var pattern = new RecipePanelLayout(display).patternRecipe(2);
+        assertEquals(List.of(List.of(input)), pattern.inputs());
+        assertEquals(List.of(List.of(output)), pattern.outputs());
     }
 
     @Test

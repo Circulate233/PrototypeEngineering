@@ -1,16 +1,20 @@
 package com.circulation.prototype_eng.api.client.jei;
 
+import ae2.api.stacks.AEKey;
 import ae2.api.stacks.GenericStack;
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements.WillType;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement.Preview;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import net.minecraft.client.resources.I18n;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Immutable declared display data. No machine, process, matcher or chance callback is evaluated.
@@ -56,7 +60,15 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
      * One candidate icon; alternatives retain their shared selection explanation in details.
      */
     public record Resource(GenericStack stack, Role role, List<Text> details, @Nullable Chance chance,
-                           @Nullable CandidateGroup candidates) {
+                           @Nullable CandidateGroup candidates, @Nullable AEKey preview) {
+        public Resource(GenericStack stack, Role role, List<Text> details, @Nullable Chance chance, @Nullable CandidateGroup candidates) {
+            this(stack, role, details, chance, candidates, null);
+        }
+
+        public AEKey displayKey() {
+            return preview == null ? stack.what() : preview;
+        }
+
         public Resource {
             if (stack.amount() <= 0) {
                 throw new IllegalArgumentException("Display quantities must be positive");
@@ -121,6 +133,17 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             return new Text(text, ObjectArrayList.of(arguments));
         }
 
+        private record Tooltip(String value) implements LocalizationEnum {
+            @Override
+            public String getTranslationKey() {
+                return value;
+            }
+        }
+
+        public static Text tooltip(String value) {
+            return new Text(new Tooltip(value), List.of());
+        }
+
         private boolean hasDetail(LocalizationEnum kind) {
             if (text == kind) return true;
             for (int index = 0; index < context.size(); index++)
@@ -133,6 +156,9 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             for (int index = 0; index < context.size(); index++) {
                 var explanation = context.get(index);
                 result.append(explanation.local()).append(" · ");
+            }
+            if (text instanceof Tooltip(String line)) {
+                return result.append(I18n.hasKey(line) ? I18n.format(line) : line).toString();
             }
             return result.append(text.getLocal(arguments.toArray())).toString();
         }
@@ -201,7 +227,32 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
         }
 
         public void resource(GenericStack stack, Role role, Text... details) {
-            resources.add(new Resource(stack, role, withDetails(details), chance, candidates));
+            resourceWithIcon(stack, role, null, details);
+        }
+
+        public void resourceWithIcon(GenericStack stack, Role role, @Nullable AEKey icon, Text... details) {
+            resources.add(new Resource(stack, role, withDetails(details), chance, candidates, icon));
+        }
+
+        public int resourceCount() {
+            return resources.size();
+        }
+
+        public void applyPreviews(int start, Map<AEKey, Preview> previews) {
+            for (int i = start; i < resources.size(); i++) {
+                var row = resources.get(i);
+                var preview = previews.get(row.stack().what());
+                if (preview == null) continue;
+                var details = row.details();
+                if (!preview.tooltips().isEmpty()) {
+                    var combined = new ObjectArrayList<Text>(details.size() + preview.tooltips().size());
+                    combined.addAll(details);
+                    for (var line : preview.tooltips()) combined.add(Text.tooltip(line));
+                    details = combined;
+                }
+                resources.set(i, new Resource(row.stack(), row.role(), details, row.chance(), row.candidates(),
+                    preview.icon() == null ? row.preview() : preview.icon()));
+            }
         }
 
         public void information(Text line) {

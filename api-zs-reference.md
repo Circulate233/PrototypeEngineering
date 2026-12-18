@@ -178,6 +178,30 @@ var cooled = Requirement.resourceIO("example:cooled",
 
 `Requirement.presence(id, inputs)` 将只有 START 输入的普通资源需求转换为非消耗存在条件，支持固定、fuzzy、dynamic 及来源分配。它在 START 检查后立即释放临时预留，数量不随并行扩大，不扣料、不长期占用。禁止传入输出、逐 tick 材料、概率、随机输出或溢出丢弃选项。JEI 显示存在数量，加工样板跳过该条件，见[非消耗材料条件](docs/api/machine-recipe-pools.md#非消耗材料条件)。
 
+`Requirement.catalyst(id, input, consumptionPercent, modifiers, tooltips)` 声明可选催化剂。多个候选用 `Requirement.catalystAlternatives(id, candidates, consumptionPercent, modifiers, tooltips)`，按顺序尝试。消耗概率按百分数填写，填 0 时不消耗。一份催化剂供本次全部并行使用。最后一个参数是共用说明，每行可以填翻译键或原文。
+
+```zenscript
+import mods.prototype_eng.recipe.Builder;
+import mods.prototype_eng.recipe.Requirement;
+import mods.prototype_eng.recipe.Resource;
+
+val gem = Resource.item(<minecraft:diamond>, 1);
+val crystal = Resource.item(<minecraft:emerald>, 1);
+val catalyst = Requirement.catalystAlternatives("example:gem", [gem, crystal],
+    0, [], ["example.catalyst.tip"])
+    .withTooltip(gem, ["example.diamond.tip"])
+    .withPreviewNBT(gem, {display: {Name: "共鸣钻石"}})
+    .withPreview(crystal, Resource.item(<minecraft:emerald_block>, 1));
+val recipe = Builder.create("example:polishing", 40)
+    .addInput("example:io", Resource.item(<minecraft:iron_ingot>, 1))
+    .addOutput("example:io", Resource.item(<minecraft:gold_ingot>, 1))
+    .addRequirement(catalyst).build("v1");
+```
+
+普通资源需求也支持这三个链式方法。第一个参数按资源键匹配，忽略数量。`withPreviewNBT` 替换展示物品的完整 NBT，`withPreview` 替换图标。两者都只影响客户端显示。候选说明由 `withTooltip` 单独设置，接在共用说明后面。
+
+`Builder.loadJEI(false)` 跳过 PE 的 JEI 登记，保留机器匹配和运行。直接用 `Recipe.create`、`Recipe.withGroups` 或 `Recipe.withSelection` 时也可以在末尾传入 `false`。省略时默认登记。
+
 `checkpoint(id, time, child, scaleWithProcess)` 的 time 为非负阈值。scaleWithProcess 为 true 时看配方进度，为 false 时看成功工作 tick；time 为 0 时在开始阶段执行子需求。`selective(id, candidates, modifiers)` 按候选次序尝试，选中后才应用 modifiers。
 
 `attribute(id, attributeId, modifierId, amount, operation, applyAtStart, removeAtEnd)` 设置一项属性修饰。operation 使用 `ADDITION`、`MULTIPLY_BASE` 或 `MULTIPLY_TOTAL`，依次表示平加、按基础值计算增量、按当前值乘以 `1 + amount`。`attributeAddition(...)` 省略 operation 并使用平加。applyAtStart 与 removeAtEnd 控制修饰的加入和移除时机。

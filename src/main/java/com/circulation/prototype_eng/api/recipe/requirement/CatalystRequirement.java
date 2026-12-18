@@ -43,4 +43,10 @@ public record CatalystRequirement(List<GenericStack> candidates, double consumpt
                                                             List<SelectiveModifierDescriptor> modifiers) {
         return RecipeRequirements.CATALYST.requirement(id, new CatalystRequirement(input, consumptionPercent, modifiers, List.of()));
     }
+
+    public static RecipeRequirement<CatalystRequirement> of(ResourceLocation id, GenericStack input,
+                                                            double consumptionPercent,
+                                                            List<SelectiveModifierDescriptor> modifiers, String... tooltips) {
+        return RecipeRequirements.CATALYST.requirement(id, new CatalystRequirement(input, consumptionPercent, modifiers, List.of(tooltips)));
+    }
 }

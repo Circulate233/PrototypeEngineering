@@ -136,7 +136,7 @@ public final class RecipeConfiguration {
             recipeGroups == null ? recipe.recipeGroups() : recipeGroups,
             maxConcurrentThreads > 0 ? maxConcurrentThreads : recipe.maxConcurrentThreads(),
             parallelismSelection == null ? recipe.parallelismSelection() : parallelismSelection,
-            recipe.resultEvents(), bindings);
+            recipe.resultEvents(), bindings, recipe.loadJEI());
     }
 
     boolean matches(MachineRecipe recipe, List<RecipeRequirement<?>> additions) {

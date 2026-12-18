@@ -277,6 +277,20 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 派生配方时，使用 `RecipeBuilder.from(baseRecipe, newId)` 指定新 ID，保留原配方的需求、分组、事件、结果回调和并行设置。可在同一个构建器上继续修改，再调用一次 `build()`。省略第二个参数会沿用原 ID。
 
+`RecipeBuilder.loadJEI(false)` 让 PE 跳过该配方的 JEI 登记、布局计算和查询索引。默认值为 `true`。派生配方和配方池公共配置保留这个设置，机器仍可匹配和执行隐藏配方。
+
+催化剂的最后几个参数可填写多行说明。以下示例中，`item` 为真实的 `AEItemKey`，`previewTag` 为只用于展示的 `NBTTagCompound`，`modifiers` 为催化剂生效时应用的修饰器列表。
+
+```java
+var catalyst = CatalystRequirement.of(new ResourceLocation("example", "catalyst"),
+    new GenericStack(item, 1), 0, modifiers, "example.catalyst.effect")
+    .withPreviewNBT(item, previewTag)
+    .withTooltip(item, "example.catalyst.hint");
+builder.addRequirement(catalyst);
+```
+
+普通资源和催化剂需求都能用 `withPreview(actual, icon)` 指定显示用的 AEKey，也能用 `withPreviewNBT(item, tag)` 替换预览物品的完整标签。用 `withTooltip(actual, lines...)` 单独设置某种资源的说明。每个方法都返回新需求，同一需求内按实际 AEKey 区分候选。客户端先显示共用说明，再显示候选说明。每行可填翻译键或原文。JEI 查询、加工样板、配方匹配和结算都使用原始资源，催化剂不加入加工样板。
+
 在 `RecipeBuilder` 或 `RecipePool` 上直接声明活动数据库的最低研究等级和每个工作单位的网络资源消耗。下例中，整个池要求一级研究和 8 单位算力，单条配方将要求提高到二级和 12 单位。
 
 ```java

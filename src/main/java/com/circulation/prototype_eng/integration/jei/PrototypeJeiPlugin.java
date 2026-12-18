@@ -178,12 +178,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
                 return rejectGeneration("A JEI page does not support definition updates", capturedInvalidation, token, previous, wrappers, registry, gui);
             var allDisplays = new ObjectArrayList<JeiRecipeDisplay>();
 
-            var elements5 = RecipePoolJeiRegistry.INSTANCE.ownedRecipes(snapshot.orderedPools());
-            for (int index5 = 0; index5 < elements5.size(); index5++) {
-                var recipe = elements5.get(index5);
-                allDisplays.add(descriptions.describe(recipe));
-            }
-
+            for (int i = 0; i < recipes.size(); i++) allDisplays.add(descriptions.describe(recipes.get(i)));
             allDisplays.addAll(computerRecipes.displays());
             var converters = IngredientConverters.getConverters();
             var identities = JeiQueryIdentityIndex.capture(converters, capturedIngredients, allDisplays);
@@ -197,6 +192,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
                 var elements18 = update.pool().recipes();
                 for (int index18 = 0; index18 < elements18.size(); index18++) {
                     var recipe = elements18.get(index18);
+                    if (!recipe.loadJEI()) continue;
                     var display = descriptions.describe(recipe);
                     var recipeIngredients = new JeiRecipeIngredients(display, converters, capturedIngredients, identities);
                     var wrapper = update.createRecipe(recipe, display, recipeIngredients);
@@ -386,6 +382,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
             var elements1 = page.pool().recipes();
             for (int index1 = 0; index1 < elements1.size(); index1++) {
                 var recipe = elements1.get(index1);
+                if (!recipe.loadJEI()) continue;
                 allDisplays.add(descriptions.describe(recipe));
             }
         }
@@ -406,6 +403,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
             var elements17 = page.pool().recipes();
             for (int index17 = 0; index17 < elements17.size(); index17++) {
                 var recipe = elements17.get(index17);
+                if (!recipe.loadJEI()) continue;
                 var display = descriptions.describe(recipe);
                 var ingredients = new JeiRecipeIngredients(display, converters, registration.getIngredientRegistry(), identities);
                 var wrapper = page.createRecipe(recipe, display, ingredients);
@@ -414,7 +412,7 @@ public class PrototypeJeiPlugin implements IModPlugin {
                 allWrappers.add(wrapper);
                 wrappers.add(wrapper);
             }
-            registration.addRecipes(wrappers, page.getUid());
+            if (!wrappers.isEmpty()) registration.addRecipes(wrappers, page.getUid());
 
             var elements4 = pages.catalysts(page.pool().id());
             for (int index4 = 0; index4 < elements4.size(); index4++) {
