@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.api.client.jei.JeiEnvironmentIngredients;
 import com.circulation.prototype_eng.api.client.jei.JeiRecipeDisplay;
 import com.circulation.prototype_eng.api.client.jei.JeiStarlightIngredients;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.client.Minecraft;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -18,6 +19,16 @@ import java.util.List;
 public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceIconSlot> icons,
                                       List<JeiEnvironmentIngredients.Entry> environment, int environmentY, int height) {
     private static final RecipeInformationLayout EMPTY = new RecipeInformationLayout(List.of(), 0);
+
+    private static long revision;
+
+    static long revision() {
+        return revision;
+    }
+
+    static void invalidate() {
+        revision++;
+    }
 
     public RecipeInformationLayout(List<Paragraph> paragraphs, int height) {
         this(paragraphs, List.of(), List.of(), 0, height);
@@ -72,6 +83,17 @@ public record RecipeInformationLayout(List<Paragraph> paragraphs, List<ResourceI
     }
 
     public record Font(int lineHeight, TextWrapper wrap) {
+        private static final TextWrapper MINECRAFT = (text, width) ->
+            Minecraft.getMinecraft().fontRenderer.listFormattedStringToWidth(text.local(), width);
+
+        static Font minecraft() {
+            return new Font(Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT, MINECRAFT);
+        }
+
+        public int lineHeight() {
+            return wrap == MINECRAFT ? Minecraft.getMinecraft().fontRenderer.FONT_HEIGHT : lineHeight;
+        }
+
         public Font {
             if (lineHeight <= 0) throw new IllegalArgumentException("Non-positive font height");
         }

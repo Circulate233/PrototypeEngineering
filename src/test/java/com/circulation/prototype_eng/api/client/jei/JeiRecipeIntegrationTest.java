@@ -573,6 +573,51 @@ class JeiRecipeIntegrationTest {
     }
 
     @Test
+    void singleInputCapacityFollowsActualGroupsIndependentlyForEachRecipe() {
+        var outputs = new ObjectArrayList<GenericStack>();
+        for (int i = 0; i <= RecipePanelLayout.RESOURCE_CAPACITY; i++) outputs.add(stack(ITEM, "product_" + i, 1));
+        var main = stack(ITEM, "main", 1);
+        var other = stack(ITEM, "other", 1);
+        var fluid = stack(FLUID, "fluid", 1);
+        var fixed = recipe("fixed", List.of(main), outputs);
+        var grouped = fuzzyRecipe("grouped", main, other, outputs);
+        var mixed = fuzzyRecipe("mixed", main, fluid, List.of(outputs.getFirst()));
+        var imported = new ImportedRecipePool(id("alternatives"), "pool.title", () -> List.of(fixed, grouped, mixed))
+            .poolType(RecipePoolType.SINGLE_INPUT);
+        var pool = imported.freeze(imported.recipes(), List.of());
+        var displays = displays();
+        var helper = new JeiTestViews.Helper();
+        var reference = new SingleInputRecipePage(pool.freeze(List.of(fixed), List.of()), helper, displays,
+            JeiRenderOptions.defaults(), JeiTestViews.FONT);
+        var page = new SingleInputRecipePage(pool, helper, displays, JeiRenderOptions.defaults(), JeiTestViews.FONT);
+        int height = reference.getBackground().getHeight();
+        assertEquals(height, page.getBackground().getHeight());
+        for (var recipe : pool.recipes()) {
+            var display = displays.describe(recipe);
+            var wrapper = page.createRecipe(recipe, display, ingredients(display));
+            var layout = new JeiTestViews.Layout();
+            page.setRecipe(layout, wrapper, new JeiTestViews.Ingredients());
+            assertFalse(wrapper.handleMouseScroll(1, height - 1, -1));
+            if (recipe == mixed) {
+                assertEquals(Set.of(main.what(), fluid.what()), visibleKeys(layout, true));
+            } else {
+                assertEquals(outputs.size(), visibleKeys(layout, false).size());
+                assertEquals(recipe == grouped ? 2 : 1, layout.group(ITEM_INGREDIENT).values.get(0).size());
+            }
+        }
+        assertEquals(height, page.getBackground().getHeight());
+        assertEquals(outputs.size(), page.outputLayout().size());
+        assertEquals(2, page.inputLayout().size());
+    }
+
+    private static MachineRecipe fuzzyRecipe(String name, GenericStack first, GenericStack second, List<GenericStack> outputs) {
+        var fuzzy = new FuzzyInputGroup(List.of(first.what(), second.what()), first.amount());
+        var resources = new ResourceRequirement(List.of(), List.of(), List.of(), outputs, false,
+            ResourceChance.ALWAYS, null, List.of(fuzzy), List.of());
+        return new MachineRecipe(id(name), 10, List.of(RecipeRequirements.RESOURCES.requirement(id("io"), resources)));
+    }
+
+    @Test
     void importedDynamicAndFuzzyInputsKeepCompleteDisplaysAndSharedMaterials() {
         var first = stack(ITEM, "candidate_first", 3);
         var second = stack(ITEM, "candidate_second", 3);

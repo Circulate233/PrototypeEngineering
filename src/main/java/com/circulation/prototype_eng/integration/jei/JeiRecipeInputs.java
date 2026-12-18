@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.integration.jei;
 
 import com.circulation.prototype_eng.api.client.jei.RecipePoolJeiRecipe;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import mezz.jei.gui.recipes.RecipesGui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
@@ -12,6 +13,7 @@ import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.input.Mouse;
 
 /**
@@ -21,6 +23,14 @@ import org.lwjgl.input.Mouse;
 @SideOnly(Side.CLIENT)
 public final class JeiRecipeInputs {
     private static final ObjectArrayList<Drawn> DRAWN = new ObjectArrayList<>();
+
+    private static boolean refreshLayout;
+
+    public static void resourcesReloaded(@Nullable GuiScreen screen) {
+        RecipeInformationLayout.invalidate();
+        DRAWN.clear();
+        refreshLayout = screen instanceof RecipesGui;
+    }
 
     private JeiRecipeInputs() {
     }
@@ -48,6 +58,10 @@ public final class JeiRecipeInputs {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void beforeDraw(GuiScreenEvent.DrawScreenEvent.Pre event) {
         DRAWN.clear();
+        if (refreshLayout) {
+            refreshLayout = false;
+            if (event.getGui() instanceof RecipesGui gui) gui.onStateChange();
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

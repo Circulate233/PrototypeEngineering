@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeExtensions;
 import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
 import com.circulation.prototype_eng.api.network.recipe.NetworkWorkRequirements;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
@@ -59,15 +60,20 @@ public class DefaultRecipeDisplays {
 
     private static void network(NetworkWorkRequirements demands, JeiRecipeDisplay.Builder display) {
         for (var entry : demands.researchRequirements().object2IntEntrySet()) {
-            var name = ClientResearchContents.name(entry.getKey());
+            var id = entry.getKey();
+            JeiRecipeDisplay.Text.LocalizedArgument name = () -> ClientResearchContents.name(id);
             int level = entry.getIntValue();
             display.information(level == 1 ? of(JeiText.ResearchRequired, name)
                 : of(JeiText.ResearchLevelRequired, name, level));
         }
         for (var entry : demands.resources().reference2DoubleEntrySet()) {
-            var resource = entry.getKey();
-            display.information(of(JeiText.NetworkResourceRequired, resource.displayName(), resource.format(entry.getDoubleValue())));
+            display.information(resourceText(JeiText.NetworkResourceRequired, entry.getKey(), entry.getDoubleValue()));
         }
+    }
+
+    static JeiRecipeDisplay.Text resourceText(JeiText label, NetworkResourceType resource, double amount) {
+        return of(label, (JeiRecipeDisplay.Text.LocalizedArgument) resource::displayName,
+            (JeiRecipeDisplay.Text.LocalizedArgument) () -> resource.format(amount));
     }
 
     private static void describe(MachineRecipe recipe, RecipeRequirement<?> requirement,

@@ -1,12 +1,17 @@
 package com.circulation.prototype_eng.api.client.jei;
 
 import ae2.api.stacks.GenericStack;
+import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
+import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.requirement.EnergyRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.integration.jei.AutoLayoutRecipePage;
+import com.circulation.prototype_eng.integration.jei.JeiRecipeInputs;
+import com.circulation.prototype_eng.integration.jei.RecipeInformationLayout;
 import com.circulation.prototype_eng.localization.JeiText;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
@@ -15,11 +20,13 @@ import mezz.jei.api.IGuiHelper;
 import mezz.jei.api.gui.IDrawable;
 import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.ingredients.IIngredients;
+import net.minecraft.client.resources.JeiTestLocale;
 import net.minecraft.util.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -44,6 +51,60 @@ class JeiResourceReloadTest {
 
     private static RecipePool pool(String name, MachineRecipe recipe) {
         return new DefaultRecipePool(id(name), "reload.test.pool", List.of(recipe));
+    }
+
+    @Test
+    void reloadRewrapsExistingRecipesAndMovesNativeEnergySlotsWithTheText() {
+        var recipe = recipe("language");
+        var pool = pool("language", recipe);
+        var displays = new RecipeJeiDisplays();
+        displays.freeze();
+        var display = displays.describe(recipe);
+        var wraps = new int[1];
+        var font = new RecipeInformationLayout.Font(9, (text, _) -> {
+            wraps[0]++;
+            return text.text() == JeiText.Duration ? text.local().lines().toList() : List.of("FE");
+        });
+        var key = JeiText.Duration.getTranslationKey();
+        var helper = new JeiTestViews.Helper();
+        JeiTestLocale.withTranslations(Map.of(key, "one"), () -> {
+            var page = new AutoLayoutRecipePage(pool, helper, displays, JeiRenderOptions.defaults(), font);
+            var wrapper = page.createRecipe(recipe, display, new JeiRecipeIngredients(display, List.of(), List.of(), new JeiQueryIdentityIndex()));
+            var shortLayout = new JeiTestViews.Layout();
+            page.setRecipe(shortLayout, wrapper, new JeiTestViews.Ingredients());
+            int height = page.getBackground().getHeight();
+            int y = shortLayout.group(JeiEnergyIngredients.TYPE).slots.get(0).y();
+            int count = wraps[0];
+            for (var translation : List.of("first\nsecond\nthird", "short")) {
+                JeiTestLocale.withTranslations(Map.of(key, translation), () -> {
+                    JeiRecipeInputs.resourcesReloaded(null);
+                    var layout = new JeiTestViews.Layout();
+                    page.setRecipe(layout, wrapper, new JeiTestViews.Ingredients());
+                    int delta = page.getBackground().getHeight() - height;
+                    assertEquals(translation.lines().count() > 1, delta > 0);
+                    assertEquals(y + delta, layout.group(JeiEnergyIngredients.TYPE).slots.get(0).y());
+                    var measured = wraps[0];
+                    assertTrue(measured > count);
+                    assertSame(page.getBackground(), page.getBackground());
+                    assertEquals(measured, wraps[0]);
+                });
+            }
+            assertEquals(height, page.getBackground().getHeight());
+        });
+    }
+
+    @Test
+    void networkNamesAreResolvedAgainWithTheCurrentClientTranslations() {
+        var resource = NetworkResourceType.network(id("compute"), () -> "example.compute", "%.0f");
+        var recipe = new RecipeBuilder(id("compute_recipe"), 1).requireNetworkResource(resource, 5).build();
+        var displays = new RecipeJeiDisplays();
+        displays.freeze();
+        var label = displays.describe(recipe).information().getLast();
+        for (var name : List.of("Compute", "Rechenleistung")) {
+            JeiTestLocale.withTranslations(Map.of("example.compute", name,
+                JeiText.NetworkResourceRequired.getTranslationKey(), "%s %s"),
+                () -> assertEquals(name + " 5", label.local()));
+        }
     }
 
     @Test

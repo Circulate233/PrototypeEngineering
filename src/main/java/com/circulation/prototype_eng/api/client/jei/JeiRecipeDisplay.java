@@ -129,6 +129,11 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             this(text, arguments, context, null);
         }
 
+        @FunctionalInterface
+        public interface LocalizedArgument {
+            String local();
+        }
+
         public static Text of(LocalizationEnum text, Object... arguments) {
             return new Text(text, ObjectArrayList.of(arguments));
         }
@@ -160,7 +165,11 @@ public record JeiRecipeDisplay(List<Resource> resources, List<Text> information,
             if (text instanceof Tooltip(String line)) {
                 return result.append(I18n.hasKey(line) ? I18n.format(line) : line).toString();
             }
-            return result.append(text.getLocal(arguments.toArray())).toString();
+            var values = arguments.toArray();
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] instanceof LocalizedArgument argument) values[i] = argument.local();
+            }
+            return result.append(text.getLocal(values)).toString();
         }
 
         public Text scoped(List<Text> scope) {

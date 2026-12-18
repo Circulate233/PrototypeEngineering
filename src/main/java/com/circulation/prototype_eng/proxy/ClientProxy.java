@@ -66,6 +66,7 @@ import com.circulation.prototype_eng.integration.astralsorcery.AstralIntegration
 import com.circulation.prototype_eng.integration.astralsorcery.ContainerStarlightHatch;
 import com.circulation.prototype_eng.integration.bloodmagic.ContainerLifeEssenceHatch;
 import com.circulation.prototype_eng.integration.botania.BotaniaClientIntegration;
+import com.circulation.prototype_eng.integration.jei.JeiRecipeInputs;
 import com.circulation.prototype_eng.integration.jei.PrototypeJeiPlugin;
 import com.circulation.prototype_eng.integration.mekanism.MekanismClientIntegration;
 import com.circulation.prototype_eng.integration.thaumcraft.ThaumcraftClientIntegration;
@@ -479,6 +480,7 @@ public class ClientProxy extends CommonProxy {
         if (Minecraft.getMinecraft().getResourceManager() instanceof IReloadableResourceManager resources)
             resources.registerReloadListener(_ -> {
                 ClientResearchContents.clear();
+                if (Loader.isModLoaded("jei")) JeiRecipeInputs.resourcesReloaded(Minecraft.getMinecraft().currentScreen);
                 retireModelBuilds();
                 if (renderSnapshots != null) renderSnapshots.invalidateResources();
                 if (projectionManager != null) projectionManager.invalidateResources();

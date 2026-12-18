@@ -283,6 +283,11 @@ class JeiCandidateDisplayTest {
         assertTrue(page.getBackground().getHeight() > expectedHeight);
         assertEquals(expanded.getBackground().getHeight(), page.getBackground().getHeight());
         assertTrue(expandedWrapper.handleMouseScroll(1, page.getBackground().getHeight() - 1, -1));
+
+        var collapsed = page.createRecipe(recipe, display, ingredients(display));
+        assertEquals(expectedHeight, page.getBackground().getHeight());
+        assertEquals(reference.inputLayout(), page.inputLayout());
+        assertFalse(collapsed.handleMouseScroll(1, expectedHeight - 1, -1));
     }
 
     @Test

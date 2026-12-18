@@ -42,7 +42,7 @@ public final class SingleInputRecipePage extends AutoLayoutRecipePage {
 
     private SingleInputRecipePage(RecipePool pool, IGuiHelper helper, Function<MachineRecipe, JeiRecipeDisplay> describe,
                                   JeiRenderOptions options, RecipeInformationLayout.Font font) {
-        super(pool, helper, describe, options, font, compactLayout(pool, describe, options));
+        super(requireSupported(pool), helper, describe, options, font, true);
     }
 
     public static boolean supports(RecipePool pool) {
@@ -50,19 +50,14 @@ public final class SingleInputRecipePage extends AutoLayoutRecipePage {
             || pool instanceof ImportedRecipePool imported && imported.implementation() instanceof SimpleRecipePool;
     }
 
-    private static boolean compactLayout(RecipePool pool, Function<MachineRecipe, JeiRecipeDisplay> describe, JeiRenderOptions options) {
+    private static RecipePool requireSupported(RecipePool pool) {
         if (!supports(pool))
             throw new IllegalArgumentException("Single-input JEI page requires a single-input pool: " + pool.id());
-        for (var recipe : pool.recipes()) {
-            if (!recipe.loadJEI()) continue;
-            if (RecipePanelLayout.maximumSlots(describe.apply(recipe), JeiRecipeDisplay.Role.INPUT, options, Integer.MAX_VALUE) > 1)
-                return false;
-        }
-        return true;
+        return pool;
     }
 
     @Override
     public @Nullable PreparedUpdate prepareUpdate(@NotNull RecipePool target, RecipeJeiDisplays.@NotNull Snapshot displays) {
-        return supports(target) ? prepareLayoutUpdate(target, displays, compactLayout(target, displays::describe, renderOptions())) : null;
+        return supports(target) ? prepareLayoutUpdate(target, displays) : null;
     }
 }

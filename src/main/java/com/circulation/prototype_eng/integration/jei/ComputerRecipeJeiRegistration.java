@@ -77,9 +77,7 @@ final class ComputerRecipeJeiRegistration {
         }
         for (var entry : recipe.unitResources().reference2DoubleEntrySet()) {
             if (entry.getDoubleValue() == 0) continue;
-            var resource = entry.getKey();
-            display.information(of(JeiText.ComputerUnitResource,
-                resource.displayName(), resource.format(entry.getDoubleValue())));
+            display.information(DefaultRecipeDisplays.resourceText(JeiText.ComputerUnitResource, entry.getKey(), entry.getDoubleValue()));
         }
         return display.build();
     }

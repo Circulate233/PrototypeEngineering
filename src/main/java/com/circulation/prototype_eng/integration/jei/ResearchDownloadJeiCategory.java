@@ -30,7 +30,7 @@ final class ResearchDownloadJeiCategory implements IRecipeCategory<ResearchDownl
     private final JeiText title;
     private final IDrawable arrow;
     private final RecipeInformationLayout.Font font;
-    private String language;
+    private long revision = RecipeInformationLayout.revision();
     private IDrawable background;
 
     ResearchDownloadJeiCategory(String uid, JeiText title, List<ResearchDownloadJeiRecipe> recipes,
@@ -40,18 +40,17 @@ final class ResearchDownloadJeiCategory implements IRecipeCategory<ResearchDownl
         this.recipes = recipes;
         this.font = font;
         arrow = helper.createDrawable(new ResourceLocation("ae2", "textures/guis/jei.png"), 0, 0, 24, 17);
-        language = Minecraft.getMinecraft().gameSettings.language;
         int height = 34;
         for (int index = 0; index < recipes.size(); index++) height = Math.max(height, recipes.get(index).height());
         background = new JeiVisuals.NineSlice(FRAME, WIDTH, height, 2, false, 0xffffffff);
     }
 
-    private void prepare(String currentLanguage) {
+    private void prepare(long currentRevision) {
         int height = 34;
         for (int index = 0; index < recipes.size(); index++)
             height = Math.max(height, recipes.get(index).prepare(font));
         background = new JeiVisuals.NineSlice(FRAME, WIDTH, height, 2, false, 0xffffffff);
-        language = currentLanguage;
+        revision = currentRevision;
     }
 
     @Override
@@ -71,8 +70,8 @@ final class ResearchDownloadJeiCategory implements IRecipeCategory<ResearchDownl
 
     @Override
     public IDrawable getBackground() {
-        var current = Minecraft.getMinecraft().gameSettings.language;
-        if (!language.equals(current)) prepare(current);
+        long current = RecipeInformationLayout.revision();
+        if (revision != current) prepare(current);
         return background;
     }
 

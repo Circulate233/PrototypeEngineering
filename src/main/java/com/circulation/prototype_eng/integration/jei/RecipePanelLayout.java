@@ -22,6 +22,7 @@ import java.util.List;
 public class RecipePanelLayout {
     public static final int COLUMNS = 4;
     public static final int RESOURCE_CAPACITY = 16;
+    static final int SINGLE_OUTPUT_CAPACITY = 24;
     /**
      * Retained for source compatibility; explanations no longer paginate.
      */
@@ -46,11 +47,17 @@ public class RecipePanelLayout {
 
     public RecipePanelLayout(JeiRecipeDisplay display, JeiRenderOptions options, @Nullable JeiRecipeIngredients ingredients,
                              int inputCapacity, int outputCapacity, boolean repeatInput) {
+        this(display, options, ingredients, inputCapacity, outputCapacity, repeatInput, false);
+    }
+
+    RecipePanelLayout(JeiRecipeDisplay display, JeiRenderOptions options, JeiRecipeIngredients ingredients, boolean singleInput) {
+        this(display, options, ingredients, RESOURCE_CAPACITY, RESOURCE_CAPACITY, false, singleInput);
+    }
+
+    private RecipePanelLayout(JeiRecipeDisplay display, JeiRenderOptions options, @Nullable JeiRecipeIngredients ingredients,
+                              int inputCapacity, int outputCapacity, boolean repeatInput, boolean singleInput) {
         if (inputCapacity <= 0 || outputCapacity <= 0)
             throw new IllegalArgumentException("Positive panel capacities required");
-        this.inputCapacity = inputCapacity;
-        this.outputCapacity = outputCapacity;
-        this.repeatInput = repeatInput;
         information = display.information();
         var rows = display.resources();
         int inputs = 0;
@@ -59,10 +66,14 @@ public class RecipePanelLayout {
         }
         inputGroups = groups(rows, JeiRecipeDisplay.Role.INPUT, inputs, options, ingredients);
         outputGroups = groups(rows, JeiRecipeDisplay.Role.OUTPUT, rows.size() - inputs, options, ingredients);
+        boolean compact = singleInput && inputGroups.size() <= 1;
+        this.inputCapacity = compact ? 1 : inputCapacity;
+        this.outputCapacity = compact ? SINGLE_OUTPUT_CAPACITY : outputCapacity;
+        this.repeatInput = compact || repeatInput;
         if (repeatInput && inputGroups.size() > inputCapacity)
             throw new IllegalArgumentException("Repeated inputs must fit one panel");
-        pageCount = Math.max(1, Math.max(pages(inputGroups.size(), inputCapacity),
-            pages(outputGroups.size(), outputCapacity)));
+        pageCount = Math.max(1, Math.max(pages(inputGroups.size(), this.inputCapacity),
+            pages(outputGroups.size(), this.outputCapacity)));
     }
 
     private static List<List<JeiRecipeDisplay.Resource>> groups(List<JeiRecipeDisplay.Resource> rows,
@@ -164,6 +175,10 @@ public class RecipePanelLayout {
 
     public JeiPatternRecipe patternRecipe(long durationTicks) {
         return JeiPatternRecipe.fromGroups(inputGroups, outputGroups, durationTicks);
+    }
+
+    boolean compact() {
+        return repeatInput && inputCapacity == 1;
     }
 
     public int inputSlots() {
