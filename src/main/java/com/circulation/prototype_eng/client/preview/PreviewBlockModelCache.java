@@ -10,9 +10,6 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/**
- * PM's eight-model LRU, with owner-thread, visit-bounded grouping/baking/upload continuation.
- */
 final class PreviewBlockModelCache implements AutoCloseable {
     static final int LAYERS = 4;
     private final Thread owner = Thread.currentThread();
@@ -31,15 +28,14 @@ final class PreviewBlockModelCache implements AutoCloseable {
         this.capacity = capacity;
     }
 
-    static List<ChunkMesh> translucentOrder(List<ChunkMesh> selected, BlockPos anchor, double x, double y, double z) {
-        ObjectArrayList<ChunkMesh> result = null;
+    static List<ChunkMesh> translucentOrder(List<ChunkMesh> selected, BlockPos anchor, double x, double y, double z,
+                                            ObjectArrayList<ChunkMesh> result) {
+        result.clear();
         for (int index1 = 0; index1 < selected.size(); index1++) {
             var mesh = selected.get(index1);
             if (mesh.layers[3] == null) continue;
-            if (result == null) result = new ObjectArrayList<>();
             result.add(mesh);
         }
-        if (result == null) return List.of();
         if (result.size() > 1) result.sort((left, right) -> Double.compare(right.distanceSquared(anchor, x, y, z), left.distanceSquared(anchor, x, y, z)));
         return result;
     }
@@ -175,14 +171,15 @@ final class PreviewBlockModelCache implements AutoCloseable {
     }
 
     /**
-     * Empty and distant chunks consume visits too. Selection advances one rolling cursor per frame.
+     * Selection is borrowed until this model's next frame. Distant chunks still consume visits.
      */
     List<ChunkMesh> select(Ready ready, int visits, BlockPos anchor, double x, double y, double z, double maxDistance) {
         requireOwner();
         if (visits < 0) throw new IllegalArgumentException("Negative chunk render budget");
         if (!valid(ready)) return List.of();
         var build = ready.build;
-        var result = new ObjectArrayList<ChunkMesh>();
+        var result = ready.selected;
+        result.clear();
         int count = Math.min(visits, build.meshes.size());
         for (int i = 0; i < count; i++) {
             var mesh = build.meshes.get(build.renderCursor);
@@ -307,6 +304,8 @@ final class PreviewBlockModelCache implements AutoCloseable {
 
     static final class Ready {
         final Build build;
+        private final ObjectArrayList<ChunkMesh> selected = new ObjectArrayList<>();
+        final ObjectArrayList<ChunkMesh> translucent = new ObjectArrayList<>();
 
         private Ready(Build build) {
             this.build = build;

@@ -144,7 +144,8 @@ class PreviewBlockModelsTest {
             var second = cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 1000);
             assertEquals(List.of(2), second.stream().map(chunk -> chunk.key.x()).toList());
             var all = cache.select(ready, 3, BlockPos.ORIGIN, 0, 0, 0, 1000);
-            assertEquals(List.of(6, 2, 0), PreviewBlockModelCache.translucentOrder(all, BlockPos.ORIGIN, 0, 0, 0).stream().map(chunk -> chunk.key.x()).toList());
+            assertEquals(List.of(6, 2, 0), PreviewBlockModelCache.translucentOrder(all, BlockPos.ORIGIN, 0, 0, 0, ready.translucent)
+                .stream().map(chunk -> chunk.key.x()).toList());
         }
     }
 

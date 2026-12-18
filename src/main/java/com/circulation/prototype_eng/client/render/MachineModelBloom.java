@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.client.render;
 
+import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.math.Vec3d;
@@ -29,11 +30,14 @@ public final class MachineModelBloom {
     }
 
     static void submit(ModelBuildCache cache, List<MachineModelPasses.Entry> entries, Runnable revoke) {
-        var retained = new ObjectArrayList<MachineModelPasses.Entry>();
+        ObjectArrayList<MachineModelPasses.Entry> retained = null;
         try {
             for (int index5 = 0; index5 < entries.size(); index5++) {
                 var entry = entries.get(index5);
-                if (entry.current().getAsBoolean()) {
+                var buffers = entry.lease().buffers();
+                if ((buffers.hasVertices(MachineRenderPass.BLOOM) || buffers.hasVertices(MachineRenderPass.BLOOM_TRANSPARENT))
+                    && entry.current().getAsBoolean()) {
+                    if (retained == null) retained = new ObjectArrayList<>();
                     var lease = entry.lease().fork();
                     try {
                         retained.add(new MachineModelPasses.Entry(lease, entry.center(), entry.current(), entry.combinedLight()));
@@ -47,8 +51,9 @@ public final class MachineModelBloom {
                     }
                 }
             }
-            pending.add(new Batch(cache, retained, revoke));
+            if (retained != null) pending.add(new Batch(cache, retained, revoke));
         } catch (RuntimeException | Error failure) {
+            if (retained == null) throw failure;
             for (int index2 = 0; index2 < retained.size(); index2++) {
                 var entry = retained.get(index2);
                 try {
@@ -123,6 +128,10 @@ public final class MachineModelBloom {
      * Frame end also releases a skipped second phase, before any next frame begins.
      */
     public static void clear() {
+        if (pending.isEmpty()) {
+            secondPhase = false;
+            return;
+        }
         var old = pending;
         pending = reusable == null ? new ObjectArrayList<>(old.size()) : reusable;
         reusable = null;

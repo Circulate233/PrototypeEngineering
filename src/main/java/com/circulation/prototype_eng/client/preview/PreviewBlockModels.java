@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.client.preview;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.client.structure.StructureProjectionOptions;
+import com.circulation.prototype_eng.client.render.VertexRanges;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -11,15 +12,17 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.WorldVertexBufferUploader;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
-import net.minecraft.client.renderer.vertex.VertexBuffer;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.ARBVertexBufferObject;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GLContext;
 
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.List;
@@ -36,6 +39,8 @@ public final class PreviewBlockModels implements AutoCloseable {
     private final PreviewSampleBlockModels sampleModels;
     private final WorldVertexBufferUploader uploader = new WorldVertexBufferUploader();
     private final FloatBuffer colors = BufferUtils.createFloatBuffer(4);
+    private final Page[] pages = new Page[PreviewBlockModelCache.LAYERS];
+    private final VertexRanges ranges = new VertexRanges();
     private StructurePreviewModel bakingModel;
     private PreviewBlockAccess sceneAccess;
     private Object sceneToken;
@@ -267,30 +272,50 @@ public final class PreviewBlockModels implements AutoCloseable {
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
             GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+            boolean multiDraw = GLContext.getCapabilities().OpenGL14;
             for (int layer = 0; layer < 3; layer++) {
-                for (int index3 = 0; index3 < selected.size(); index3++) {
-                    var mesh = selected.get(index3);
-                    var drawable = mesh.layers[layer];
-                    if (drawable == null) continue;
-                    if (!cache.valid(ready) || !guard.getAsBoolean()) return;
-                    drawable.draw();
-                }
+                if (!drawLayer(ready, selected, layer, multiDraw, guard)) return;
             }
+            var translucent = PreviewBlockModelCache.translucentOrder(selected, intent.anchor(), x, y, z, ready.translucent);
+            if (translucent.isEmpty()) return;
             if (sceneAccess != null) {
                 GlStateManager.enableBlend();
                 GlStateManager.depthMask(false);
             }
-
-            var elements2 = PreviewBlockModelCache.translucentOrder(selected, intent.anchor(), x, y, z);
-            for (int index2 = 0; index2 < elements2.size(); index2++) {
-                var mesh = elements2.get(index2);
-                if (!cache.valid(ready) || !guard.getAsBoolean()) return;
-                mesh.layers[3].draw();
-            }
-
+            drawLayer(ready, translucent, 3, multiDraw, guard);
         } finally {
             GL11.glPopClientAttrib();
             OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, oldArrayBuffer);
+        }
+    }
+
+    private boolean drawLayer(PreviewBlockModelCache.Ready ready, List<PreviewBlockModelCache.ChunkMesh> chunks,
+                              int layer, boolean multiDraw, BooleanSupplier guard) {
+        Page page = null;
+        try {
+            for (int i = 0; i < chunks.size(); i++) {
+                var mesh = chunks.get(i).layers[layer];
+                if (mesh == null) continue;
+                if (!cache.valid(ready) || !guard.getAsBoolean()) return false;
+                if (mesh instanceof Vbo slice) {
+                    if (page != slice.page) {
+                        if (page != null) ranges.draw(GL11.GL_QUADS, multiDraw);
+                        page = slice.page;
+                        page.bind();
+                    }
+                    ranges.add(slice.first, slice.count);
+                } else {
+                    if (page != null) {
+                        ranges.draw(GL11.GL_QUADS, multiDraw);
+                        page = null;
+                    }
+                    mesh.draw();
+                }
+            }
+            if (page != null) ranges.draw(GL11.GL_QUADS, multiDraw);
+            return true;
+        } finally {
+            ranges.clear();
         }
     }
 
@@ -365,36 +390,89 @@ public final class PreviewBlockModels implements AutoCloseable {
         PreviewBlockModelCache.rethrow(failure);
     }
 
-    private static final class Vbo implements PreviewBlockModelCache.LayerMesh {
-        private VertexBuffer buffer;
+    private Vbo uploadSlice(int layer, BufferBuilder buffer) {
+        int count = buffer.getVertexCount();
+        var page = pages[layer];
+        if (page == null || page.references == 0 || count > page.capacity - page.used) {
+            int target = Math.min(1_048_576 / PreviewBlockVertices.STRIDE, count * 4);
+            page = new Page(Math.max(count, target));
+            pages[layer] = page;
+        }
+        var slice = new Vbo(page, page.used, count);
+        try {
+            page.append(buffer.getByteBuffer());
+            page.used += count;
+            return slice;
+        } catch (RuntimeException | Error failure) {
+            try {
+                slice.close();
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
 
-        private Vbo(VertexBuffer buffer) {
-            this.buffer = buffer;
+    private static final class Page {
+        final int capacity;
+        final boolean core = GLContext.getCapabilities().OpenGL15;
+        final int id = OpenGlHelper.glGenBuffers();
+        int used;
+        int references;
+
+        Page(int capacity) {
+            this.capacity = capacity;
+        }
+
+        void append(ByteBuffer vertices) {
+            OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, id);
+            long bytes = (long) capacity * PreviewBlockVertices.STRIDE;
+            long offset = (long) used * PreviewBlockVertices.STRIDE;
+            if (core) {
+                if (used == 0) GL15.glBufferData(OpenGlHelper.GL_ARRAY_BUFFER, bytes, OpenGlHelper.GL_STATIC_DRAW);
+                GL15.glBufferSubData(OpenGlHelper.GL_ARRAY_BUFFER, offset, vertices);
+            } else {
+                if (used == 0) ARBVertexBufferObject.glBufferDataARB(OpenGlHelper.GL_ARRAY_BUFFER, bytes, OpenGlHelper.GL_STATIC_DRAW);
+                ARBVertexBufferObject.glBufferSubDataARB(OpenGlHelper.GL_ARRAY_BUFFER, offset, vertices);
+            }
+        }
+
+        void bind() {
+            OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, id);
+            GL11.glVertexPointer(3, GL11.GL_FLOAT, PreviewBlockVertices.STRIDE, 0L);
+            GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, PreviewBlockVertices.STRIDE, 12L);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+            GL11.glTexCoordPointer(2, GL11.GL_FLOAT, PreviewBlockVertices.STRIDE, 16L);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GL11.glTexCoordPointer(2, GL11.GL_SHORT, PreviewBlockVertices.STRIDE, 24L);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+        }
+    }
+
+    private static final class Vbo implements PreviewBlockModelCache.LayerMesh {
+        private final Page page;
+        private final int first;
+        private final int count;
+        private boolean closed;
+
+        Vbo(Page page, int first, int count) {
+            this.page = page;
+            this.first = first;
+            this.count = count;
+            page.references++;
         }
 
         @Override
         public void draw() {
-            var owned = buffer;
-            owned.bindBuffer();
-            try {
-                GL11.glVertexPointer(3, GL11.GL_FLOAT, PreviewBlockVertices.STRIDE, 0L);
-                GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, PreviewBlockVertices.STRIDE, 12L);
-                OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
-                GL11.glTexCoordPointer(2, GL11.GL_FLOAT, PreviewBlockVertices.STRIDE, 16L);
-                OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
-                GL11.glTexCoordPointer(2, GL11.GL_SHORT, PreviewBlockVertices.STRIDE, 24L);
-                OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
-                owned.drawArrays(GL11.GL_QUADS);
-            } finally {
-                owned.unbindBuffer();
-            }
+            page.bind();
+            GlStateManager.glDrawArrays(GL11.GL_QUADS, first, count);
         }
 
         @Override
         public void close() {
-            var owned = buffer;
-            buffer = null;
-            if (owned != null) owned.deleteGlBuffers();
+            if (closed) return;
+            closed = true;
+            if (--page.references == 0) OpenGlHelper.glDeleteBuffers(page.id);
         }
     }
 
@@ -545,10 +623,7 @@ public final class PreviewBlockModels implements AutoCloseable {
                 buffer.finishDrawing();
                 if (buffer.getVertexCount() > 0 && valid()) {
                     if (OpenGlHelper.useVbo()) {
-                        @SuppressWarnings("resource") // Transferred to created, then returned to the cache or closed below.
-                        var vbo = new Vbo(new VertexBuffer(DefaultVertexFormats.BLOCK));
-                        created = vbo;
-                        vbo.buffer.bufferData(buffer.getByteBuffer());
+                        created = uploadSlice(layer, buffer);
                     } else {
                         int[] data = new int[buffer.getVertexCount() * 7];
                         buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder()).asIntBuffer().get(data);

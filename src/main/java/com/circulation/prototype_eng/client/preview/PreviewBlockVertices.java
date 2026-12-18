@@ -10,7 +10,7 @@ import java.nio.ByteOrder;
 /**
  * Vertex writers for block meshes and line overlays.
  */
-final class PreviewBlockVertices {
+public final class PreviewBlockVertices {
     static final int STRIDE = 28;
     static final int FULLBRIGHT = 0x00F000F0;
     static final float ALPHA = 0.65f;
@@ -23,8 +23,11 @@ final class PreviewBlockVertices {
     }
 
     static void outline(BufferBuilder buffer, double x, double y, double z, double margin, float r, float g, float b, float a) {
-        double minX = x - margin, minY = y - margin, minZ = z - margin;
-        double maxX = x + 1 + margin, maxY = y + 1 + margin, maxZ = z + 1 + margin;
+        outlineBounds(buffer, x - margin, y - margin, z - margin, x + 1 + margin, y + 1 + margin, z + 1 + margin, r, g, b, a);
+    }
+
+    public static void outlineBounds(BufferBuilder buffer, double minX, double minY, double minZ,
+                                     double maxX, double maxY, double maxZ, float r, float g, float b, float a) {
         for (int corner : EDGES) {
             buffer.pos((corner & 1) == 0 ? minX : maxX, (corner & 2) == 0 ? minY : maxY, (corner & 4) == 0 ? minZ : maxZ)
                 .color(r, g, b, a).endVertex();

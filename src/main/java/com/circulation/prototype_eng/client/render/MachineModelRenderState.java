@@ -21,6 +21,7 @@ import java.util.function.BooleanSupplier;
  * Client-only collection of exact accepted views. Workers receive immutable requests and identity tokens.
  */
 public class MachineModelRenderState implements AutoCloseable {
+    private static final List<GeckoModelBaker.BakeMode> STATIC = List.of(GeckoModelBaker.BakeMode.ALL);
     private static final List<GeckoModelBaker.BakeMode> ANIMATED = List.of(GeckoModelBaker.BakeMode.PERMANENT_STATIC_ONLY,
         GeckoModelBaker.BakeMode.TEMP_STATIC_ONLY, GeckoModelBaker.BakeMode.ANIMATED_ONLY);
     private final ModelBuildCache cache;
@@ -125,7 +126,7 @@ public class MachineModelRenderState implements AutoCloseable {
             !tile.isInvalid() && tile.getWorld() == captured.world;
         if (!current.getAsBoolean()) return;
         var sample = GeckoRenderRequest.Sample.at(Math.max(0, tile.getWorld().getTotalWorldTime() + partialTicks), options.animationStepTicks(), options.sampleSnap());
-        var entries = new ObjectArrayList<MachineModelPasses.Entry>();
+        int prior = pending.size();
         boolean complete = true, drawable = false;
         var bounds = view.snapshot().bounds();
         AxisAlignedBB renderBounds = new AxisAlignedBB(bounds.min(), bounds.max().add(1, 1, 1));
@@ -133,7 +134,7 @@ public class MachineModelRenderState implements AutoCloseable {
         try {
             for (int index7 = 0; index7 < selected.size(); index7++) {
                 var anchor = selected.get(index7);
-                var modes = anchor.binding().animation() == null ? List.of(GeckoModelBaker.BakeMode.ALL) : ANIMATED;
+                var modes = anchor.binding().animation() == null ? STATIC : ANIMATED;
                 for (int index2 = 0; index2 < modes.size(); index2++) {
                     var mode = modes.get(index2);
                     var request = GeckoRenderRequest.from(captured.owner, captured.bindingEpoch, cache.resourceEpoch(), anchor, origin, mode, sample);
@@ -143,12 +144,16 @@ public class MachineModelRenderState implements AutoCloseable {
                         continue;
                     }
                     var result = lease.buffers();
-                    drawable |= result.hasVertices();
+                    if (!result.hasVertices()) {
+                        lease.close();
+                        continue;
+                    }
+                    drawable = true;
                     if (result.bounds() != null) renderBounds = renderBounds.union(result.bounds());
                     var center = result.bounds() == null ? new Vec3d(anchor.origin()).add(.5, .5, .5) : result.bounds().getCenter();
                     var entry = new MachineModelPasses.Entry(lease, center, current, light);
                     try {
-                        entries.add(entry);
+                        pending.add(entry);
                     } catch (RuntimeException | Error failure) {
                         try {
                             lease.close();
@@ -170,14 +175,6 @@ public class MachineModelRenderState implements AutoCloseable {
                 captured.hidden.close();
                 captured.hidden = null;
             }
-            int prior = pending.size();
-            try {
-                pending.addAll(entries);
-                entries.clear();
-            } catch (RuntimeException | Error failure) {
-                pending.subList(prior, pending.size()).clear();
-                throw failure;
-            }
         } catch (RuntimeException | Error failure) {
             try {
                 withdraw(tile);
@@ -185,9 +182,11 @@ public class MachineModelRenderState implements AutoCloseable {
                 failure.addSuppressed(cleanup);
             }
             try {
-                closeEntries(entries);
+                closeEntries(pending.subList(prior, pending.size()));
             } catch (RuntimeException | Error cleanup) {
                 failure.addSuppressed(cleanup);
+            } finally {
+                pending.removeElements(prior, pending.size());
             }
             throw failure;
         }

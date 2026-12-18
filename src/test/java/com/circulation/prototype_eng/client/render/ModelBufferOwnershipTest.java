@@ -4,11 +4,14 @@ import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import com.circulation.prototype_eng.client.render.gecko.GeckoModelBaker;
 import com.circulation.prototype_eng.client.render.gecko.GeckoRenderRequest;
 import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.util.math.BlockPos;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.lwjgl.opengl.GL11;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -235,6 +238,43 @@ class ModelBufferOwnershipTest {
         direct.release(big);
         assertSame(first, direct.borrow(32 * 1024));
         direct.close();
+    }
+
+    @Test
+    void retainedBatchReusesUploadsAndRebuildsWhenTransparentOrderChanges() {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var pass = MachineRenderPass.TRANSPARENT;
+        var gpu = new CpuUploader(client);
+        try (gpu; var direct = new DirectVertexBufferPool(); var builders = new ModelBufferPool()) {
+            var leases = new ArrayList<BuiltModelBuffers.Lease>();
+            try {
+                for (int i = 1; i <= 3; i++) {
+                    var buffer = builders.borrow(112);
+                    buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX_COLOR_NORMAL);
+                    var data = new int[28];
+                    data[0] = i;
+                    buffer.addVertexData(data);
+                    buffer.finishDrawing();
+                    var result = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(pass, buffer), Map.of(), Map.of(),
+                        builders, direct, client, () -> {});
+                    leases.add(Objects.requireNonNull(result.borrow()));
+                    result.retire();
+                }
+                gpu.drawMultiple(leases, pass);
+                gpu.drawMultiple(leases, pass);
+                assertEquals(1, gpu.uploads.size());
+                Collections.swap(leases, 1, 2);
+                gpu.drawMultiple(leases, pass);
+                assertEquals(2, gpu.uploads.size());
+                assertEquals(List.of(12, 12, 12), gpu.draws);
+                var bytes = ByteBuffer.wrap(gpu.uploads.getLast()).order(ByteOrder.nativeOrder());
+                assertEquals(3, bytes.getInt(4 * ReusableModelVboUploader.STRIDE));
+                assertEquals(2, bytes.getInt(8 * ReusableModelVboUploader.STRIDE));
+            } finally {
+                leases.forEach(BuiltModelBuffers.Lease::close);
+            }
+        }
+        assertEquals(1, gpu.deletes.get(1));
     }
 
     @Test

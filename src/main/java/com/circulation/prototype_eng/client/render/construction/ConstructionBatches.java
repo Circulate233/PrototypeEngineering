@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.client.render.construction;
 
+import com.circulation.prototype_eng.client.render.VertexRanges;
 import com.circulation.prototype_eng.client.render.construction.ConstructionAnimation.Slice;
 import com.circulation.prototype_eng.client.render.construction.ConstructionMeshes.Arena;
 import com.circulation.prototype_eng.client.render.construction.ConstructionMeshes.Mesh;
@@ -9,16 +10,13 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.List;
 import java.util.Objects;
 
 import static com.circulation.prototype_eng.client.render.construction.ConstructionAnimation.MIN_OPACITY;
-import static com.circulation.prototype_eng.client.render.construction.ConstructionMeshes.PAGE_BYTES;
 import static com.circulation.prototype_eng.client.render.construction.ConstructionMeshes.STRIDE;
 
 final class ConstructionBatches {
@@ -26,10 +24,9 @@ final class ConstructionBatches {
     private static final int FADING = 2;
     private static final int WIRE = 4;
     private static final int COLOR_STRIDE = STRIDE + Integer.BYTES;
-    private static final int MAX_RANGES_PER_PAGE = PAGE_BYTES / (2 * STRIDE);
     private final ObjectArrayList<Arena> arenas = new ObjectArrayList<>();
     private final ByteBuffer colored = BufferUtils.createByteBuffer(65_536 * COLOR_STRIDE);
-    private final Ranges ranges = new Ranges();
+    private final VertexRanges ranges = new VertexRanges();
     private int passes;
     private int draws;
     private boolean multiDraw;
@@ -128,11 +125,16 @@ final class ConstructionBatches {
         for (int p = 0; p < arena.pages.size(); p++) {
             var page = arena.pages.get(p);
             if (pass == FADING) {
-                for (int i = 0; i < page.fading.size(); i++)
-                    ranges.add(Objects.requireNonNull(page.fading.get(i).mesh));
+                for (int i = 0; i < page.fading.size(); i++) {
+                    var mesh = Objects.requireNonNull(page.fading.get(i).mesh);
+                    ranges.add(mesh.first(), mesh.count());
+                }
             } else {
                 var meshes = pass == WIRE ? page.wires : page.solid;
-                for (int i = 0; i < meshes.size(); i++) ranges.add(meshes.get(i));
+                for (int i = 0; i < meshes.size(); i++) {
+                    var mesh = meshes.get(i);
+                    ranges.add(mesh.first(), mesh.count());
+                }
             }
             if (ranges.empty()) continue;
             if (page.id != 0) {
@@ -213,41 +215,5 @@ final class ConstructionBatches {
 
     void beginFrame() {
         draws = 0;
-    }
-
-    private static final class Ranges {
-        private final IntBuffer starts = BufferUtils.createIntBuffer(MAX_RANGES_PER_PAGE);
-        private final IntBuffer counts = BufferUtils.createIntBuffer(MAX_RANGES_PER_PAGE);
-
-        void add(Mesh mesh) {
-            int size = starts.position();
-            if (size != 0 && starts.get(size - 1) + counts.get(size - 1) == mesh.first()) {
-                counts.put(size - 1, counts.get(size - 1) + mesh.count());
-            } else {
-                starts.put(mesh.first());
-                counts.put(mesh.count());
-            }
-        }
-
-        boolean empty() {
-            return starts.position() == 0;
-        }
-
-        int draw(int mode, boolean multiDraw) {
-            int size = starts.position();
-            if (size > 1 && multiDraw) {
-                GL14.glMultiDrawArrays(mode, starts.flip(), counts.flip());
-                size = 1;
-            } else {
-                for (int i = 0; i < size; i++) GlStateManager.glDrawArrays(mode, starts.get(i), counts.get(i));
-            }
-            clear();
-            return size;
-        }
-
-        void clear() {
-            starts.clear();
-            counts.clear();
-        }
     }
 }

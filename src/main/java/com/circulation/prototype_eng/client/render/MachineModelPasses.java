@@ -81,6 +81,17 @@ public final class MachineModelPasses {
 
     static void drawPass(ModelBuildCache cache, List<Entry> entries, Vec3d camera, MachineRenderPass pass, boolean fullbright, Workspace workspace) {
         boolean transparent = pass == MachineRenderPass.TRANSPARENT || pass == MachineRenderPass.BLOOM_TRANSPARENT;
+        try {
+            if (workspace.collect(entries, camera, pass, fullbright) == 0) return;
+            drawCollected(cache, pass, transparent, workspace);
+        } finally {
+            workspace.clear();
+        }
+    }
+
+    private static void drawCollected(ModelBuildCache cache, MachineRenderPass pass, boolean transparent, Workspace workspace) {
+        var uploader = cache.uploader();
+        boolean arrays = false;
         float oldX = OpenGlHelper.lastBrightnessX, oldY = OpenGlHelper.lastBrightnessY;
         int activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
@@ -104,34 +115,17 @@ public final class MachineModelPasses {
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glDepthMask(false);
                 GL11.glDepthFunc(GL11.GL_LEQUAL);
-
-                var elements = workspace.selected;
-                select(elements, entries, camera, pass);
-                for (int index = 0; index < elements.size(); index++) {
-                    var entry = elements.get(index);
-                    drawSingle(cache, entry, pass, fullbright ? 0xF000F0 : entry.combinedLight);
-                }
-                elements.clear();
-
-            } else {
-                var groups = workspace.groups;
-                workspace.activeGroups = 0;
-                for (int index3 = 0; index3 < entries.size(); index3++) {
-                    var entry = entries.get(index3);
-                    if (!entry.current.getAsBoolean()) continue;
-                    var buffers = entry.lease.buffers();
-                    var light = fullbright ? 0xF000F0 : entry.combinedLight;
-                    var group = workspace.group(buffers.origin(), buffers.textureIdentity(), light);
-                    group.entries.add(entry);
-                }
-                for (int groupIndex = 0; groupIndex < workspace.activeGroups; groupIndex++) {
-                    var group = groups.get(groupIndex);
-                    if (!group.entries.isEmpty()) drawGroup(cache, group.entries, pass, group.light(), workspace);
-                }
+            }
+            uploader.beginArrays();
+            arrays = true;
+            for (int i = 0; i < workspace.activeGroups; i++) {
+                var group = workspace.groups.get(i);
+                drawGroup(uploader, group.entries, pass, group.light(), workspace);
             }
         } catch (RuntimeException | Error exception) {
             failure = exception;
         }
+        if (arrays) failure = uploader.endArrays(failure);
         try {
             OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, oldX, oldY);
         } catch (RuntimeException | Error cleanup) {
@@ -153,7 +147,6 @@ public final class MachineModelPasses {
         } catch (RuntimeException | Error cleanup) {
             failure = BuiltModelBuffers.append(failure, cleanup);
         }
-        workspace.clear();
         BuiltModelBuffers.rethrow(failure);
     }
 
@@ -167,13 +160,13 @@ public final class MachineModelPasses {
         selected.clear();
         for (int index = 0; index < entries.size(); index++) {
             var entry = entries.get(index);
-            if (entry.current.getAsBoolean()) selected.add(entry);
+            if (entry.lease.buffers().hasVertices(pass) && entry.current.getAsBoolean()) selected.add(entry);
         }
-        if (pass == MachineRenderPass.TRANSPARENT || pass == MachineRenderPass.BLOOM_TRANSPARENT)
+        if (selected.size() > 1 && (pass == MachineRenderPass.TRANSPARENT || pass == MachineRenderPass.BLOOM_TRANSPARENT))
             selected.sort(Comparator.comparingDouble((Entry entry) -> entry.center.squareDistanceTo(camera)).reversed());
     }
 
-    private static void drawGroup(ModelBuildCache cache, List<Entry> entries, MachineRenderPass pass, int light, Workspace workspace) {
+    private static void drawGroup(ReusableModelVboUploader uploader, List<Entry> entries, MachineRenderPass pass, int light, Workspace workspace) {
         var leases = workspace.leases;
         leases.clear();
         for (int index2 = 0; index2 < entries.size(); index2++) {
@@ -187,7 +180,7 @@ public final class MachineModelPasses {
         Throwable failure = null;
         try {
             GlStateManager.translate(origin.getX(), origin.getY(), origin.getZ());
-            cache.uploader().drawMultiple(leases, pass);
+            uploader.drawMultiple(leases, pass);
         } catch (RuntimeException | Error exception) {
             failure = exception;
         }
@@ -197,26 +190,6 @@ public final class MachineModelPasses {
             failure = BuiltModelBuffers.append(failure, cleanup);
         } finally {
             leases.clear();
-        }
-        BuiltModelBuffers.rethrow(failure);
-    }
-
-    private static void drawSingle(ModelBuildCache cache, Entry entry, MachineRenderPass pass, int light) {
-        if (!entry.current.getAsBoolean()) return;
-        var origin = entry.lease.buffers().origin();
-        OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, light & 65535, light >>> 16);
-        GlStateManager.pushMatrix();
-        Throwable failure = null;
-        try {
-            GlStateManager.translate(origin.getX(), origin.getY(), origin.getZ());
-            cache.uploader().draw(entry.lease, pass);
-        } catch (RuntimeException | Error exception) {
-            failure = exception;
-        }
-        try {
-            GlStateManager.popMatrix();
-        } catch (RuntimeException | Error cleanup) {
-            failure = BuiltModelBuffers.append(failure, cleanup);
         }
         BuiltModelBuffers.rethrow(failure);
     }
@@ -235,15 +208,32 @@ public final class MachineModelPasses {
         private final GroupKey query = new GroupKey();
         private int activeGroups;
 
-        private BucketGroup group(BlockPos origin, Object texture, int light) {
-            query.set(origin, texture, light);
-            var existing = lookup.get(query);
-            if (existing != null) return existing;
-            if (activeGroups == groups.size()) groups.add(new BucketGroup());
-            var group = groups.get(activeGroups++);
-            group.set(origin, texture, light);
-            lookup.put(group.key, group);
-            return group;
+        int collect(List<Entry> entries, Vec3d camera, MachineRenderPass pass, boolean fullbright) {
+            boolean ordered = pass == MachineRenderPass.TRANSPARENT || pass == MachineRenderPass.BLOOM_TRANSPARENT;
+            if (ordered) {
+                select(selected, entries, camera, pass);
+                entries = selected;
+            }
+            BucketGroup last = null;
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.get(i);
+                var buffers = entry.lease.buffers();
+                if (!ordered && (!buffers.hasVertices(pass) || !entry.current.getAsBoolean())) continue;
+                int light = fullbright ? 0xF000F0 : entry.combinedLight;
+                query.set(buffers.origin(), buffers.textureIdentity(), light, buffers.builders().containsKey(pass));
+                // A transparent run may only extend its immediate predecessor in distance order.
+                if (last == null || !last.key.equals(query)) {
+                    last = ordered ? null : lookup.get(query);
+                    if (last == null) {
+                        if (activeGroups == groups.size()) groups.add(new BucketGroup());
+                        last = groups.get(activeGroups++);
+                        last.key.set(query.origin, query.texture, light, query.stable);
+                        if (!ordered) lookup.put(last.key, last);
+                    }
+                }
+                last.entries.add(entry);
+            }
+            return activeGroups;
         }
 
         private void clear() {
@@ -260,10 +250,6 @@ public final class MachineModelPasses {
         private final GroupKey key = new GroupKey();
         private final ObjectArrayList<Entry> entries = new ObjectArrayList<>();
 
-        private void set(BlockPos origin, Object texture, int light) {
-            key.set(origin, texture, light);
-        }
-
         private void clear() {
             entries.clear();
             key.clear();
@@ -278,11 +264,13 @@ public final class MachineModelPasses {
         private BlockPos origin;
         private Object texture;
         private int light;
+        private boolean stable;
 
-        private void set(BlockPos origin, Object texture, int light) {
+        private void set(BlockPos origin, Object texture, int light, boolean stable) {
             this.origin = origin;
             this.texture = texture;
             this.light = light;
+            this.stable = stable;
         }
 
         private void clear() {
@@ -292,14 +280,14 @@ public final class MachineModelPasses {
 
         @Override
         public int hashCode() {
-            int hash = 31 * Objects.hashCode(origin) + Objects.hashCode(texture);
-            return 31 * hash + light;
+            int hash = 31 * Objects.hashCode(origin) + System.identityHashCode(texture);
+            return 31 * hash + light + (stable ? 1 : 0);
         }
 
         @Override
         public boolean equals(Object other) {
             return this == other || other instanceof GroupKey key && light == key.light &&
-                Objects.equals(origin, key.origin) && Objects.equals(texture, key.texture);
+                stable == key.stable && texture == key.texture && Objects.equals(origin, key.origin);
         }
     }
 }

@@ -8,12 +8,16 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One cache ownership plus explicit readers cover builders, packed buffers and concrete GPU slots together.
  * Construction transfers the three completed pass maps; producers must not modify them afterwards.
  */
 public final class BuiltModelBuffers {
+    private static final AtomicLong NEXT_STATIC_ID = new AtomicLong();
+    final long staticId;
+    private final int passes;
     private final BlockPos origin;
     private final @Nullable AxisAlignedBB bounds;
     private final Map<MachineRenderPass, BufferBuilder> builders;
@@ -51,6 +55,15 @@ public final class BuiltModelBuffers {
         this.builders = builders;
         this.packed = packed;
         this.gpu = gpu;
+        staticId = builders.isEmpty() ? 0 : NEXT_STATIC_ID.incrementAndGet();
+        int mask = 0;
+        for (var pass : MachineRenderPass.VALUES) {
+            var builder = builders.get(pass);
+            var bytes = packed.get(pass);
+            if (gpu.containsKey(pass) || builder != null && builder.getVertexCount() > 0 || bytes != null && bytes.hasRemaining())
+                mask |= 1 << pass.ordinal();
+        }
+        passes = mask;
         this.buffers = buffers;
         this.direct = direct;
         this.client = client;
@@ -165,10 +178,11 @@ public final class BuiltModelBuffers {
     }
 
     public boolean hasVertices() {
-        if (!gpu.isEmpty()) return true;
-        for (var builder : builders.values()) if (builder.getVertexCount() > 0) return true;
-        for (var buffer : packed.values()) if (buffer.hasRemaining()) return true;
-        return false;
+        return passes != 0;
+    }
+
+    boolean hasVertices(MachineRenderPass pass) {
+        return (passes & 1 << pass.ordinal()) != 0;
     }
 
     @SuppressWarnings("DataFlowIssue") // Asset-backed buffers are constructed with their captured texture identifier.

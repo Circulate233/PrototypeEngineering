@@ -7,8 +7,10 @@ import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,7 +29,9 @@ class MachineRenderPipelineTest {
     Path root;
 
     private BuiltModelBuffers buffers(ModelClientThread client, AtomicInteger releases) {
-        return new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), Map.of(), Map.of(), new ModelBufferPool(), new DirectVertexBufferPool(), client, releases::incrementAndGet);
+        var packed = new EnumMap<MachineRenderPass, ByteBuffer>(MachineRenderPass.class);
+        for (var pass : MachineRenderPass.VALUES) packed.put(pass, ByteBuffer.allocateDirect(4 * ReusableModelVboUploader.STRIDE));
+        return new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), packed, Map.of(), new ModelBufferPool(), new DirectVertexBufferPool(), client, releases::incrementAndGet);
     }
 
     @Test
@@ -51,6 +55,24 @@ class MachineRenderPipelineTest {
     }
 
     @Test
+    void opaqueGroupsCanReorderButTransparentRunsCannotCrossAnInterveningLightChange() {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var result = buffers(client, new AtomicInteger());
+        try (var lease = Objects.requireNonNull(result.borrow())) {
+            var entries = List.of(
+                new MachineModelPasses.Entry(lease, new Vec3d(2, 0, 0), () -> true, 0),
+                new MachineModelPasses.Entry(lease, new Vec3d(4, 0, 0), () -> true, 0),
+                new MachineModelPasses.Entry(lease, new Vec3d(3, 0, 0), () -> true, 16),
+                new MachineModelPasses.Entry(lease, new Vec3d(1, 0, 0), () -> true, 0));
+            assertEquals(2, new MachineModelPasses.Workspace().collect(entries, Vec3d.ZERO, MachineRenderPass.DEFAULT, false));
+            assertEquals(3, new MachineModelPasses.Workspace().collect(entries, Vec3d.ZERO, MachineRenderPass.TRANSPARENT, false));
+            assertEquals(1, new MachineModelPasses.Workspace().collect(entries, Vec3d.ZERO, MachineRenderPass.BLOOM_TRANSPARENT, true));
+        } finally {
+            result.retire();
+        }
+    }
+
+    @Test
     void twoNativePhasesKeepTheSameReaderUntilTheSecondCallbackThenReleaseItOnce() throws Exception {
         phaseLifetime(2);
     }
@@ -68,7 +90,16 @@ class MachineRenderPipelineTest {
              var cache = new ModelBuildCache(client, assets, new ModelBuildExecutor(1), new ModelBufferPool(), new DirectVertexBufferPool(), new BModelFixtures.CpuUploader(client), false)) {
             var result = buffers(client, releases);
             var input = Objects.requireNonNull(result.borrow());
-            MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)));
+            var ordinaryReleases = new AtomicInteger();
+            var ordinary = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(),
+                Map.of(MachineRenderPass.DEFAULT, ByteBuffer.allocateDirect(4 * ReusableModelVboUploader.STRIDE)), Map.of(),
+                new ModelBufferPool(), new DirectVertexBufferPool(), client, ordinaryReleases::incrementAndGet);
+            try (var visible = Objects.requireNonNull(ordinary.borrow())) {
+                ordinary.retire();
+                MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(visible, Vec3d.ZERO, () -> true),
+                    new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)));
+            }
+            assertEquals(1, ordinaryReleases.get());
             result.retire();
             input.close();
             assertEquals(0, releases.get());

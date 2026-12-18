@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.client.render;
 
 import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import com.circulation.prototype_eng.client.render.gecko.GeckoRenderRequest;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import net.minecraft.client.renderer.GlStateManager;
@@ -25,12 +26,16 @@ public class ReusableModelVboUploader implements AutoCloseable {
     public static final int STRIDE = 28;
     private static final int QUAD_BYTES = 4 * STRIDE;
     private static final int MERGE_LIMIT = 8 * 1024 * 1024 / QUAD_BYTES * QUAD_BYTES;
+    private static final long CACHE_BYTES = 128L * 1024 * 1024;
     private final ModelClientThread client;
     private final Object2ObjectOpenHashMap<Key, Entry> mapped = new Object2ObjectOpenHashMap<>();
     private final ObjectArrayFIFOQueue<Upload> freeUploads = new ObjectArrayFIFOQueue<>();
-    private long freeUploadBytes;
+    private final Long2ObjectLinkedOpenHashMap<Retained> retained = new Long2ObjectLinkedOpenHashMap<>();
+    private long cachedBytes;
     private @Nullable ByteBuffer mergeScratch;
     private boolean closed;
+    private int arrayDepth;
+    private int previousArrayBuffer;
 
     public ReusableModelVboUploader(ModelClientThread client) {
         this.client = client;
@@ -210,7 +215,11 @@ public class ReusableModelVboUploader implements AutoCloseable {
     public void draw(BuiltModelBuffers.Lease lease, MachineRenderPass pass) {
         client.requireOwner();
         var result = lease.buffers();
-        if (closed || !result.bindTexture()) return;
+        if (closed || !result.hasVertices(pass) || !result.bindTexture()) return;
+        drawBound(result, pass);
+    }
+
+    private void drawBound(BuiltModelBuffers result, MachineRenderPass pass) {
         var resident = result.gpu().get(pass);
         if (resident != null) {
             resident.draw();
@@ -267,6 +276,15 @@ public class ReusableModelVboUploader implements AutoCloseable {
             return;
         }
         var first = leases.getFirst().buffers();
+        long key = first.staticId * MachineRenderPass.VALUES.length + pass.ordinal();
+        boolean stable = first.staticId != 0 && useVbo();
+        if (stable) {
+            var previous = retained.getAndMoveToLast(key);
+            if (previous != null && previous.matches(leases, 0, leases.size())) {
+                if (first.bindTexture()) drawBuffer(previous.id, previous.bytes / STRIDE);
+                return;
+            }
+        }
         var texture = first.textureIdentity();
         int cached = 0;
         long runBytes = 0;
@@ -274,9 +292,10 @@ public class ReusableModelVboUploader implements AutoCloseable {
         for (int index = 0; index < leases.size(); index++) {
             var value = leases.get(index).buffers();
             if (!first.origin().equals(value.origin()) || texture != value.textureIdentity()) {
-                drawSeparately(leases, pass);
+                for (int i = 0; i < leases.size(); i++) draw(leases.get(i), pass);
                 return;
             }
+            stable &= value.builders().containsKey(pass);
             if (value.gpu().containsKey(pass)) {
                 cached++;
                 largestRun = Math.max(largestRun, runBytes);
@@ -288,19 +307,17 @@ public class ReusableModelVboUploader implements AutoCloseable {
             if (source != null) runBytes += source.remaining();
         }
         largestRun = Math.max(largestRun, runBytes);
-        if (cached * 2 >= leases.size() || largestRun == 0) {
-            if (cached != 0) drawSeparately(leases, pass);
+        if (!first.bindTexture()) return;
+        if (stable && largestRun > 0) {
+            if (largestRun <= MERGE_LIMIT) drawRetained(key, leases, pass, 0, leases.size(), (int) largestRun);
+            else drawStaticPages(leases, pass);
             return;
         }
-        if (!first.bindTexture()) return;
-        int required = (int) (Math.min(largestRun + QUAD_BYTES - 1, MERGE_LIMIT) / QUAD_BYTES * QUAD_BYTES);
-        var scratch = mergeScratch;
-        if (scratch == null || scratch.capacity() < required) {
-            int capacity = scratch == null ? required : Math.clamp(scratch.capacity() * 2L, required, MERGE_LIMIT);
-            scratch = ByteBuffer.allocateDirect(capacity).order(ByteOrder.nativeOrder());
-            mergeScratch = scratch;
+        if (cached * 2 >= leases.size() || largestRun == 0) {
+            for (int i = 0; i < leases.size(); i++) drawBound(leases.get(i).buffers(), pass);
+            return;
         }
-        scratch.clear();
+        var scratch = scratch((int) Math.min(largestRun, MERGE_LIMIT));
         for (int index = 0; index < leases.size(); index++) {
             var value = leases.get(index).buffers();
             var resident = value.gpu().get(pass);
@@ -323,8 +340,67 @@ public class ReusableModelVboUploader implements AutoCloseable {
         if (scratch.position() > 0) flushMerged(scratch);
     }
 
-    private void drawSeparately(List<BuiltModelBuffers.Lease> leases, MachineRenderPass pass) {
-        for (int index = 0; index < leases.size(); index++) draw(leases.get(index), pass);
+    private ByteBuffer scratch(int bytes) {
+        int required = (bytes + QUAD_BYTES - 1) / QUAD_BYTES * QUAD_BYTES;
+        var scratch = mergeScratch;
+        if (scratch == null || scratch.capacity() < required) {
+            int capacity = scratch == null ? required : Math.clamp(scratch.capacity() * 2L, required, MERGE_LIMIT);
+            scratch = ByteBuffer.allocateDirect(capacity).order(ByteOrder.nativeOrder());
+            mergeScratch = scratch;
+        }
+        return scratch.clear();
+    }
+
+    private void drawStaticPages(List<BuiltModelBuffers.Lease> leases, MachineRenderPass pass) {
+        for (int start = 0; start < leases.size(); ) {
+            var first = leases.get(start).buffers();
+            int bytes = first.builders().get(pass).getByteBuffer().remaining();
+            int end = start + 1;
+            while (end < leases.size()) {
+                int next = leases.get(end).buffers().builders().get(pass).getByteBuffer().remaining();
+                if (next > MERGE_LIMIT - bytes) break;
+                bytes += next;
+                end++;
+            }
+            if (end == start + 1) drawBound(first, pass);
+            else {
+                long key = first.staticId * MachineRenderPass.VALUES.length + pass.ordinal();
+                var previous = retained.getAndMoveToLast(key);
+                if (previous != null && previous.matches(leases, start, end)) drawBuffer(previous.id, previous.bytes / STRIDE);
+                else drawRetained(key, leases, pass, start, end, bytes);
+            }
+            start = end;
+        }
+    }
+
+    // Numeric identities never pin a retired model or texture.
+    private void drawRetained(long key, List<BuiltModelBuffers.Lease> leases, MachineRenderPass pass, int start, int end, int bytes) {
+        var scratch = scratch(bytes);
+        var previous = retained.remove(key);
+        if (previous != null) cachedBytes -= previous.bytes;
+        int id = previous == null ? borrowUpload() : previous.id;
+        try {
+            var members = previous != null && previous.members.length == end - start ? previous.members : new long[end - start];
+            for (int i = 0; i < members.length; i++) {
+                var value = leases.get(start + i).buffers();
+                members[i] = value.staticId;
+                var source = value.builders().get(pass).getByteBuffer();
+                scratch.put(scratch.position(), source, source.position(), source.remaining());
+                scratch.position(scratch.position() + source.remaining());
+            }
+            makeRoom(bytes);
+            uploadBuffer(id, scratch.flip());
+            retained.put(key, new Retained(id, bytes, members));
+            cachedBytes += bytes;
+        } catch (RuntimeException | Error failure) {
+            try {
+                deleteBuffer(id);
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+        drawBuffer(id, bytes / STRIDE);
     }
 
     private static @Nullable ByteBuffer cpuSource(BuiltModelBuffers value, MachineRenderPass pass) {
@@ -352,22 +428,32 @@ public class ReusableModelVboUploader implements AutoCloseable {
     private int borrowUpload() {
         if (freeUploads.isEmpty()) return createBuffer();
         var free = freeUploads.dequeue();
-        freeUploadBytes -= free.bytes;
+        cachedBytes -= free.bytes;
         return free.id;
     }
 
     private void recycleUpload(int id, int bytes) {
-        if (closed || bytes > 128L * 1024 * 1024) {
+        if (closed || bytes > CACHE_BYTES) {
             deleteBuffer(id);
             return;
         }
-        while (!freeUploads.isEmpty() && (freeUploads.size() >= 256 || freeUploadBytes + bytes > 128L * 1024 * 1024)) {
-            var old = freeUploads.dequeueLast();
-            freeUploadBytes -= old.bytes;
-            deleteBuffer(old.id);
-        }
+        makeRoom(bytes);
         freeUploads.enqueueFirst(new Upload(id, bytes));
-        freeUploadBytes += bytes;
+        cachedBytes += bytes;
+    }
+
+    private void makeRoom(int bytes) {
+        while (freeUploads.size() + retained.size() >= 256 || cachedBytes + bytes > CACHE_BYTES) {
+            if (!freeUploads.isEmpty()) {
+                var old = freeUploads.dequeueLast();
+                cachedBytes -= old.bytes;
+                deleteBuffer(old.id);
+            } else {
+                var old = retained.removeFirst();
+                cachedBytes -= old.bytes;
+                deleteBuffer(old.id);
+            }
+        }
     }
 
     @Override
@@ -387,7 +473,12 @@ public class ReusableModelVboUploader implements AutoCloseable {
         } catch (RuntimeException | Error exception) {
             failure = BuiltModelBuffers.append(failure, exception);
         }
-        freeUploadBytes = 0;
+        while (!retained.isEmpty()) try {
+            deleteBuffer(retained.removeFirst().id);
+        } catch (RuntimeException | Error exception) {
+            failure = BuiltModelBuffers.append(failure, exception);
+        }
+        cachedBytes = 0;
         BuiltModelBuffers.rethrow(failure);
     }
 
@@ -442,16 +533,46 @@ public class ReusableModelVboUploader implements AutoCloseable {
         }
     }
 
+    void beginArrays() {
+        if (arrayDepth != 0) {
+            arrayDepth++;
+            return;
+        }
+        previousArrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
+        arrayDepth = 1;
+        try {
+            enableArrays();
+        } catch (RuntimeException | Error failure) {
+            BuiltModelBuffers.rethrow(endArrays(failure));
+        }
+    }
+
+    @Nullable Throwable endArrays(@Nullable Throwable failure) {
+        if (--arrayDepth != 0) return failure;
+        try {
+            disableArrays();
+        } catch (RuntimeException | Error cleanup) {
+            failure = BuiltModelBuffers.append(failure, cleanup);
+        }
+        try {
+            GL11.glPopClientAttrib();
+        } catch (RuntimeException | Error cleanup) {
+            failure = BuiltModelBuffers.append(failure, cleanup);
+        }
+        try {
+            OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, previousArrayBuffer);
+        } catch (RuntimeException | Error cleanup) {
+            failure = BuiltModelBuffers.append(failure, cleanup);
+        }
+        return failure;
+    }
+
     protected void drawBuffer(int id, int vertices) {
-        int previous = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        beginArrays();
         Throwable failure = null;
-        boolean pushed = false;
         try {
             OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, id);
-            GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-            pushed = true;
-            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
-            enableArrays();
             GL11.glVertexPointer(3, GL11.GL_FLOAT, STRIDE, 0L);
             GL11.glTexCoordPointer(2, GL11.GL_FLOAT, STRIDE, 12L);
             GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, STRIDE, 20L);
@@ -460,69 +581,39 @@ public class ReusableModelVboUploader implements AutoCloseable {
         } catch (RuntimeException | Error exception) {
             failure = exception;
         }
-        if (pushed) {
-            try {
-                disableArrays();
-            } catch (RuntimeException | Error cleanup) {
-                failure = BuiltModelBuffers.append(failure, cleanup);
-            }
-            try {
-                GL11.glPopClientAttrib();
-            } catch (RuntimeException | Error cleanup) {
-                failure = BuiltModelBuffers.append(failure, cleanup);
-            }
-        }
-        try {
-            OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, previous);
-        } catch (RuntimeException | Error cleanup) {
-            failure = BuiltModelBuffers.append(failure, cleanup);
-        }
-        BuiltModelBuffers.rethrow(failure);
+        BuiltModelBuffers.rethrow(endArrays(failure));
     }
 
     protected void drawClient(ByteBuffer bytes, int vertices) {
-        int previous = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        beginArrays();
         Throwable failure = null;
-        boolean pushed = false;
         try {
             OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, 0);
-            GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-            pushed = true;
-            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
-            enableArrays();
-            bytes.position(0);
+            int offset = bytes.position();
             GL11.glVertexPointer(3, GL11.GL_FLOAT, STRIDE, bytes);
-            bytes.position(12);
+            bytes.position(offset + 12);
             GL11.glTexCoordPointer(2, GL11.GL_FLOAT, STRIDE, bytes);
-            bytes.position(20);
+            bytes.position(offset + 20);
             GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, STRIDE, bytes);
-            bytes.position(24);
+            bytes.position(offset + 24);
             GL11.glNormalPointer(GL11.GL_BYTE, STRIDE, bytes);
             GL11.glDrawArrays(GL11.GL_QUADS, 0, vertices);
         } catch (RuntimeException | Error exception) {
             failure = exception;
         }
-        if (pushed) {
-            try {
-                disableArrays();
-            } catch (RuntimeException | Error cleanup) {
-                failure = BuiltModelBuffers.append(failure, cleanup);
-            }
-            try {
-                GL11.glPopClientAttrib();
-            } catch (RuntimeException | Error cleanup) {
-                failure = BuiltModelBuffers.append(failure, cleanup);
-            }
-        }
-        try {
-            OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, previous);
-        } catch (RuntimeException | Error cleanup) {
-            failure = BuiltModelBuffers.append(failure, cleanup);
-        }
-        BuiltModelBuffers.rethrow(failure);
+        BuiltModelBuffers.rethrow(endArrays(failure));
     }
 
     private record Upload(int id, int bytes) {
+    }
+
+    private record Retained(int id, int bytes, long[] members) {
+        boolean matches(List<BuiltModelBuffers.Lease> leases, int start, int end) {
+            if (end - start != members.length) return false;
+            for (int i = 1; i < members.length; i++)
+                if (leases.get(start + i).buffers().staticId != members[i]) return false;
+            return true;
+        }
     }
 
     private record Key(GeckoRenderRequest.BaseKey base, MachineRenderPass pass) {

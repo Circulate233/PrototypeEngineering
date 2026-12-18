@@ -1,12 +1,14 @@
 package com.circulation.prototype_eng.client;
 
 import com.circulation.prototype_eng.Tags;
+import com.circulation.prototype_eng.client.preview.PreviewBlockVertices;
 import com.circulation.prototype_eng.item.StructureToolItem;
 import com.circulation.prototype_eng.structure.tool.ScannerState;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderGlobal;
+import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.WorldVertexBufferUploader;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
@@ -16,11 +18,11 @@ import net.minecraftforge.fml.relauncher.Side;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
-/**
- * PM scanner endpoint, selected region and small-region block outlines.
- */
 @Mod.EventBusSubscriber(modid = Tags.MOD_ID, value = Side.CLIENT)
 public final class ScannerSelectionRenderer {
+    private static final BufferBuilder LINES = new BufferBuilder(4096);
+    private static final WorldVertexBufferUploader UPLOADER = new WorldVertexBufferUploader();
+
     private ScannerSelectionRenderer() {
     }
 
@@ -51,18 +53,24 @@ public final class ScannerSelectionRenderer {
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glLineWidth(2);
-            if (origin != null) outline(world, origin, x, y, z, .2f, 1, .7f);
-            if (corner != null) outline(world, corner, x, y, z, 1, .2f, .7f);
-            var box = ScannerState.box(data);
-            if (box == null) return;
-            var min = box.min();
-            var max = box.max();
-            var bounds = new AxisAlignedBB(min.getX(), min.getY(), min.getZ(), (double) max.getX() + 1,
-                (double) max.getY() + 1, (double) max.getZ() + 1);
-            RenderGlobal.drawSelectionBoundingBox(bounds.offset(-x, -y, -z), .2f, 1, .2f, .35f);
-            if (!box.exceeds(4096)) {
-                for (var pos : BlockPos.getAllInBoxMutable(min, max)) outline(world, pos, x, y, z, .35f, .35f, .2f);
+            LINES.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+            try {
+                if (origin != null) outline(world, origin, x, y, z, .2f, 1, .7f);
+                if (corner != null) outline(world, corner, x, y, z, 1, .2f, .7f);
+                var box = ScannerState.box(data);
+                if (box != null) {
+                    var min = box.min();
+                    var max = box.max();
+                    PreviewBlockVertices.outlineBounds(LINES, min.getX() - x, min.getY() - y, min.getZ() - z,
+                        max.getX() + 1.0 - x, max.getY() + 1.0 - y, max.getZ() + 1.0 - z, .2f, 1, .2f, .35f);
+                    if (!box.exceeds(4096)) {
+                        for (var pos : BlockPos.getAllInBoxMutable(min, max)) outline(world, pos, x, y, z, .35f, .35f, .2f);
+                    }
+                }
+            } finally {
+                LINES.finishDrawing();
             }
+            if (LINES.getVertexCount() != 0) UPLOADER.draw(LINES);
         } finally {
             GL11.glPopAttrib();
         }
@@ -75,6 +83,7 @@ public final class ScannerSelectionRenderer {
     private static void outline(World world, BlockPos pos, double x, double y, double z, float red, float blue, float alpha) {
         if (!world.isBlockLoaded(pos) || world.isAirBlock(pos)) return;
         var bounds = world.getBlockState(pos).getSelectedBoundingBox(world, pos);
-        RenderGlobal.drawSelectionBoundingBox(bounds.grow(.002).offset(-x, -y, -z), red, .9f, blue, alpha);
+        PreviewBlockVertices.outlineBounds(LINES, bounds.minX - x - .002, bounds.minY - y - .002, bounds.minZ - z - .002,
+            bounds.maxX - x + .002, bounds.maxY - y + .002, bounds.maxZ - z + .002, red, .9f, blue, alpha);
     }
 }
