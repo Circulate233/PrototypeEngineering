@@ -51,7 +51,6 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     private MachineGuiSnapshot displayed = MachineGuiSnapshot.EMPTY;
     private long translationTime;
     private MachineGuiInfo laidOutInfo = MachineGuiInfo.EMPTY;
-    private int networkRows;
     private @Nullable String networkBlock;
     private List<String> extraInfo = List.of();
     private int scrollIndex;
@@ -120,9 +119,9 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             + (snapshot.active() ? 2 : 0);
         var blocked = NetworkCenterGuiText.blocked(container.networkState, container.networkRequired, snapshot.overallStatus());
         networkBlock = blocked == null ? null : blocked.getLocal();
-        networkRows = !container.networkRequired && container.networkState == null ? 0
-            : container.networkName.isEmpty() ? 1 : 3 + container.consumption.rows().size();
-        infoScrollbar.showRows(standard + networkRows + extraInfo.size());
+        if (!container.ownerName.isEmpty()) standard++;
+        if (container.concurrency >= 0) standard += 1 + container.consumption.rows().size();
+        infoScrollbar.showRows(standard + extraInfo.size());
     }
 
     private void updateMessages(boolean translated) {
@@ -219,20 +218,17 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
                 : MachineGuiText.Threads.getLocal(details.running(), details.threadLimit()), 0xe0e0e0);
             drawInfoLabel(index++, MachineGuiText.Parallelism.getLocal(details.usedParallelism(), details.parallelismLimit()), 0xe0e0e0);
         }
-        if (networkRows != 0) {
-            var state = NetworkCenterGuiText.status(container.networkState);
-            if (container.networkName.isEmpty()) {
-                drawInfoLabel(index++, MachineGuiText.Network.getLocal(state.getLocal()), 0xff5555);
-            } else {
-                drawInfoLabel(index++, MachineGuiText.Network.getLocal(container.networkName), 0xe0e0e0);
-                drawInfoLabel(index++, MachineGuiText.NetworkLevel.getLocal(container.networkLevel), 0xe0e0e0);
-                drawInfoLabel(index++, MachineGuiText.NetworkConcurrency.getLocal(container.concurrencyUsed, container.concurrency),
-                    state == NetworkCenterGuiText.NoConcurrency ? 0xff5555 : 0xe0e0e0);
-                var resources = container.consumption.rows();
-                for (int i = 0; i < resources.size(); i++) {
-                    var row = resources.get(i);
-                    drawInfoLabel(index++, MachineGuiText.NetworkConsumption.getLocal(row.name(), row.capacityText()), 0xe0e0e0);
-                }
+        if (!container.ownerName.isEmpty()) {
+            var owner = container.teamOwner ? MachineGuiText.OwnerTeam : MachineGuiText.OwnerPlayer;
+            drawInfoLabel(index++, owner.getLocal() + container.ownerName, 0xe0e0e0);
+        }
+        if (container.concurrency >= 0) {
+            drawInfoLabel(index++, MachineGuiText.NetworkConcurrency.getLocal(container.concurrencyUsed, container.concurrency),
+                NetworkCenterGuiText.status(container.networkState) == NetworkCenterGuiText.NoConcurrency ? 0xff5555 : 0xe0e0e0);
+            var resources = container.consumption.rows();
+            for (int i = 0; i < resources.size(); i++) {
+                var row = resources.get(i);
+                drawInfoLabel(index++, MachineGuiText.NetworkConsumption.getLocal(row.name(), row.capacityText()), 0xe0e0e0);
             }
         }
         int first = infoScrollbar.getCurrentScroll();

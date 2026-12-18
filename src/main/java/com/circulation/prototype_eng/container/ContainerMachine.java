@@ -40,13 +40,13 @@ public final class ContainerMachine extends AEBaseContainer {
     @GuiSync(2)
     private MachineGuiInfo guiInfo = MachineGuiInfo.EMPTY;
     @GuiSync(3)
-    public String networkName = "";
+    public String ownerName = "";
     @GuiSync(4)
     public @Nullable NetworkWorkState networkState;
     @GuiSync(5)
-    public int networkLevel;
+    public boolean teamOwner;
     @GuiSync(6)
-    public long concurrency;
+    public long concurrency = -1;
     @GuiSync(7)
     public int concurrencyUsed;
     @GuiSync(8)
@@ -202,10 +202,11 @@ public final class ContainerMachine extends AEBaseContainer {
         var view = device == null ? null : device.view();
         networkRequired = machine != null && machine.requiresNetwork();
         var team = view == null ? null : view.team();
-        networkName = FtbOwnerTeamResolver.networkName(getPlayer().world.getMinecraftServer(), view);
+        var owner = machine == null ? null : FtbOwnerTeamResolver.displayOwner(getPlayer().world.getMinecraftServer(), machine);
+        ownerName = owner == null ? "" : owner.name();
+        teamOwner = owner != null && owner.team();
         networkState = view == null ? null : view.displayState(networkRequired);
-        networkLevel = team == null ? 0 : team.centerLevel();
-        concurrency = team == null ? 0 : team.concurrencyPerTick();
+        concurrency = team == null ? -1 : team.concurrencyPerTick();
         concurrencyUsed = team == null ? 0 : view.usedConcurrency();
         var update = consumptionDisplay.capture(view == null ? Reference2DoubleMaps.emptyMap() : view.consumption(), _ -> 0);
         if (update != null) consumptionUpdate = update;

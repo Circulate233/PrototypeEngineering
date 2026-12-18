@@ -4,7 +4,7 @@ import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.Tags;
 
 public enum ProbeText implements LocalizationEnum {
-    StructureMismatch, CallbackTime, SearchTime, EnergyConsumed, EnergyGenerated, WorkMode, MainThread, Concurrent, PlannedParallel, RecipeParallelism, Updating, OwnerPlayer, OwnerTeam, Threads, Parallelism, SelectedParallelism, MaximumParallelism,
+    StructureMismatch, CallbackTime, SearchTime, EnergyConsumed, EnergyGenerated, WorkMode, MainThread, Concurrent, PlannedParallel, RecipeParallelism, Updating, Threads, Parallelism, SelectedParallelism, MaximumParallelism,
     Slots, AdditionalRows, Busy, Unavailable, Online, MissingChannel, Offline, NetworkBooting, Blocked, Failed;
 
     private final String key = "top." + Tags.MOD_ID + "." + name();

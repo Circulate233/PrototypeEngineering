@@ -1,5 +1,7 @@
 package com.circulation.prototype_eng.integration.ftb;
 
+import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
 import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
@@ -36,7 +38,33 @@ public final class FtbOwnerTeamResolver implements OwnerTeamResolver {
             && SINGLEPLAYER_TEAM_NAME.equals(team.getId());
     }
 
-    public static @Nullable ForgeTeam namedTeam(ForgePlayer member) {
+    public record OwnerDisplay(boolean team, String name) {
+    }
+
+    @SuppressWarnings("resource") // The ownership component retains its registration.
+    public static @Nullable OwnerDisplay displayOwner(@Nullable MinecraftServer server, MachineInstance machine) {
+        var bindings = machine.components().orderedBindings();
+        for (int index = 0; index < bindings.size(); index++) {
+            if (!(bindings.get(index).component() instanceof MachineOwnership ownership) || ownership.registration() == null)
+                continue;
+            var owner = ownership.identity().ownerId();
+            if (Universe.loaded() && Universe.get().server == server) {
+                var member = Universe.get().getPlayer(owner);
+                if (member != null) {
+                    var team = namedTeam(member);
+                    return team == null ? new OwnerDisplay(false, member.getName())
+                        : new OwnerDisplay(true, team.getTitle().getUnformattedText());
+                }
+            }
+            var online = server == null ? null : server.getPlayerList().getPlayerByUUID(owner);
+            if (online != null) return new OwnerDisplay(false, online.getName());
+            var profile = server == null ? null : server.getPlayerProfileCache().getProfileByUUID(owner);
+            return new OwnerDisplay(false, profile == null ? owner.toString() : profile.getName());
+        }
+        return null;
+    }
+
+    private static @Nullable ForgeTeam namedTeam(ForgePlayer member) {
         var team = member.team;
         return team != null && team.isValid() && team.type != TeamType.NONE && !personalTeam(team)
             && team.isMember(member) ? team : null;

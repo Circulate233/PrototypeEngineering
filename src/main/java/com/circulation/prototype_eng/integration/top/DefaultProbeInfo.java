@@ -13,7 +13,6 @@ import com.circulation.prototype_eng.api.gui.ResourceHatchGuiHost;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.ParallelControllers;
-import com.circulation.prototype_eng.api.machine.identity.MachineOwnership;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -26,7 +25,6 @@ import com.circulation.prototype_eng.localization.MachineGuiText;
 import com.circulation.prototype_eng.localization.ProbeText;
 import com.circulation.prototype_eng.storage.MEPatternAssemblyBlockEntity;
 import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
-import com.feed_the_beast.ftblib.lib.data.Universe;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -111,7 +109,8 @@ public final class DefaultProbeInfo {
             var mismatch = lifecycle == null ? null : lifecycle.structureMismatchPosition();
             if (!host.formed() && mismatch != null)
                 label(rows, ProbeText.StructureMismatch, mismatch.getX() + ", " + mismatch.getY() + ", " + mismatch.getZ());
-            owner(rows, machine, player);
+            var owner = FtbOwnerTeamResolver.displayOwner(player.world.getMinecraftServer(), machine);
+            if (owner != null) line(rows, key(owner.team() ? MachineGuiText.OwnerTeam : MachineGuiText.OwnerPlayer), literal(owner.name()));
         }
         if (machine == null || !machine.active()) {
             line(rows, key(host.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed));
@@ -195,33 +194,6 @@ public final class DefaultProbeInfo {
         if (timings.size() != snapshot.entries().size())
             throw new IllegalStateException("Machine probe rows changed during capture");
         return timings;
-    }
-
-    @SuppressWarnings("resource") // Ownership retains the registration; probe reads must not close it.
-    private static void owner(NBTTagList rows, MachineInstance machine, EntityPlayer player) {
-        var bindings = machine.components().orderedBindings();
-        for (int index = 0; index < bindings.size(); index++) {
-            if (!(bindings.get(index).component() instanceof MachineOwnership ownership) || ownership.registration() == null)
-                continue;
-            var owner = ownership.identity().ownerId();
-            var server = player.world.getMinecraftServer();
-            if (Universe.loaded() && Universe.get().server == server) {
-                var member = Universe.get().getPlayer(owner);
-                if (member != null) {
-                    var team = FtbOwnerTeamResolver.namedTeam(member);
-                    if (team != null) {
-                        line(rows, key(ProbeText.OwnerTeam), literal(team.getTitle().getUnformattedText()));
-                        return;
-                    }
-                    line(rows, key(ProbeText.OwnerPlayer), literal(member.getName()));
-                    return;
-                }
-            }
-            var online = server == null ? null : server.getPlayerList().getPlayerByUUID(owner);
-            var profile = server == null || online != null ? null : server.getPlayerProfileCache().getProfileByUUID(owner);
-            line(rows, key(ProbeText.OwnerPlayer), literal(online != null ? online.getName() : profile != null ? profile.getName() : owner.toString()));
-            return;
-        }
     }
 
     private static LocalizationEnum status(WorkSlotStatus status) {
