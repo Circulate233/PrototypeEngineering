@@ -10,7 +10,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.jetbrains.annotations.Nullable;
 
 public enum MachineGuiText implements LocalizationEnum {
-    StructureMismatch, Idle, Running, Error, ErrorWithMessage, Status, MainPage, Structure, Formed, NotFormed, Inactive, Threads, Recipes, Parallelism, RecipeParallelism;
+    Network, NetworkLevel, NetworkConcurrency, NetworkConsumption, StructureMismatch, Idle, Running, Error, ErrorWithMessage, Status, MainPage, Structure, Formed, NotFormed, Inactive, Threads, Recipes, Parallelism, RecipeParallelism;
 
     private final String translationKey = "gui." + Tags.MOD_ID + ".machine." + name();
 

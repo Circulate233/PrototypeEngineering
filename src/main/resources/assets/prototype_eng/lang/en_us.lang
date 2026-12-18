@@ -90,7 +90,8 @@ recipe.prototype_eng.EnvironmentRain=Requires rain
 recipe.prototype_eng.EnvironmentThunder=Requires a thunderstorm
 recipe.prototype_eng.NetworkUnavailable=Machine network is unavailable
 recipe.prototype_eng.NetworkResearchMissing=The active data center needs research %s at level %s
-recipe.prototype_eng.NetworkCapacityMissing=Insufficient network computing or concurrency capacity
+recipe.prototype_eng.NetworkCapacityMissing=Insufficient network resources
+recipe.prototype_eng.NetworkConcurrencyMissing=Insufficient available network concurrency
 
 
 orientation_tool.prototype_eng.Name=Controller Orientation Tool
@@ -218,6 +219,10 @@ scheduler.prototype_eng.AffinityGroups=Affinity groups
 scheduler.prototype_eng.Status=Scheduler %s: registered=%s, pending execution=%s, boundary ready=%s, closing=%s, faulted=%s, closed=%s
 scheduler.prototype_eng.StrategyRequested=Scheduler worker strategy %s requested; applies at the next safe tick boundary.
 scheduler.prototype_eng.UnboundedWorkers=VIRTUAL_PER_TASK creates one virtual thread per task; configured workers=%s does not cap concurrency. Affinity/source lanes remain serialized.
+gui.prototype_eng.machine.Network=Network: %s
+gui.prototype_eng.machine.NetworkLevel=Network level: %s
+gui.prototype_eng.machine.NetworkConcurrency=Network concurrency: %s / %s
+gui.prototype_eng.machine.NetworkConsumption=Consumption: %s %s
 gui.prototype_eng.machine.Idle=Idle
 gui.prototype_eng.machine.Running=Running
 gui.prototype_eng.machine.Error=Error
@@ -766,10 +771,9 @@ commands.prototype_eng.pe.builderusage=/pe builder reload | /pe builder budget <
 commands.prototype_eng.pe.builderupdated=Construction and dismantling budget: %s ms per server tick, effective on the next construction tick.
 commands.prototype_eng.pe.builderupdatefailed=Could not update the construction budget: %s
 top.prototype_eng.Updating=Updating machine information
-top.prototype_eng.Owner=Owner
-top.prototype_eng.OwnerSelf=You
-top.prototype_eng.Threads=Running threads
-top.prototype_eng.Processes=Active processes
+top.prototype_eng.OwnerPlayer=Player:
+top.prototype_eng.OwnerTeam=Team:
+top.prototype_eng.Threads=Active threads
 top.prototype_eng.Parallelism=Parallel usage
 top.prototype_eng.SelectedParallelism=Selected parallelism
 top.prototype_eng.MaximumParallelism=Maximum parallelism

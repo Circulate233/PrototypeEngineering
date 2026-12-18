@@ -90,7 +90,8 @@ recipe.prototype_eng.EnvironmentRain=需要降雨
 recipe.prototype_eng.EnvironmentThunder=需要雷暴
 recipe.prototype_eng.NetworkUnavailable=机器网络暂不可用
 recipe.prototype_eng.NetworkResearchMissing=活动数据中心需要研究 %s 等级 %s
-recipe.prototype_eng.NetworkCapacityMissing=当前网络算力或并发容量不足
+recipe.prototype_eng.NetworkCapacityMissing=当前网络资源不足
+recipe.prototype_eng.NetworkConcurrencyMissing=可用并发数不足
 
 
 orientation_tool.prototype_eng.Name=控制器转向工具
@@ -218,6 +219,10 @@ scheduler.prototype_eng.AffinityGroups=亲和组
 scheduler.prototype_eng.Status=调度器 %s：登记任务=%s，待退出执行=%s，边界就绪=%s，关闭请求=%s，故障=%s，已关闭=%s
 scheduler.prototype_eng.StrategyRequested=已请求线程策略 %s；将在下一安全 tick 边界应用。
 scheduler.prototype_eng.UnboundedWorkers=VIRTUAL_PER_TASK 为每个任务建立虚拟线程；配置 workers=%s 不限制并发数。亲和/来源 lane 仍串行。
+gui.prototype_eng.machine.Network=当前网络：%s
+gui.prototype_eng.machine.NetworkLevel=网络等级：%s
+gui.prototype_eng.machine.NetworkConcurrency=网络并发占用：%s / %s
+gui.prototype_eng.machine.NetworkConsumption=本机消耗：%s %s
 gui.prototype_eng.machine.Idle=空闲
 gui.prototype_eng.machine.Running=工作中
 gui.prototype_eng.machine.Error=错误
@@ -766,10 +771,9 @@ commands.prototype_eng.pe.builderusage=/pe builder reload | /pe builder budget <
 commands.prototype_eng.pe.builderupdated=搭建与拆卸共用每刻 %s 毫秒，自下一次施工调度起生效。
 commands.prototype_eng.pe.builderupdatefailed=无法更新施工预算：%s
 top.prototype_eng.Updating=正在更新机器信息
-top.prototype_eng.Owner=所有者
-top.prototype_eng.OwnerSelf=你
-top.prototype_eng.Threads=运行线程
-top.prototype_eng.Processes=活进程
+top.prototype_eng.OwnerPlayer=归属玩家：
+top.prototype_eng.OwnerTeam=归属队伍：
+top.prototype_eng.Threads=活动线程
 top.prototype_eng.Parallelism=并行使用量
 top.prototype_eng.SelectedParallelism=已选并行
 top.prototype_eng.MaximumParallelism=最大并行

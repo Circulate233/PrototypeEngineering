@@ -18,6 +18,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
@@ -651,6 +652,10 @@ public final class NetworkRuntime implements AutoCloseable {
         private final MachineIdentityRegistry.Registration identity;
         private final Function<MachineIdentityRegistry.Registration, @Nullable Capture> source;
         private long nextWorkSequence;
+        private long usageTick = -1;
+        private String usageTeam;
+        private Reference2DoubleOpenHashMap<NetworkResourceType> usage;
+        private long deniedTick = -1;
         private volatile boolean active = true;
 
         private Registration(NetworkRuntime runtime, MachineIdentityRegistry.Registration identity,
@@ -681,14 +686,17 @@ public final class NetworkRuntime implements AutoCloseable {
         public @Nullable TeamView view() {
             runtime.ownerCheck.run();
             var current = runtime.published;
-            if (!active || current == null) return null;
+            if (!active || current == null || !identity.unique() || current.revision != runtime.identities.revision()) return null;
             var state = current.states.get(this);
             if (state == null) return null;
             var teamId = current.plan.teamIds().get(identity.identity().machineId());
             var team = current.plan.teams().get(teamId);
-            if (team == null) return new TeamView(state, null, 0, _ -> 0);
+            if (team == null) return new TeamView(state, null, 0, _ -> 0, teamId, identity.identity().ownerId(), false, false, Reference2DoubleMaps.emptyMap());
             var budget = runtime.budgets.get(teamId);
-            return new TeamView(state, team, budget.usedConcurrency(), budget::occupiedResource);
+            var id = identity.identity().machineId();
+            var consumed = usageTick == runtime.tick && teamId.equals(usageTeam) ? usage : Reference2DoubleMaps.<NetworkResourceType>emptyMap();
+            return new TeamView(state, team, budget.usedConcurrency(), budget::occupiedResource, teamId, identity.identity().ownerId(),
+                budget.hasLease(id), deniedTick == runtime.tick, consumed);
         }
 
         /**
@@ -816,7 +824,27 @@ public final class NetworkRuntime implements AutoCloseable {
             return canAcquireLease() && budget.canReserve(type, amount);
         }
 
-        private boolean canAcquireLease() {
+        public boolean concurrencyUnavailable() {
+            registration.runtime.ownerCheck.run();
+            var id = registration.identity.identity().machineId();
+            if (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER || budget.canRequestLease(id)) return false;
+            registration.deniedTick = tick();
+            return true;
+        }
+
+        /** Called only after the recipe stage has committed all participants. */
+        public void recordConsumption(NetworkTeamBudget.Reservation receipt) {
+            registration.runtime.ownerCheck.run();
+            if (registration.usageTick != tick() || !teamId.equals(registration.usageTeam)) {
+                if (registration.usage == null) registration.usage = new Reference2DoubleOpenHashMap<>(1);
+                else registration.usage.clear();
+                registration.usageTick = tick();
+                registration.usageTeam = teamId;
+            }
+            receipt.addResourcesTo(registration.usage);
+        }
+
+        public boolean canAcquireLease() {
             if (!authorized()) {
                 return false;
             }
@@ -840,7 +868,7 @@ public final class NetworkRuntime implements AutoCloseable {
 
         public NetworkTeamBudget.@Nullable Reservation reserve(ResourceLocation sourceId, NetworkResourceType type, double amount) {
             long sequence = nextSequence();
-            if (!acquireLease()) return null;
+            if (!budget.canReserve(type, amount) || !acquireLease()) return null;
             var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
             return budget.reserve(operation, type, amount, leaseAuthority);
         }
@@ -879,7 +907,7 @@ public final class NetworkRuntime implements AutoCloseable {
         public NetworkTeamBudget.Reservation reserve(ResourceLocation sourceId, long sequence,
                                                      Reference2DoubleMap<NetworkResourceType> required) {
             var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
-            return acquireLease() ? budget.reserve(operation, required, leaseAuthority) : null;
+            return budget.canReserve(required) && acquireLease() ? budget.reserve(operation, required, leaseAuthority) : null;
         }
 
         private boolean acquireLease() {
@@ -887,7 +915,7 @@ public final class NetworkRuntime implements AutoCloseable {
             return lease != NetworkTeamBudget.LeaseStatus.EXPIRED && lease != NetworkTeamBudget.LeaseStatus.INSUFFICIENT_CAPACITY;
         }
 
-        private boolean holdsAuthorizedLease() {
+        public boolean holdsAuthorizedLease() {
             return authorized() && (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER
                 || budget.hasLease(registration.identity.identity().machineId()));
         }
@@ -909,6 +937,15 @@ public final class NetworkRuntime implements AutoCloseable {
     }
 
     public record TeamView(NetworkWorkState state, @Nullable NetworkPlan.Team team, int usedConcurrency,
-                           ToDoubleFunction<NetworkResourceType> occupiedResource) {
+                           ToDoubleFunction<NetworkResourceType> occupiedResource, @Nullable String teamId, UUID ownerId,
+                           boolean leased, boolean denied, Reference2DoubleMap<NetworkResourceType> consumption) {
+        public NetworkWorkState displayState(boolean required) {
+            return concurrencyBlocked(required) ? NetworkWorkState.INSUFFICIENT_THREADS : state;
+        }
+
+        public boolean concurrencyBlocked(boolean required) {
+            return state == NetworkWorkState.INSUFFICIENT_THREADS || state == NetworkWorkState.ACTIVE_DEVICE
+                && !leased && (required || denied) && team != null && usedConcurrency >= team.concurrencyPerTick();
+        }
     }
 }

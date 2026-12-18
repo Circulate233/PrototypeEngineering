@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.integration.ftb;
 
+import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolver;
@@ -33,6 +34,24 @@ public final class FtbOwnerTeamResolver implements OwnerTeamResolver {
     public static boolean personalTeam(ForgeTeam team) {
         return team.universe.server.isSinglePlayer() && team.type == TeamType.SERVER
             && SINGLEPLAYER_TEAM_NAME.equals(team.getId());
+    }
+
+    public static @Nullable ForgeTeam namedTeam(ForgePlayer member) {
+        var team = member.team;
+        return team != null && team.isValid() && team.type != TeamType.NONE && !personalTeam(team)
+            && team.isMember(member) ? team : null;
+    }
+
+    public static String networkName(MinecraftServer server, NetworkRuntime.@Nullable TeamView view) {
+        if (view == null || view.team() == null || view.teamId() == null) return "";
+        var owner = view.ownerId();
+        var teamId = view.teamId();
+        if (!Universe.loaded() || Universe.get().server != server) return teamId;
+        var member = Universe.get().getPlayer(owner);
+        if (member == null) return teamId;
+        var team = namedTeam(member);
+        if (team != null && teamId.equals(team.getUIDCode())) return team.getTitle().getUnformattedText();
+        return personalTeam(Universe.get(), member) ? member.getName() : teamId;
     }
 
     private static boolean personalTeam(Universe universe, ForgePlayer member) {

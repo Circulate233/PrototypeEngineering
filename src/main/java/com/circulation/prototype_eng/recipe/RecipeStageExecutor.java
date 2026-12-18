@@ -1035,8 +1035,7 @@ public final class RecipeStageExecutor {
                         if (capturing != null) workPending = true;
                         if (capturing != null || !continuations.isEmpty() || result != ProcessResult.SUCCESS) break;
                     }
-                    var requirements = process.orderedRequirements();
-                    if (requirementCursor == requirements.size()) {
+                    if (requirementCursor == process.stageRequirementCount()) {
                         if (!outputsCaptured && stage == RecipeStage.END && !process.probing()) {
                             outputsCaptured = true;
                             capture(process.outputs().deliver(process));
@@ -1057,7 +1056,7 @@ public final class RecipeStageExecutor {
                         workPending = true;
                         break;
                     }
-                    var transaction = requirements.get(requirementCursor++).acquire(process, stage);
+                    var transaction = process.stageRequirement(requirementCursor++).acquire(process, stage);
                     capturedRequirement = true;
                     capture(transaction);
                     if (capturing != null) {
@@ -1089,7 +1088,7 @@ public final class RecipeStageExecutor {
                     }
                 }
                 if (!workPending && (acquisitionFailed || result != ProcessResult.SUCCESS && rejectedAlternative == null
-                    || continuations.isEmpty() && requirementCursor == process.orderedRequirements().size() && (outputsCaptured || stage != RecipeStage.END || process.probing()) && eventsFinished)) {
+                    || continuations.isEmpty() && requirementCursor == process.stageRequirementCount() && (outputsCaptured || stage != RecipeStage.END || process.probing()) && eventsFinished)) {
                     addTransition();
                 }
                 state = AcquisitionState.SEALED;

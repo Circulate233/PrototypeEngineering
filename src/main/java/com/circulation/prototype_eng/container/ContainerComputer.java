@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.api.network.NetworkWorkState;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentInventory;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.storage.StorageContext;
+import com.circulation.prototype_eng.integration.ftb.FtbOwnerTeamResolver;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -53,6 +54,8 @@ public final class ContainerComputer extends AEBaseContainer {
     public boolean formed;
     @GuiSync(12)
     public long energyForComponents;
+    @GuiSync(13)
+    public String networkName = "";
     private NetworkComputerComponentInventory installed;
     private boolean captureQueued;
 
@@ -85,7 +88,9 @@ public final class ContainerComputer extends AEBaseContainer {
             if (!(host.machine() instanceof ComputerController computer)) return;
             formed = host.formed();
             var device = computer.networkDevice();
-            networkState = device == null ? null : device.state();
+            var view = device == null ? null : device.view();
+            networkState = view == null ? null : view.state();
+            networkName = FtbOwnerTeamResolver.networkName(getPlayer().world.getMinecraftServer(), view);
             boolean active = networkState == NetworkWorkState.ACTIVE_DEVICE;
             supplyState = active ? computer.supplyState() : ComputerController.SupplyState.WAITING;
             concurrency = active ? computer.providedConcurrency() : 0;

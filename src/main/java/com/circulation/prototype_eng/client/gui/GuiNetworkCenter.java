@@ -49,6 +49,7 @@ public class GuiNetworkCenter extends AEBaseGui<ContainerNetworkCenter> {
     private long knownConcurrency = -1;
     private int knownUsed = -1, knownLevel = -1, visibleRows = 1;
     private String concurrencyText = "", availableText = "", levelText = "", statusLabel = "";
+    private String knownNetworkName;
     private String title, levelLabel, concurrencyLabel, resourceLabel, resourceHint, emptyLabel, powerHint;
     private NetworkCenterGuiText knownStatus;
 
@@ -95,7 +96,7 @@ public class GuiNetworkCenter extends AEBaseGui<ContainerNetworkCenter> {
         knownUsed = -1;
         knownLevel = -1;
         knownStatus = null;
-        title = container.getGuiTitle().getFormattedText();
+        knownNetworkName = null;
         levelLabel = NetworkCenterGuiText.Level.getLocal();
         concurrencyLabel = NetworkCenterGuiText.Concurrency.getLocal();
         resourceLabel = NetworkCenterGuiText.Resources.getLocal();
@@ -107,8 +108,13 @@ public class GuiNetworkCenter extends AEBaseGui<ContainerNetworkCenter> {
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
+        if (!container.networkName.equals(knownNetworkName)) {
+            knownNetworkName = container.networkName;
+            title = container.getGuiTitle().getFormattedText();
+            if (!knownNetworkName.isEmpty()) title += " · " + knownNetworkName;
+        }
         updateView();
-        var currentStatus = statusText();
+        var currentStatus = NetworkCenterGuiText.status(container.state);
         if (knownStatus != currentStatus) {
             knownStatus = currentStatus;
             statusLabel = currentStatus.getLocal();
@@ -194,20 +200,6 @@ public class GuiNetworkCenter extends AEBaseGui<ContainerNetworkCenter> {
             case SAME_TYPE_CONFLICT, NO_ACTIVE_CENTER -> Tone.WAIT;
             case UNFORMED, OWNER_TEAM_REJECTED, INSUFFICIENT_POWER, CENTER_LEVEL_INSUFFICIENT, INSUFFICIENT_THREADS ->
                 Tone.BAD;
-        };
-    }
-
-    private NetworkCenterGuiText statusText() {
-        if (container.state == null) return NetworkCenterGuiText.NoState;
-        return switch (container.state) {
-            case ACTIVE_CENTER, ACTIVE_DATA_CENTER, ACTIVE_DEVICE -> NetworkCenterGuiText.Active;
-            case UNFORMED -> NetworkCenterGuiText.Unformed;
-            case OWNER_TEAM_REJECTED -> NetworkCenterGuiText.TeamRejected;
-            case INSUFFICIENT_POWER -> NetworkCenterGuiText.NoPower;
-            case NO_ACTIVE_CENTER -> NetworkCenterGuiText.NoActiveCenter;
-            case CENTER_LEVEL_INSUFFICIENT -> NetworkCenterGuiText.LevelInsufficient;
-            case SAME_TYPE_CONFLICT -> NetworkCenterGuiText.Standby;
-            case INSUFFICIENT_THREADS -> NetworkCenterGuiText.NoConcurrency;
         };
     }
 

@@ -79,6 +79,7 @@ public final class RecipeProcess {
         new RecipeOutputs();
     private final MachineRecipe recipe;
     private final List<RecipeRequirement<?>> orderedRequirements;
+    private final boolean implicitNetworkLease;
     private final long seed;
     private final ProbabilityTuning probabilityTuning;
     @Nullable
@@ -144,6 +145,24 @@ public final class RecipeProcess {
         }
         orderedRequirements = captured != null ? captured : materialHatches == null ? captureRequirements(owner, recipe)
             : recipe.executionRequirements();
+        implicitNetworkLease = materialHatches == null && owner.requiresNetwork() && owner.networkDevice() != null
+            && !hasNetworkRoot(orderedRequirements);
+    }
+
+    private static boolean hasNetworkRoot(List<RecipeRequirement<?>> requirements) {
+        for (int i = 0; i < requirements.size(); i++)
+            if (requirements.get(i).type() == RecipeRequirements.NETWORK) return true;
+        return false;
+    }
+
+    /** The machine lease is runtime policy and must not change the saved recipe graph. */
+    public int stageRequirementCount() {
+        return orderedRequirements.size() + (implicitNetworkLease ? 1 : 0);
+    }
+
+    public RecipeRequirement<?> stageRequirement(int index) {
+        return implicitNetworkLease && index == orderedRequirements.size()
+            ? NetworkRecipeWork.machineLease() : orderedRequirements.get(index);
     }
 
     public static Creation beginCreation(MachineInstance owner, MachineRecipe recipe, long seed, ProbabilityTuning tuning) {

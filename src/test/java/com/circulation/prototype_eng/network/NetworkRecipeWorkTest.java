@@ -60,6 +60,7 @@ import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamType;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.GuiText;
+import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.recipe.RecipeStageExecutor;
 import com.circulation.prototype_eng.research.ResearchEligibility;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
@@ -215,6 +216,66 @@ class NetworkRecipeWorkTest {
     }
 
     @Test
+    void requiredNetworkWithoutNumericDemandsClaimsOneLeaseOnlyDuringRealWork() {
+        try (var fixture = new Fixture(1, 100, false)) {
+            var first = fixture.plainWorker(true);
+            var second = fixture.plainWorker(true);
+            var optional = fixture.plainWorker(false);
+            fixture.refresh();
+            var firstRole = Objects.requireNonNull(first.owner.networkDevice());
+            var secondRole = Objects.requireNonNull(second.owner.networkDevice());
+            var before = Objects.requireNonNull(firstRole.view());
+            var process = fixture.process(first, fixture.normal, 2);
+            assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process));
+            assertFalse(firstRole.view().leased());
+            assertSame(ProcessResult.SUCCESS, process.tick());
+            assertSame(ProcessResult.SUCCESS, fixture.process(first, fixture.zero, 1).tick());
+            fixture.refresh();
+            assertEquals(before.usedConcurrency() + 1, firstRole.view().usedConcurrency());
+            assertTrue(firstRole.view().leased());
+            assertFalse(firstRole.view().concurrencyBlocked(true));
+            assertTrue(firstRole.view().consumption().isEmpty());
+            assertTrue(secondRole.view().concurrencyBlocked(true));
+            assertFalse(optional.owner.networkDevice().view().concurrencyBlocked(false));
+            assertSame(ProcessResult.SUCCESS, fixture.process(optional, fixture.normal, 1).tick());
+            var blocked = fixture.process(second, fixture.normal, 1);
+            assertEquals(RecipeText.NetworkConcurrencyMissing.blocked(), blocked.tick());
+            assertEquals(100, second.input.storedEnergy());
+            fixture.nextTick();
+            assertFalse(secondRole.view().concurrencyBlocked(true));
+            assertSame(ProcessResult.SUCCESS, blocked.tick());
+            assertEquals(1, blocked.state().successfulTicks());
+            assertFalse(firstRole.view().leased());
+            assertTrue(secondRole.view().leased());
+        }
+    }
+
+    @Test
+    void endOfTickDisplayTracksOnlyThisMachinesCommittedConsumptionAndResetsOnTheNextTick() {
+        try (var fixture = new Fixture(2, 100, false)) {
+            var first = fixture.worker();
+            var other = fixture.worker();
+            fixture.refresh();
+            var role = Objects.requireNonNull(first.owner.networkDevice());
+            var compute = ComputingResourceFixtures.COMPUTE;
+            var total = new double[2];
+            assertTrue(role.readDisplayAtEndTick(() -> {
+                var view = Objects.requireNonNull(role.view());
+                total[0] = view.consumption().getDouble(compute);
+                total[1] = view.occupiedResource().applyAsDouble(compute);
+            }));
+            assertSame(ProcessResult.SUCCESS, fixture.process(first, fixture.normal, 2).tick());
+            fixture.refresh();
+            assertSame(ProcessResult.SUCCESS, fixture.process(first, fixture.zero, 3).tick());
+            assertSame(ProcessResult.SUCCESS, fixture.process(other, fixture.normal, 1).tick());
+            fixture.nextTick();
+            assertEquals(50, total[0]);
+            assertEquals(60, total[1]);
+            assertTrue(role.view().consumption().isEmpty());
+        }
+    }
+
+    @Test
     void parallelProcessesSpendSummedNumericDemandButShareOnlyOneMachineLease() {
         try (var fixture = new Fixture(1, 100, false)) {
             var first = fixture.worker();
@@ -342,6 +403,7 @@ class NetworkRecipeWorkTest {
                 fixture.hooks.onTickCommit = () -> {
                 };
                 fixture.refresh();
+                assertTrue(machine.owner.networkDevice().view().consumption().isEmpty());
                 assertSame(ProcessResult.SUCCESS, process.tick());
                 assertEquals(2, process.state().successfulTicks());
                 assertEquals(94, machine.input.storedEnergy());
@@ -525,6 +587,13 @@ class NetworkRecipeWorkTest {
             Objects.requireNonNull(computer.lifecycle()).form(new MachineHatches(List.of(warehouse), List.of(), List.of()));
             machines.add(computer);
             primaryDataCenter = dataCenter();
+        }
+
+        private Worker plainWorker(boolean required) {
+            var type = type("plain").requiresNetwork(required).component(ownership).component(workerRole).build();
+            var assembly = MachineAssembly.builder(type, "plain").component(ownership, MachineOwnership.CODEC)
+                .recreated(workerRole).build();
+            return attach(assembly.create(host(type.id()), new MachineLifecycleRegistry()));
         }
 
         private Worker worker() {

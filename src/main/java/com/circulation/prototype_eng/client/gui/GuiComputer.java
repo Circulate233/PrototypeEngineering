@@ -66,6 +66,7 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
     private String stateText = "", structureText = "", alertText = "";
     private long knownConcurrency = -1, knownInstalled = -1, knownPaid = -1, knownRequired = -1, knownAvailable = -1, knownEnergyForComponents = -1;
     private String concurrencyText = "", installedText = "", energyText = "", availableText = "", energyDemandText = "";
+    private String knownNetworkName;
     private String titleText, concurrencyLabel, installedLabel, demandLabel, demandHint, outputLabel, outputHint;
     private String energyLabel, energyDemandLabel, availableLabel, componentLabel, countLabel, concurrencyColumn, energyColumn, stateLabel;
     private String runningLabel, pausedLabel, emptyComponents, emptyOutput, requiredLabel, providedLabel, noneLabel;
@@ -109,7 +110,7 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
         stateKnown = false;
         layoutStatsY = -1;
         knownConcurrency = knownInstalled = knownPaid = knownRequired = knownAvailable = knownEnergyForComponents = -1;
-        titleText = container.getGuiTitle().getFormattedText();
+        knownNetworkName = null;
         concurrencyLabel = ComputerGuiText.ConcurrencyLabel.getLocal();
         installedLabel = ComputerGuiText.InstalledLabel.getLocal();
         demandLabel = ComputerGuiText.ComponentResources.getLocal();
@@ -169,6 +170,11 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
+        if (!container.networkName.equals(knownNetworkName)) {
+            knownNetworkName = container.networkName;
+            titleText = container.getGuiTitle().getFormattedText();
+            if (!knownNetworkName.isEmpty()) titleText += " · " + knownNetworkName;
+        }
         layout();
         configureScroll(listScroll, container.components.size(), componentRows, page != 0);
         configureScroll(demandScroll, container.demandView.rows().size() + 2, resourceRows, page == 0);
@@ -277,21 +283,11 @@ public class GuiComputer extends AEBaseGui<ContainerComputer> {
     }
 
     private LocalizationEnum stateMessage() {
-        if (container.networkState == null) return NetworkCenterGuiText.NoState;
-        return switch (container.networkState) {
-            case UNFORMED -> NetworkCenterGuiText.Unformed;
-            case OWNER_TEAM_REJECTED -> NetworkCenterGuiText.TeamRejected;
-            case NO_ACTIVE_CENTER -> NetworkCenterGuiText.NoActiveCenter;
-            case CENTER_LEVEL_INSUFFICIENT -> NetworkCenterGuiText.LevelInsufficient;
-            case INSUFFICIENT_THREADS -> NetworkCenterGuiText.NoConcurrency;
-            case INSUFFICIENT_POWER -> NetworkCenterGuiText.NoPower;
-            case SAME_TYPE_CONFLICT -> NetworkCenterGuiText.Standby;
-            case ACTIVE_CENTER, ACTIVE_DATA_CENTER -> NetworkCenterGuiText.Active;
-            case ACTIVE_DEVICE -> switch (container.supplyState) {
-                case ACTIVE -> ComputerGuiText.Running;
-                case RESOURCE_SHORTAGE, ENERGY_SHORTAGE -> ComputerGuiText.Stopped;
-                case WAITING -> ComputerGuiText.RecipeWaiting;
-            };
+        if (container.networkState != NetworkWorkState.ACTIVE_DEVICE) return NetworkCenterGuiText.status(container.networkState);
+        return switch (container.supplyState) {
+            case ACTIVE -> ComputerGuiText.Running;
+            case RESOURCE_SHORTAGE, ENERGY_SHORTAGE -> ComputerGuiText.Stopped;
+            case WAITING -> ComputerGuiText.RecipeWaiting;
         };
     }
 

@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.api.network.recipe;
 
+import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.network.MachineNetworkDevice;
@@ -51,6 +52,13 @@ public final class NetworkRecipeWork implements MachineRecipeRequirements {
             }
             return new NetworkRecipeWork(id, device, defaults, extensions);
         }, List.of(), Set.of(device));
+    }
+
+    private static final RecipeRequirement<Binding> MACHINE_LEASE = requirement(
+        new ResourceLocation(Tags.MOD_ID, "machine_network_lease"), NetworkWorkRequirements.EMPTY);
+
+    public static RecipeRequirement<Binding> machineLease() {
+        return MACHINE_LEASE;
     }
 
     public static RecipeRequirement<Binding> requirement(ResourceLocation id, NetworkWorkRequirements requirements) {

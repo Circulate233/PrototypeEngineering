@@ -21,6 +21,7 @@ public enum RecipeText implements LocalizationEnum {
     NetworkUnavailable,
     NetworkResearchMissing,
     NetworkCapacityMissing,
+    NetworkConcurrencyMissing,
     Cancelled,
     ControllerBroken,
     EnvironmentUnavailable,

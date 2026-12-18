@@ -4,6 +4,7 @@ import ae2.container.AEBaseContainer;
 import ae2.container.guisync.GuiSync;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.network.NetworkWorkState;
+import com.circulation.prototype_eng.integration.ftb.FtbOwnerTeamResolver;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -28,6 +29,8 @@ public final class ContainerNetworkCenter extends AEBaseContainer {
     public NetworkCenterResourcePacket resourceUpdate = NetworkCenterResourcePacket.EMPTY;
     @GuiSync(4)
     public @Nullable NetworkWorkState state;
+    @GuiSync(5)
+    public String networkName = "";
     private boolean captureQueued;
 
     public ContainerNetworkCenter(InventoryPlayer player, MachineControllerHost host) {
@@ -39,9 +42,8 @@ public final class ContainerNetworkCenter extends AEBaseContainer {
     @Override
     public void broadcastChanges() {
         if (isServerSide() && !captureQueued && canInteractWith(getPlayer())) {
-            var machine = host.machine();
-            var device = machine == null ? null : machine.networkDevice();
-            if (device != null) captureQueued = device.readDisplayAtEndTick(displayRead);
+            captureQueued = true;
+            host.readDisplayAtBoundary(displayRead);
         }
         super.broadcastChanges();
     }
@@ -53,6 +55,7 @@ public final class ContainerNetworkCenter extends AEBaseContainer {
             var device = machine == null ? null : machine.networkDevice();
             var view = device == null ? null : device.view();
             state = view == null ? null : view.state();
+            networkName = FtbOwnerTeamResolver.networkName(getPlayer().world.getMinecraftServer(), view);
             var team = view == null ? null : view.team();
             networkLevel = team == null ? 0 : team.centerLevel();
             concurrency = team == null ? 0 : team.concurrencyPerTick();

@@ -41,11 +41,19 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
             }
         }
         if (!checkCapacity) {
-            return new WorkTransaction(permit, null);
+            return new WorkTransaction(permit, null, false);
+        }
+        boolean probe = process.probing() || !occupying;
+        if (demands.resources().isEmpty()) {
+            if (probe) return checked(permit, permit.canAcquireLease());
+            return switch (permit.requestLease()) {
+                case EXPIRED -> rejected(RecipeText.NetworkUnavailable.blocked());
+                case INSUFFICIENT_CAPACITY -> shortage(permit);
+                case GRANTED, ALREADY_GRANTED, NOT_REQUIRED -> new WorkTransaction(permit, null, true);
+            };
         }
         long parallelism = process.crossRecipeTiming() != null && process.captureTickContext() != null
             ? process.crossRecipeTiming().materialTimes(process) : RecipeParallelism.effective(process);
-        boolean probe = process.probing() || !occupying;
         var single = demands.singleResource();
         NetworkTeamBudget.Reservation receipt;
         if (single != null) {
@@ -54,7 +62,7 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
             if (probe) return checked(permit, permit.canReserve(single, amount));
             receipt = permit.reserve(binding.sourceId(), single, amount);
         } else {
-            if (parallelism > 1 && !demands.resources().isEmpty()) {
+            if (parallelism > 1) {
                 for (var it = demands.resources().values().iterator(); it.hasNext(); )
                     if (!Double.isFinite(it.nextDouble() * parallelism)) return rejected(RecipeText.NetworkCapacityMissing.blocked());
             }
@@ -62,11 +70,15 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
             if (probe) return checked(permit, permit.canReserve(required));
             receipt = permit.reserve(binding.sourceId(), required);
         }
-        return receipt == null ? rejected(RecipeText.NetworkCapacityMissing.blocked()) : new WorkTransaction(permit, receipt);
+        return receipt == null ? shortage(permit) : new WorkTransaction(permit, receipt, true);
     }
 
     private static RequirementTransaction checked(NetworkRuntime.WorkPermit permit, boolean available) {
-        return available ? new WorkTransaction(permit, null) : rejected(RecipeText.NetworkCapacityMissing.blocked());
+        return available ? new WorkTransaction(permit, null, false) : shortage(permit);
+    }
+
+    private static RequirementTransaction shortage(NetworkRuntime.WorkPermit permit) {
+        return rejected((permit.concurrencyUnavailable() ? RecipeText.NetworkConcurrencyMissing : RecipeText.NetworkCapacityMissing).blocked());
     }
 
     private static RequirementTransaction rejected(ProcessResult result) {
@@ -74,7 +86,7 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
     }
 
     private static final RequirementThreading NETWORK = RequirementThreading.onOwner(
-        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.ROLLBACK);
+        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.COMPLETE, RequirementThreading.Step.ROLLBACK);
 
     @Override
     public RequirementThreading threading(NetworkRecipeWork.Binding payload, RecipeStage stage) {
@@ -111,9 +123,11 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
         private final NetworkRuntime.WorkPermit permit;
         @Nullable
         private final NetworkTeamBudget.Reservation receipt;
+        private final boolean occupying;
         private Resolution resolution = Resolution.REVERSIBLE;
 
-        private WorkTransaction(NetworkRuntime.WorkPermit permit, @Nullable NetworkTeamBudget.Reservation receipt) {
+        private WorkTransaction(NetworkRuntime.WorkPermit permit, @Nullable NetworkTeamBudget.Reservation receipt, boolean occupying) {
+            this.occupying = occupying;
             this.permit = permit;
             this.receipt = receipt;
         }
@@ -125,7 +139,7 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
 
         @Override
         public boolean prepareCommit() {
-            return receipt == null ? permit.authorized() : receipt.commit();
+            return receipt == null ? validateCommit() : receipt.commit();
         }
 
         @Override
@@ -134,11 +148,12 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
 
         @Override
         public boolean validateCommit() {
-            return permit.authorized();
+            return occupying ? permit.holdsAuthorizedLease() : permit.authorized();
         }
 
         @Override
         public void complete() {
+            if (receipt != null) permit.recordConsumption(receipt);
             resolution = Resolution.COMPLETED;
         }
 

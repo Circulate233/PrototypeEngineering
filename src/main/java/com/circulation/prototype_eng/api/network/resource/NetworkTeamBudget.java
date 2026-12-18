@@ -263,6 +263,14 @@ public final class NetworkTeamBudget implements AutoCloseable {
             return resources != null ? resources : Reference2DoubleMaps.singleton(single, amount);
         }
 
+        public void addResourcesTo(Reference2DoubleOpenHashMap<NetworkResourceType> totals) {
+            if (single != null) totals.addTo(single, amount);
+            else for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
+                var entry = it.next();
+                totals.addTo(entry.getKey(), entry.getDoubleValue());
+            }
+        }
+
         public State state() {
             issuingBook.ownerCheck.run();
             return state;

@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.container.ContainerMachine;
 import com.circulation.prototype_eng.container.MachineGuiInfo;
 import com.circulation.prototype_eng.container.MachineGuiSnapshot;
 import com.circulation.prototype_eng.localization.MachineGuiText;
+import com.circulation.prototype_eng.localization.NetworkCenterGuiText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
@@ -50,6 +51,8 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
     private MachineGuiSnapshot displayed = MachineGuiSnapshot.EMPTY;
     private long translationTime;
     private MachineGuiInfo laidOutInfo = MachineGuiInfo.EMPTY;
+    private int networkRows;
+    private @Nullable String networkBlock;
     private List<String> extraInfo = List.of();
     private int scrollIndex;
     private int requestedOffset = -1;
@@ -96,6 +99,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         boolean translated = current != translationTime;
         translationTime = current;
         updateMessages(translated);
+        if (translated) container.consumption.invalidateText();
         var info = container.guiInfo();
         if (translated || info != laidOutInfo) {
             var lines = info.lines();
@@ -114,7 +118,11 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         var snapshot = container.snapshot;
         int standard = 1 + (snapshot.formed() || snapshot.details().mismatchPosition() != null ? 1 : 0)
             + (snapshot.active() ? 2 : 0);
-        infoScrollbar.showRows(standard + extraInfo.size());
+        var blocked = NetworkCenterGuiText.blocked(container.networkState, container.networkRequired, snapshot.overallStatus());
+        networkBlock = blocked == null ? null : blocked.getLocal();
+        networkRows = !container.networkRequired && container.networkState == null ? 0
+            : container.networkName.isEmpty() ? 1 : 3 + container.consumption.rows().size();
+        infoScrollbar.showRows(standard + networkRows + extraInfo.size());
     }
 
     private void updateMessages(boolean translated) {
@@ -171,9 +179,10 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
                 String percent = entry.percent() + "%";
                 fontRenderer.drawString(percent, LIST_X + 85 - fontRenderer.getStringWidth(percent), top + 4, error ? 0xff5555 : 0x55ff55);
             }
-            String status = statuses[row];
+            boolean waiting = networkBlock != null && entry.status() == WorkSlotStatus.IDLE;
+            String status = waiting ? networkBlock : statuses[row];
             fontRenderer.drawString(fontRenderer.trimStringToWidth(status, 81), LIST_X + 4, top + 16,
-                error ? 0xff5555 : idle ? 0xaaaaaa : 0xffffff);
+                error || waiting ? 0xff5555 : idle ? 0xaaaaaa : 0xffffff);
         }
         GlStateManager.disableLighting();
         GlStateManager.disableDepth();
@@ -204,12 +213,27 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
         if (!snapshot.formed() && mismatch != null)
             drawInfoLabel(index++, MachineGuiText.StructureMismatch.getLocal(mismatch.getX(), mismatch.getY(), mismatch.getZ()), 0xff5555);
         if (snapshot.formed())
-            drawInfoLabel(index++, MachineGuiText.Status.getLocal((snapshot.active()
-                ? MachineGuiText.status(snapshot.overallStatus()) : MachineGuiText.Inactive).getLocal()), 0xe0e0e0);
+            drawInfoLabel(index++, MachineGuiText.Status.getLocal(machineStatus(snapshot)), 0xe0e0e0);
         if (snapshot.active()) {
             drawInfoLabel(index++, details.crossRecipe() ? MachineGuiText.Recipes.getLocal(details.running())
                 : MachineGuiText.Threads.getLocal(details.running(), details.threadLimit()), 0xe0e0e0);
             drawInfoLabel(index++, MachineGuiText.Parallelism.getLocal(details.usedParallelism(), details.parallelismLimit()), 0xe0e0e0);
+        }
+        if (networkRows != 0) {
+            var state = NetworkCenterGuiText.status(container.networkState);
+            if (container.networkName.isEmpty()) {
+                drawInfoLabel(index++, MachineGuiText.Network.getLocal(state.getLocal()), 0xff5555);
+            } else {
+                drawInfoLabel(index++, MachineGuiText.Network.getLocal(container.networkName), 0xe0e0e0);
+                drawInfoLabel(index++, MachineGuiText.NetworkLevel.getLocal(container.networkLevel), 0xe0e0e0);
+                drawInfoLabel(index++, MachineGuiText.NetworkConcurrency.getLocal(container.concurrencyUsed, container.concurrency),
+                    state == NetworkCenterGuiText.NoConcurrency ? 0xff5555 : 0xe0e0e0);
+                var resources = container.consumption.rows();
+                for (int i = 0; i < resources.size(); i++) {
+                    var row = resources.get(i);
+                    drawInfoLabel(index++, MachineGuiText.NetworkConsumption.getLocal(row.name(), row.capacityText()), 0xe0e0e0);
+                }
+            }
         }
         int first = infoScrollbar.getCurrentScroll();
         int end = Math.min(extraInfo.size(), first + INFO_VISIBLE_ROWS - index);
@@ -217,6 +241,12 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             int row = index + i - first;
             fontRenderer.drawString(extraInfo.get(i), INFO_X, INFO_Y + row * INFO_ROW_HEIGHT + 1, 0xe0e0e0);
         }
+    }
+
+    private String machineStatus(MachineGuiSnapshot snapshot) {
+        if (!snapshot.active()) return MachineGuiText.Inactive.getLocal();
+        if (networkBlock != null) return networkBlock;
+        return MachineGuiText.status(snapshot.overallStatus()).getLocal();
     }
 
     private void drawInfoLabel(int index, String text, int color) {
@@ -233,7 +263,7 @@ public final class GuiMachine extends AEBaseGui<ContainerMachine> {
             if (row < container.snapshot.entries().size()) {
                 var entry = container.snapshot.entries().get(row);
                 var lines = new ObjectArrayList<String>(3);
-                String reason = statuses[row];
+                String reason = networkBlock != null && entry.status() == WorkSlotStatus.IDLE ? networkBlock : statuses[row];
                 if (fontRenderer.getStringWidth(reason) > 81) lines.add(reason);
                 if (!entry.recipe().isEmpty()) lines.add(entry.recipe());
                 if (entry.parallelism() > 0) lines.add(MachineGuiText.RecipeParallelism.getLocal(entry.parallelism()));

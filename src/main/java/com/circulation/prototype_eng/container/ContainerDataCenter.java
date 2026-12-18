@@ -77,6 +77,8 @@ public final class ContainerDataCenter extends AEBaseContainer {
     public @Nullable DataCenterGuiText operationState;
     @GuiSync(14)
     public boolean transferPending;
+    @GuiSync(15)
+    public String networkName = "";
     private @Nullable DataCenterResearchSnapshot contents;
     private @Nullable ResearchItemDownloadPreview download;
     private @Nullable ResearchItemImportPreview imported;
@@ -238,6 +240,7 @@ public final class ContainerDataCenter extends AEBaseContainer {
     private void captureAccess() {
         var view = ServerResearch.dataCenterView((EntityPlayerMP) getPlayer(), host);
         if (view == null) {
+            networkName = "";
             canRemove = canTransfer = slotsEditable = false;
             return;
         }
@@ -253,6 +256,7 @@ public final class ContainerDataCenter extends AEBaseContainer {
             contents = next;
         }
         teamId = view.teamId();
+        networkName = view.visible() && !teamId.isEmpty() ? ServerResearch.teamTitle((EntityPlayerMP) getPlayer(), teamId) : "";
         level = next.level();
         capacity = next.capacity();
         state = view.state();

@@ -69,6 +69,7 @@ public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {
     private NetworkCenterGuiText knownStatus;
     private @Nullable DataCenterGuiText knownReason;
     private boolean removing, knownImportMode;
+    private String knownNetworkName;
     private String title, storedLabel, levelLabel, tierLabel, costLabel, inventoryLabel, removeHint;
     private String operationTitle, deniedText, emptyText;
     private String summary = "", statusLabel = "", selectedLabel = "", targetName = "", targetTier = "", cost = "", reason = "";
@@ -101,7 +102,7 @@ public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {
     @SuppressWarnings("DataFlowIssue")
     public void initGui() {
         super.initGui();
-        title = container.getGuiTitle().getFormattedText();
+        knownNetworkName = null;
         storedLabel = DataCenterGuiText.Stored.getLocal();
         levelLabel = DataCenterGuiText.Level.getLocal();
         tierLabel = DataCenterGuiText.ResearchTier.getLocal();
@@ -122,6 +123,11 @@ public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {
     @Override
     protected void updateBeforeRender() {
         super.updateBeforeRender();
+        if (!container.networkName.equals(knownNetworkName)) {
+            knownNetworkName = container.networkName;
+            title = container.getGuiTitle().getFormattedText();
+            if (!knownNetworkName.isEmpty()) title += " · " + knownNetworkName;
+        }
         boolean changedList = knownStored != container.stored;
         if (changedList) {
             knownStored = container.stored;
@@ -146,7 +152,7 @@ public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {
             knownCapacity = container.capacity;
             summary = DataCenterGuiText.Summary.getLocal(container.level, container.visible ? entries.size() : "?", container.capacity);
         }
-        var status = status();
+        var status = NetworkCenterGuiText.status(container.state);
         if (knownStatus != status) {
             knownStatus = status;
             statusLabel = status.getLocal();
@@ -210,20 +216,6 @@ public class GuiDataCenter extends AEBaseGui<ContainerDataCenter> {
     private void updateSelectedLabel() {
         selectedLabel = selectedIndex < 0 ? "" : DataCenterGuiText.Selected.getLocal(entries.get(selectedIndex).name,
             entries.get(selectedIndex).entry.level());
-    }
-
-    private NetworkCenterGuiText status() {
-        if (container.state == null) return NetworkCenterGuiText.NoState;
-        return switch (container.state) {
-            case ACTIVE_DATA_CENTER -> NetworkCenterGuiText.Active;
-            case UNFORMED -> NetworkCenterGuiText.Unformed;
-            case OWNER_TEAM_REJECTED -> NetworkCenterGuiText.TeamRejected;
-            case NO_ACTIVE_CENTER -> NetworkCenterGuiText.NoActiveCenter;
-            case CENTER_LEVEL_INSUFFICIENT -> NetworkCenterGuiText.LevelInsufficient;
-            case INSUFFICIENT_THREADS -> NetworkCenterGuiText.NoConcurrency;
-            case INSUFFICIENT_POWER -> NetworkCenterGuiText.NoPower;
-            default -> NetworkCenterGuiText.Standby;
-        };
     }
 
     private @Nullable DataCenterGuiText reason() {

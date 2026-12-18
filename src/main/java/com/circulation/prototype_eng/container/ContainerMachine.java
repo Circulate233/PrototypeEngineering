@@ -10,6 +10,11 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.machine.ControllerInventory;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.network.NetworkWorkState;
+import com.circulation.prototype_eng.integration.ftb.FtbOwnerTeamResolver;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
+import it.unimi.dsi.fastutil.shorts.ShortSet;
+import net.minecraft.inventory.IContainerListener;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -34,6 +39,22 @@ public final class ContainerMachine extends AEBaseContainer {
     public int availableInventorySlots;
     @GuiSync(2)
     private MachineGuiInfo guiInfo = MachineGuiInfo.EMPTY;
+    @GuiSync(3)
+    public String networkName = "";
+    @GuiSync(4)
+    public @Nullable NetworkWorkState networkState;
+    @GuiSync(5)
+    public int networkLevel;
+    @GuiSync(6)
+    public long concurrency;
+    @GuiSync(7)
+    public int concurrencyUsed;
+    @GuiSync(8)
+    public NetworkCenterResourcePacket consumptionUpdate = NetworkCenterResourcePacket.EMPTY;
+    @GuiSync(9)
+    public boolean networkRequired;
+    public final NetworkCenterResourceView consumption = new NetworkCenterResourceView();
+    private final NetworkCenterDisplay consumptionDisplay = new NetworkCenterDisplay();
     private int requestedOffset;
     private int visibleRows = MachineGuiSnapshot.MAX_ROWS;
     private final MachineGuiSnapshot.Capture display = new MachineGuiSnapshot.Capture();
@@ -150,7 +171,7 @@ public final class ContainerMachine extends AEBaseContainer {
     public void broadcastChanges() {
         if (isServerSide() && !captureQueued && canInteractWith(getPlayer())) {
             captureQueued = true;
-            tile.readGuiAtBoundary(displayRead);
+            tile.readDisplayAtBoundary(displayRead);
         }
         super.broadcastChanges();
     }
@@ -168,10 +189,38 @@ public final class ContainerMachine extends AEBaseContainer {
             } else {
                 snapshot = display.read(machine, requestedOffset, visibleRows);
             }
+            captureNetwork(machine);
             captureInfo(machine);
+            if (machine != null && machine.networkDevice() != null) super.broadcastChanges();
         } finally {
             captureQueued = false;
         }
+    }
+
+    private void captureNetwork(@Nullable MachineInstance machine) {
+        var device = machine == null ? null : machine.networkDevice();
+        var view = device == null ? null : device.view();
+        networkRequired = machine != null && machine.requiresNetwork();
+        var team = view == null ? null : view.team();
+        networkName = FtbOwnerTeamResolver.networkName(getPlayer().world.getMinecraftServer(), view);
+        networkState = view == null ? null : view.displayState(networkRequired);
+        networkLevel = team == null ? 0 : team.centerLevel();
+        concurrency = team == null ? 0 : team.concurrencyPerTick();
+        concurrencyUsed = team == null ? 0 : view.usedConcurrency();
+        var update = consumptionDisplay.capture(view == null ? Reference2DoubleMaps.emptyMap() : view.consumption(), _ -> 0);
+        if (update != null) consumptionUpdate = update;
+    }
+
+    @Override
+    public void addListener(IContainerListener listener) {
+        consumptionUpdate = consumptionDisplay.fullPacket();
+        super.addListener(listener);
+    }
+
+    @Override
+    public void onServerDataSync(ShortSet updatedFields) {
+        if (updatedFields.contains((short) 8)) consumption.receive(consumptionUpdate);
+        super.onServerDataSync(updatedFields);
     }
 
     private void captureInfo(@Nullable MachineInstance machine) {

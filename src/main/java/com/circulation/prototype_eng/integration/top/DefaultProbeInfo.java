@@ -19,11 +19,14 @@ import com.circulation.prototype_eng.api.machine.workslot.WorkSlotStatus;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.container.MachineGuiSnapshot;
+import com.circulation.prototype_eng.integration.ftb.FtbOwnerTeamResolver;
+import com.circulation.prototype_eng.localization.NetworkCenterGuiText;
 import com.circulation.prototype_eng.localization.GuiText;
 import com.circulation.prototype_eng.localization.MachineGuiText;
 import com.circulation.prototype_eng.localization.ProbeText;
 import com.circulation.prototype_eng.storage.MEPatternAssemblyBlockEntity;
 import com.circulation.prototype_eng.storage.MEResourceHatchBlockEntity;
+import com.feed_the_beast.ftblib.lib.data.Universe;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -108,8 +111,7 @@ public final class DefaultProbeInfo {
             var mismatch = lifecycle == null ? null : lifecycle.structureMismatchPosition();
             if (!host.formed() && mismatch != null)
                 label(rows, ProbeText.StructureMismatch, mismatch.getX() + ", " + mismatch.getY() + ", " + mismatch.getZ());
-            var owner = owner(machine, player);
-            if (owner != null) line(rows, key(ProbeText.Owner), literal(": "), owner);
+            owner(rows, machine, player);
         }
         if (machine == null || !machine.active()) {
             line(rows, key(host.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed));
@@ -119,7 +121,12 @@ public final class DefaultProbeInfo {
         var snapshot = MachineGuiSnapshot.capture(machine, 0, MAX_ROWS);
         line(rows, key(snapshot.formed() ? MachineGuiText.Formed : MachineGuiText.NotFormed));
         if (!snapshot.formed()) return;
-        line(rows, key(snapshot.details().processing() ? status(snapshot.overallStatus()) : MachineGuiText.Inactive));
+        var device = machine.networkDevice();
+        var view = device == null ? null : device.view();
+        boolean required = machine.requiresNetwork();
+        var blocked = NetworkCenterGuiText.blocked(view == null ? null : view.displayState(required), required, snapshot.overallStatus());
+        line(rows, key(!snapshot.details().processing() ? MachineGuiText.Inactive
+            : blocked != null ? blocked : status(snapshot.overallStatus())));
         label(rows, ProbeText.CallbackTime, String.format(Locale.ROOT, "%.2f µs", machine.timing().callbacks.meanMicros()));
         label(rows, ProbeText.SearchTime, String.format(Locale.ROOT, "%.2f µs", machine.timing().searches.meanMicros()));
         var consumed = BigInteger.ZERO;
@@ -136,7 +143,7 @@ public final class DefaultProbeInfo {
         if (consumed.signum() != 0) label(rows, ProbeText.EnergyConsumed, consumed + " FE/t");
         if (produced.signum() != 0) label(rows, ProbeText.EnergyGenerated, produced + " FE/t");
         if (snapshot.details().crossRecipe()) {
-            label(rows, ProbeText.Processes, Integer.toString(snapshot.details().running()));
+            label(rows, ProbeText.Threads, Integer.toString(snapshot.details().running()));
         } else {
             label(rows, ProbeText.Threads, snapshot.details().running() + " / " + snapshot.details().threadLimit());
         }
@@ -152,7 +159,8 @@ public final class DefaultProbeInfo {
             var entry = snapshot.entries().get(index);
             boolean failed = entry.status() == WorkSlotStatus.BLOCKED || entry.status() == WorkSlotStatus.FAILED;
             var color = failed ? TextFormatting.RED : TextFormatting.GREEN;
-            line(rows, key(entry.name()), literal(": " + color), key(status(entry.status())));
+            var reason = blocked != null && entry.status() == WorkSlotStatus.IDLE ? blocked : status(entry.status());
+            line(rows, key(entry.name()), literal(": " + (reason == blocked ? TextFormatting.RED : color)), key(reason));
             if (!entry.recipe().isEmpty()) {
                 var time = timing.get(index);
                 String value = ControllerConfig.probeDecimalProgress() && time.duration() >= 1200
@@ -190,20 +198,30 @@ public final class DefaultProbeInfo {
     }
 
     @SuppressWarnings("resource") // Ownership retains the registration; probe reads must not close it.
-    private static @Nullable NBTTagCompound owner(MachineInstance machine, EntityPlayer player) {
+    private static void owner(NBTTagList rows, MachineInstance machine, EntityPlayer player) {
         var bindings = machine.components().orderedBindings();
         for (int index = 0; index < bindings.size(); index++) {
             if (!(bindings.get(index).component() instanceof MachineOwnership ownership) || ownership.registration() == null)
                 continue;
             var owner = ownership.identity().ownerId();
-            if (owner.equals(player.getUniqueID())) return key(ProbeText.OwnerSelf);
             var server = player.world.getMinecraftServer();
+            if (Universe.loaded() && Universe.get().server == server) {
+                var member = Universe.get().getPlayer(owner);
+                if (member != null) {
+                    var team = FtbOwnerTeamResolver.namedTeam(member);
+                    if (team != null) {
+                        line(rows, key(ProbeText.OwnerTeam), literal(team.getTitle().getUnformattedText()));
+                        return;
+                    }
+                    line(rows, key(ProbeText.OwnerPlayer), literal(member.getName()));
+                    return;
+                }
+            }
             var online = server == null ? null : server.getPlayerList().getPlayerByUUID(owner);
-            if (online != null) return literal(online.getName());
-            var profile = server == null ? null : server.getPlayerProfileCache().getProfileByUUID(owner);
-            return literal(profile == null ? owner.toString() : profile.getName());
+            var profile = server == null || online != null ? null : server.getPlayerProfileCache().getProfileByUUID(owner);
+            line(rows, key(ProbeText.OwnerPlayer), literal(online != null ? online.getName() : profile != null ? profile.getName() : owner.toString()));
+            return;
         }
-        return null;
     }
 
     private static LocalizationEnum status(WorkSlotStatus status) {

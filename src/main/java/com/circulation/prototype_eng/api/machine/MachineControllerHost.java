@@ -72,6 +72,13 @@ public interface MachineControllerHost {
      */
     void readGuiAtBoundary(Runnable read);
 
+    /** Network balances exist only between scheduler completion and the end of the server tick. */
+    default void readDisplayAtBoundary(Runnable read) {
+        var machine = machine();
+        var device = machine == null ? null : machine.networkDevice();
+        if (device == null || !device.readDisplayAtEndTick(read)) readGuiAtBoundary(read);
+    }
+
     /**
      * Relative transforms use the orientation current at the host's ownership boundary.
      */

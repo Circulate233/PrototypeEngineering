@@ -93,7 +93,7 @@ public final class PrototypeProbeInfoProvider implements TooltipProvider {
             var pending = request;
             pending.queued = true;
             try {
-                host.readGuiAtBoundary(() -> {
+                host.readDisplayAtBoundary(() -> {
                     try {
                         if (REQUESTS.get(id) != pending || !player.isEntityAlive() || player.world != world || tile.isInvalid()
                             || player.isSneaking() != pending.sneaking || !world.isBlockLoaded(tile.getPos())
