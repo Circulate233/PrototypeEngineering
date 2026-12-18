@@ -452,6 +452,35 @@ class JeiRecipeIntegrationTest {
     }
 
     @Test
+    void onlyPaginatedRecipesContributeFooterSpaceToTheCategoryHeight() {
+        var inputs = new ObjectArrayList<GenericStack>();
+        for (int i = 0; i <= RecipePanelLayout.RESOURCE_CAPACITY; i++) inputs.add(stack(ITEM, "slot" + i, 1));
+        var paginated = recipe("paginated", inputs, List.of());
+        var tall = recipe("tall", List.of(inputs.getFirst()), List.of());
+        var displays = new RecipeJeiDisplays();
+        displays.register(RecipeRequirements.RESOURCES, (recipe, requirement, builder) -> {
+            for (var stack : requirement.payload().inputs()) builder.resource(stack, JeiRecipeDisplay.Role.INPUT);
+            if (recipe == tall) builder.information(JeiRecipeDisplay.Text.of(JeiText.CustomRequirement, "long"));
+        });
+        displays.freeze();
+        var font = new RecipeInformationLayout.Font(9, (text, _) ->
+            text.arguments().contains("long") ? java.util.Collections.nCopies(12, "line") : List.of("duration"));
+        var helper = new JeiTestViews.Helper();
+        var options = JeiRenderOptions.defaults();
+        var onlyTall = new AutoLayoutRecipePage(pool("tall_only", tall), helper, displays, options, font);
+        var onlyPaged = new AutoLayoutRecipePage(pool("paged_only", paginated), helper, displays, options, font);
+        var both = new AutoLayoutRecipePage(pool("both", paginated, tall), helper, displays, options, font);
+        int height = onlyTall.getBackground().getHeight();
+        assertTrue(height > onlyPaged.getBackground().getHeight());
+        assertEquals(height, both.getBackground().getHeight());
+        var pages = both.createRecipe(paginated, displays.describe(paginated), ingredients(displays.describe(paginated)));
+        var single = both.createRecipe(tall, displays.describe(tall), ingredients(displays.describe(tall)));
+        assertEquals(height, both.getBackground().getHeight());
+        assertTrue(pages.handleMouseScroll(1, height - 1, -1));
+        assertFalse(single.handleMouseScroll(1, height - 1, -1));
+    }
+
+    @Test
     void singleInputPageKeepsItsInputWhileReplacingNativeOutputSlotsAndAcceptsPreparedDefinitions() {
         var input = stack(ITEM, "single_input", 5);
         var outputs = new ObjectArrayList<GenericStack>();

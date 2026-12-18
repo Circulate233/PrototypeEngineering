@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -236,6 +237,52 @@ class JeiCandidateDisplayTest {
         for (var row : expanded.inputs(0)) {
             assertEquals(Long.MAX_VALUE, row.stack().amount());
         }
+    }
+
+    @Test
+    void cyclingCandidatesUseTheSameHeightAsOneItemAndExpandOnlyWhenTheConverterRequiresIt() {
+        var material = stack("material", 32);
+        var catalyst = stack("catalyst", 1);
+        var product = stack("product", 1);
+        var id = new ResourceLocation("jei_test", "positioned");
+        var recipe = new MachineRecipe(id, 20, List.of(RecipeRequirements.RESOURCES.requirement(id,
+            new ResourceRequirement(List.of(material, catalyst), List.of(product)))));
+        var pool = new DefaultRecipePool(id, "pool.title", List.of(recipe));
+        var helper = new JeiTestViews.Helper();
+        var plain = new RecipeJeiDisplays();
+        plain.freeze();
+        var reference = new AutoLayoutRecipePage(pool, helper, plain, ALTERNATIVES, JeiTestViews.FONT);
+        var expectedHeight = reference.getBackground().getHeight();
+        var descriptions = new RecipeJeiDisplays();
+        descriptions.register(RecipeRequirements.RESOURCES, (_, _, builder) -> {
+            var group = builder.candidates(new JeiRecipeDisplay.CandidateGroup("ore"));
+            for (int i = 0; i < RecipePanelLayout.RESOURCE_CAPACITY + 3; i++)
+                group.resource(stack("ore_" + i, 32), JeiRecipeDisplay.Role.INPUT);
+            builder.resource(catalyst, JeiRecipeDisplay.Role.INPUT);
+            builder.resource(product, JeiRecipeDisplay.Role.OUTPUT);
+        });
+        descriptions.freeze();
+        var display = descriptions.describe(recipe);
+        var page = new AutoLayoutRecipePage(pool, helper, descriptions, ALTERNATIVES, JeiTestViews.FONT);
+        assertEquals(expectedHeight, page.getBackground().getHeight());
+        var wrapper = page.createRecipe(recipe, display, ingredients(display));
+        var layout = new JeiTestViews.Layout();
+        page.setRecipe(layout, wrapper, new JeiTestViews.Ingredients());
+        assertEquals(reference.inputLayout(), page.inputLayout());
+        assertEquals(expectedHeight, page.getBackground().getHeight());
+        assertEquals(RecipePanelLayout.RESOURCE_CAPACITY + 3, layout.group(INGREDIENT).values.get(0).size());
+        assertFalse(wrapper.handleMouseScroll(1, expectedHeight - 1, -1));
+
+        var expanded = new AutoLayoutRecipePage(pool, helper, descriptions,
+            new JeiRenderOptions(true, JeiRenderOptions.CandidateMode.EXPANDED, 0), JeiTestViews.FONT);
+        var update = Objects.requireNonNull(page.prepareUpdate(pool, descriptions.capture(pool.recipes())));
+        var unsupported = new JeiRecipeIngredients(display, List.of(), List.of(), new JeiQueryIdentityIndex());
+        var expandedWrapper = update.createRecipe(recipe, display, unsupported);
+        assertEquals(expectedHeight, page.getBackground().getHeight());
+        update.apply();
+        assertTrue(page.getBackground().getHeight() > expectedHeight);
+        assertEquals(expanded.getBackground().getHeight(), page.getBackground().getHeight());
+        assertTrue(expandedWrapper.handleMouseScroll(1, page.getBackground().getHeight() - 1, -1));
     }
 
     @Test

@@ -104,6 +104,10 @@ public class RecipePanelLayout {
         return count / capacity + (count % capacity == 0 ? 0 : 1);
     }
 
+    static int declaredSlots(JeiRecipeDisplay display, JeiRecipeDisplay.Role role, JeiRenderOptions options) {
+        return countSlots(display, role, options, Integer.MAX_VALUE, false);
+    }
+
     /**
      * Safe pool-wide upper bound before exact converters are available during category registration.
      */
@@ -113,18 +117,24 @@ public class RecipePanelLayout {
     }
 
     public static int maximumSlots(JeiRecipeDisplay display, JeiRecipeDisplay.Role role, JeiRenderOptions options, int capacity) {
+        return countSlots(display, role, options, capacity, true);
+    }
+
+    private static int countSlots(JeiRecipeDisplay display, JeiRecipeDisplay.Role role, JeiRenderOptions options,
+                                  int capacity, boolean upperBound) {
         long count = 0;
         ReferenceOpenHashSet<JeiRecipeDisplay.CandidateGroup> seen = null;
-        var elements4 = display.resources();
-        for (int index4 = 0; index4 < elements4.size(); index4++) {
-            var row = elements4.get(index4);
+        var rows = display.resources();
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
             if (row.role() != role) continue;
-            count++;
             var group = row.candidates();
-            if (options.candidates() == JeiRenderOptions.CandidateMode.ALTERNATIVES && group != null && group.alternativeSlots() > 1) {
+            if (options.candidates() == JeiRenderOptions.CandidateMode.ALTERNATIVES && group != null
+                && (!upperBound || group.alternativeSlots() > 1)) {
                 if (seen == null) seen = new ReferenceOpenHashSet<>(1);
-                if (seen.add(group)) count += group.alternativeSlots() - 1L;
-            }
+                if (seen.add(group)) count += group.alternativeSlots();
+                else if (upperBound) count++;
+            } else count++;
         }
         return (int) Math.min(count, capacity);
     }
