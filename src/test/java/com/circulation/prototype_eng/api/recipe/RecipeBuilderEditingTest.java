@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling;
@@ -120,6 +121,42 @@ class RecipeBuilderEditingTest {
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation("recipe_editing_test", path);
+    }
+
+    @Test
+    void retainedListAllowsInterleavedEditsWithoutChangingPreviouslyReadDeclarations() {
+        var builder = new RecipeBuilder(id("interleaved"), 2);
+        var live = builder.requirements();
+        var io = id("io");
+        var other = id("other");
+        builder.addInput(io, stack(MATERIAL, 1)).addOutput(other, stack(PRODUCT, 2));
+        var first = live.getFirst();
+        live.addFirst(RecipeRequirements.ENERGY.requirement(id("power"), new EnergyRequirement(1, 0, 0, 0, false)));
+        builder.addInput(io, stack(ALTERNATE, 3)).addOutput(other, stack(BYPRODUCT, 4));
+        assertEquals(List.of(stack(MATERIAL, 1)), ((ResourceRequirement) first.payload()).inputs());
+        assertEquals(List.of(stack(MATERIAL, 1), stack(ALTERNATE, 3)), builder.resources(io).inputs());
+        assertEquals(List.of(stack(PRODUCT, 2), stack(BYPRODUCT, 4)), ((ResourceRequirement) live.removeLast().payload()).outputs());
+        live.set(1, first);
+        builder.addOutput(io, stack(PRODUCT, 1));
+        var recipe = builder.build();
+        live.clear();
+        assertEquals(2, recipe.orderedRequirements().size());
+        assertEquals(List.of(stack(MATERIAL, 1)), resources(recipe, io).inputs());
+        assertEquals(List.of(stack(PRODUCT, 1)), resources(recipe, io).outputs());
+    }
+
+    @Test
+    void derivingUnderAnotherIdRetainsBothKindsOfCallbacksAndIndependentInputs() {
+        var io = id("io");
+        var source = new RecipeBuilder(id("original"), 4).addInput(io, stack(MATERIAL, 1))
+            .onEvent(RecipeCheckEvent.class, _ -> ProcessResult.SUCCESS)
+            .onResults((_, _, outputs) -> outputs.add(stack(PRODUCT, 2))).build();
+        var derived = RecipeBuilder.from(source, id("derived")).addInput(io, stack(ALTERNATE, 2)).build();
+        assertEquals(id("derived"), derived.id());
+        assertSame(source.events().getFirst(), derived.events().getFirst());
+        assertSame(source.resultEvents().getFirst(), derived.resultEvents().getFirst());
+        assertEquals(1, resources(source, io).inputs().size());
+        assertEquals(2, resources(derived, io).inputs().size());
     }
 
     @Test

@@ -28,9 +28,11 @@ import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.AbstractList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.RandomAccess;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -43,8 +45,8 @@ public final class RecipeBuilder {
     private final ResourceLocation id;
     private final List<RecipeResultEvent> resultEvents = new ObjectArrayList<>();
     private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
-    private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
-    private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>();
+    private final Declarations requirements = new Declarations();
+    private final ObjectLinkedOpenHashSet<ResourceLocation> groups = new ObjectLinkedOpenHashSet<>(1);
     private int durationTicks;
     private int maxConcurrentThreads = Integer.MAX_VALUE;
     private RecipeParallelismSelection parallelismSelection = RecipeParallelismSelection.NONE;
@@ -55,9 +57,14 @@ public final class RecipeBuilder {
     }
 
     public static RecipeBuilder from(MachineRecipe recipe) {
-        var builder = new RecipeBuilder(recipe.id(), recipe.durationTicks()).requirements(recipe.orderedRequirements())
-                                                                            .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
-                                                                            .parallelismSelection(recipe.parallelismSelection());
+        return from(recipe, recipe.id());
+    }
+
+    public static RecipeBuilder from(MachineRecipe recipe, ResourceLocation id) {
+        var builder = new RecipeBuilder(id, recipe.durationTicks())
+            .recipeGroups(recipe.recipeGroups()).maxConcurrentThreads(recipe.maxConcurrentThreads())
+            .parallelismSelection(recipe.parallelismSelection());
+        builder.requirements.entries.addAll(recipe.orderedRequirements());
         builder.resultEvents.addAll(recipe.resultEvents());
         builder.events.addAll(recipe.events());
         return builder;
@@ -99,12 +106,6 @@ public final class RecipeBuilder {
                                                      List<DynamicInputGroup> dynamicInputs) {
         return new ResourceRequirement(inputs, inputsPerTick, outputsPerTick, outputs, base.voidExcessOutputs(), base.chance(),
             randomOutputs, fuzzyInputs, dynamicInputs, base.inputAllocation());
-    }
-
-    private static <T> List<T> appended(List<T> values, T value) {
-        var updated = new ObjectArrayList<>(values);
-        updated.add(value);
-        return updated;
     }
 
     private static <T> List<T> without(List<T> values, int index) {
@@ -175,34 +176,52 @@ public final class RecipeBuilder {
     }
 
     public RecipeBuilder addInput(ResourceLocation requirementId, GenericStack input) {
-        Objects.requireNonNull(input, "Recipe input");
-        return editResources(requirementId, true, base -> copyResources(base, appended(base.inputs(), input), base.inputsPerTick(),
-            base.outputsPerTick(), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+        var draft = resourceDraft(requirementId, input);
+        draft.inputs = append(draft.inputs, draft.base.inputs(), input);
+        return this;
     }
 
     public RecipeBuilder addOutput(ResourceLocation requirementId, GenericStack output) {
-        Objects.requireNonNull(output, "Recipe output");
-        return editResources(requirementId, true, base -> copyResources(base, base.inputs(), base.inputsPerTick(),
-            base.outputsPerTick(), appended(base.outputs(), output), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+        var draft = resourceDraft(requirementId, output);
+        draft.outputs = append(draft.outputs, draft.base.outputs(), output);
+        return this;
     }
 
     public RecipeBuilder addInputPerTick(ResourceLocation requirementId, GenericStack input) {
-        Objects.requireNonNull(input, "Recipe input");
-        return editResources(requirementId, true, base -> copyResources(base, base.inputs(), appended(base.inputsPerTick(), input),
-            base.outputsPerTick(), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+        var draft = resourceDraft(requirementId, input);
+        draft.tickInputs = append(draft.tickInputs, draft.base.inputsPerTick(), input);
+        return this;
     }
 
     public RecipeBuilder addOutputPerTick(ResourceLocation requirementId, GenericStack output) {
-        Objects.requireNonNull(output, "Recipe output");
-        return editResources(requirementId, true, base -> copyResources(base, base.inputs(), base.inputsPerTick(),
-            appended(base.outputsPerTick(), output), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+        var draft = resourceDraft(requirementId, output);
+        draft.tickOutputs = append(draft.tickOutputs, draft.base.outputsPerTick(), output);
+        return this;
+    }
+
+    private static List<GenericStack> append(@Nullable List<GenericStack> pending, List<GenericStack> original, GenericStack stack) {
+        if (pending == null) {
+            pending = new ObjectArrayList<>(original.size() + 1);
+            if (!original.isEmpty()) pending.addAll(original);
+        }
+        pending.add(stack);
+        return pending;
+    }
+
+    private ResourceDraft resourceDraft(ResourceLocation id, GenericStack stack) {
+        if (stack.amount() <= 0) throw new IllegalArgumentException("Resource requirements need positive quantities");
+        int index = findIndex(id);
+        if (index >= 0 && requirements.entries.get(index) instanceof ResourceDraft draft) return draft;
+        var draft = new ResourceDraft(id, index < 0 ? ResourceDraft.EMPTY : resource(requirements.get(index)));
+        requirements.putDraft(index, draft);
+        return draft;
     }
 
     /**
      * START slots are ordered as fixed inputs, fuzzy groups, then dynamic groups.
      */
     public RecipeBuilder removeInput(ResourceLocation requirementId, int index) {
-        return editResources(requirementId, false, base -> {
+        return editResources(requirementId, base -> {
             if (index < base.inputs().size())
                 return copyResources(base, without(base.inputs(), index), base.inputsPerTick(), base.outputsPerTick(), base.outputs(),
                     base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs());
@@ -219,7 +238,7 @@ public final class RecipeBuilder {
      * END slots are ordered as fixed outputs followed by weighted output candidates.
      */
     public RecipeBuilder removeOutput(ResourceLocation requirementId, int index) {
-        return editResources(requirementId, false, base -> {
+        return editResources(requirementId, base -> {
             if (index < base.outputs().size())
                 return copyResources(base, base.inputs(), base.inputsPerTick(), base.outputsPerTick(), without(base.outputs(), index),
                     base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs());
@@ -232,21 +251,21 @@ public final class RecipeBuilder {
     }
 
     public RecipeBuilder removeInputPerTick(ResourceLocation requirementId, int index) {
-        return editResources(requirementId, false, base -> copyResources(base, base.inputs(), without(base.inputsPerTick(), index),
+        return editResources(requirementId, base -> copyResources(base, base.inputs(), without(base.inputsPerTick(), index),
             base.outputsPerTick(), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
     }
 
     public RecipeBuilder removeOutputPerTick(ResourceLocation requirementId, int index) {
-        return editResources(requirementId, false, base -> copyResources(base, base.inputs(), base.inputsPerTick(),
+        return editResources(requirementId, base -> copyResources(base, base.inputs(), base.inputsPerTick(),
             without(base.outputsPerTick(), index), base.outputs(), base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
     }
 
     public RecipeBuilder clearInputs(ResourceLocation requirementId) {
-        return editResources(requirementId, false, RecipeBuilder::withoutInputs);
+        return editResources(requirementId, RecipeBuilder::withoutInputs);
     }
 
     public RecipeBuilder clearOutputs(ResourceLocation requirementId) {
-        return editResources(requirementId, false, RecipeBuilder::withoutOutputs);
+        return editResources(requirementId, RecipeBuilder::withoutOutputs);
     }
 
     /**
@@ -290,6 +309,10 @@ public final class RecipeBuilder {
     private RecipeBuilder editNetwork(Consumer<NetworkWorkRequirements.Builder> edit) {
         var key = RecipeRequirements.NETWORK.id();
         int index = findIndex(key);
+        if (index >= 0 && requirements.entries.get(index) instanceof NetworkDraft draft) {
+            edit.accept(draft.builder);
+            return this;
+        }
         var builder = NetworkWorkRequirements.builder();
         if (index >= 0) {
             var previous = requirements.get(index);
@@ -298,16 +321,14 @@ public final class RecipeBuilder {
             builder.addAll(((NetworkRecipeWork.Binding) previous.payload()).requirements());
         }
         edit.accept(builder);
-        var updated = NetworkRecipeWork.requirement(key, builder.build());
-        if (index < 0) requirements.add(updated);
-        else requirements.set(index, updated);
+        requirements.putDraft(index, new NetworkDraft(key, builder));
         return this;
     }
 
     private int findIndex(ResourceLocation requirementId) {
         Objects.requireNonNull(requirementId, "Recipe requirement identity");
         for (int i = 0; i < requirements.size(); i++)
-            if (requirements.get(i).id().equals(requirementId)) return i;
+            if (requirements.idAt(i).equals(requirementId)) return i;
         return -1;
     }
 
@@ -317,12 +338,10 @@ public final class RecipeBuilder {
         return index;
     }
 
-    private RecipeBuilder editResources(ResourceLocation requirementId, boolean create, UnaryOperator<ResourceRequirement> editor) {
-        int index = create ? findIndex(requirementId) : requiredIndex(requirementId);
-        var base = index < 0 ? new ResourceRequirement(List.of(), List.of()) : resource(requirements.get(index));
-        var replacement = RecipeRequirements.RESOURCES.requirement(requirementId, editor.apply(base));
-        if (index < 0) requirements.add(replacement);
-        else requirements.set(index, replacement);
+    private RecipeBuilder editResources(ResourceLocation requirementId, UnaryOperator<ResourceRequirement> editor) {
+        int index = requiredIndex(requirementId);
+        var base = resource(requirements.get(index));
+        requirements.set(index, RecipeRequirements.RESOURCES.requirement(requirementId, editor.apply(base)));
         return this;
     }
 
@@ -391,10 +410,6 @@ public final class RecipeBuilder {
         return this;
     }
 
-    void addEventBinding(RecipeEventBinding<?> binding) {
-        events.add(binding);
-    }
-
     public RecipeBuilder event(ResourceLocation eventId, RecipeStage stage, RecipeEventHandler handler) {
         return addRequirement(RecipeRequirements.EVENTS.requirement(eventId, new RecipeEventRequirement(stage, handler)));
     }
@@ -432,7 +447,104 @@ public final class RecipeBuilder {
     }
 
     public MachineRecipe build() {
-        return new MachineRecipe(id, durationTicks, new ObjectArrayList<>(requirements),
-            new ObjectArrayList<>(groups), maxConcurrentThreads, parallelismSelection, resultEvents, events);
+        return new MachineRecipe(id, durationTicks, requirements, groups, maxConcurrentThreads, parallelismSelection, resultEvents, events);
+    }
+
+    private interface Draft {
+        ResourceLocation id();
+
+        RecipeRequirement<?> finish();
+    }
+
+    private record NetworkDraft(ResourceLocation id, NetworkWorkRequirements.Builder builder) implements Draft {
+        @Override
+        public RecipeRequirement<?> finish() {
+            return NetworkRecipeWork.requirement(id, builder.build());
+        }
+    }
+
+    private static final class ResourceDraft implements Draft {
+        private static final ResourceRequirement EMPTY = new ResourceRequirement(List.of(), List.of());
+        private final ResourceLocation id;
+        private final ResourceRequirement base;
+        private List<GenericStack> inputs, tickInputs, tickOutputs, outputs;
+
+        private ResourceDraft(ResourceLocation id, ResourceRequirement base) {
+            this.id = id;
+            this.base = base;
+        }
+
+        @Override
+        public ResourceLocation id() {
+            return id;
+        }
+
+        @Override
+        public RecipeRequirement<?> finish() {
+            return RecipeRequirements.RESOURCES.requirement(id, copyResources(base,
+                inputs == null ? base.inputs() : inputs, tickInputs == null ? base.inputsPerTick() : tickInputs,
+                tickOutputs == null ? base.outputsPerTick() : tickOutputs, outputs == null ? base.outputs() : outputs,
+                base.randomOutputs(), base.fuzzyInputs(), base.dynamicInputs()));
+        }
+    }
+
+    /** A retained public list stays live. Reading a draft seals only that entry for subsequent edits. */
+    private static final class Declarations extends AbstractList<RecipeRequirement<?>> implements RandomAccess {
+        private final ObjectArrayList<Object> entries = new ObjectArrayList<>();
+
+        ResourceLocation idAt(int index) {
+            var entry = entries.get(index);
+            return entry instanceof Draft draft ? draft.id() : ((RecipeRequirement<?>) entry).id();
+        }
+
+        void putDraft(int index, Draft draft) {
+            if (index < 0) {
+                entries.add(draft);
+                modCount++;
+            } else entries.set(index, draft);
+        }
+
+        @Override
+        public RecipeRequirement<?> get(int index) {
+            var entry = entries.get(index);
+            if (entry instanceof Draft draft) {
+                var sealed = draft.finish();
+                entries.set(index, sealed);
+                return sealed;
+            }
+            return (RecipeRequirement<?>) entry;
+        }
+
+        @Override
+        public int size() {
+            return entries.size();
+        }
+
+        @Override
+        public void add(int index, RecipeRequirement<?> value) {
+            entries.add(index, value);
+            modCount++;
+        }
+
+        @Override
+        public RecipeRequirement<?> set(int index, RecipeRequirement<?> value) {
+            var previous = get(index);
+            entries.set(index, value);
+            return previous;
+        }
+
+        @Override
+        public RecipeRequirement<?> remove(int index) {
+            var previous = get(index);
+            entries.remove(index);
+            modCount++;
+            return previous;
+        }
+
+        @Override
+        public void clear() {
+            entries.clear();
+            modCount++;
+        }
     }
 }

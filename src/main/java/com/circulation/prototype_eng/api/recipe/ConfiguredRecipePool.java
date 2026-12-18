@@ -7,8 +7,8 @@ import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCandidateIndex;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
@@ -107,12 +107,17 @@ public final class ConfiguredRecipePool implements RecipePool {
     }
 
     private MachineRecipe withoutAdditions(MachineRecipe recipe) {
-        var retained = new ObjectArrayList<RecipeRequirement<?>>(recipe.orderedRequirements().size());
-        for (var requirement : recipe.orderedRequirements()) {
-            if (!additions.contains(requirement)) retained.add(requirement);
-        }
-        return retained.size() == recipe.orderedRequirements().size() ? recipe
-            : RecipeBuilder.from(recipe).requirements(retained).build();
+        var requirements = recipe.orderedRequirements();
+        if (additions.isEmpty() || !hasAdditions(recipe)) return recipe;
+        var retained = new ObjectArrayList<RecipeRequirement<?>>(requirements.size());
+        for (var requirement : requirements) if (!additions.contains(requirement)) retained.add(requirement);
+        return new MachineRecipe(recipe.id(), recipe.durationTicks(), retained, recipe.recipeGroups(), recipe.maxConcurrentThreads(),
+            recipe.parallelismSelection(), recipe.resultEvents(), recipe.events());
+    }
+
+    private boolean hasAdditions(MachineRecipe recipe) {
+        for (var addition : additions) if (recipe.orderedRequirements().contains(addition)) return true;
+        return false;
     }
 
     private State data() {
@@ -124,7 +129,7 @@ public final class ConfiguredRecipePool implements RecipePool {
             var raw = source.recipes();
             var prepared = new ObjectArrayList<MachineRecipe>(raw.size());
             for (int i = 0; i < raw.size(); i++) prepared.add(configuration.apply(raw.get(i), additions));
-            current = new State(source, raw, prepared, source.machines());
+            current = new State(source, raw, prepared, source.machines(), index(raw));
             state = current;
             return current;
         }
@@ -166,48 +171,51 @@ public final class ConfiguredRecipePool implements RecipePool {
 
     @Override
     public ConfiguredRecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
-        var raw = new ObjectArrayList<MachineRecipe>(recipes.size());
+        var previous = state;
+        var positions = previous != null && previous.recipes.size() == recipes.size() ? previous.positions : null;
+        List<MachineRecipe> raw = additions.isEmpty() ? recipes : new ObjectArrayList<>(recipes.size());
         for (int i = 0; i < recipes.size(); i++) {
             var recipe = recipes.get(i);
             if (!configuration.matches(recipe, additions))
                 throw new IllegalArgumentException("Recipe lost common pool declarations: " + recipe.id());
+            if (positions != null && positions.getInt(recipe.id()) != i) positions = null;
+            if (additions.isEmpty()) continue;
+            // Only reuse the provider definition when stripping additions would leave all metadata intact.
+            if (previous != null && i < previous.recipes.size() && previous.recipes.get(i) == recipe) {
+                var original = previous.raw.get(i);
+                if (configuration.matches(original, List.of()) && !hasAdditions(original)) {
+                    raw.add(original);
+                    continue;
+                }
+            }
             raw.add(withoutAdditions(recipe));
         }
         var frozen = source.freeze(raw, machines);
-        var current = new State(frozen, raw, recipes, machines);
+        var current = new State(frozen, raw, recipes, machines, positions == null ? index(raw) : positions);
         return new ConfiguredRecipePool(frozen, configuration, additions, existingJeiPageId, current);
     }
 
-    private static final class State {
-        private final RecipePool provider;
-        private final List<MachineRecipe> recipes;
-        private final List<MachineType> machines;
-        private final Reference2ObjectOpenHashMap<MachineRecipe, MachineRecipe> forward = new Reference2ObjectOpenHashMap<>();
-        private final Reference2ObjectOpenHashMap<MachineRecipe, MachineRecipe> reverse = new Reference2ObjectOpenHashMap<>();
+    private static Object2IntOpenHashMap<ResourceLocation> index(List<MachineRecipe> raw) {
+        var positions = new Object2IntOpenHashMap<ResourceLocation>(raw.size());
+        positions.defaultReturnValue(-1);
+        for (int i = 0; i < raw.size(); i++) positions.put(raw.get(i).id(), i);
+        return positions;
+    }
 
-        private State(RecipePool provider, List<MachineRecipe> raw, List<MachineRecipe> prepared, List<MachineType> machines) {
-            if (raw.size() != prepared.size()) throw new IllegalArgumentException("Recipe mapping count differs");
-            this.provider = provider;
-            recipes = prepared;
-            this.machines = machines;
-            for (int i = 0; i < raw.size(); i++) {
-                if (!raw.get(i).id().equals(prepared.get(i).id()))
-                    throw new IllegalArgumentException("Recipe mapping identity differs");
-                forward.put(raw.get(i), prepared.get(i));
-                reverse.put(prepared.get(i), raw.get(i));
-            }
-        }
-
+    private record State(RecipePool provider, List<MachineRecipe> raw, List<MachineRecipe> recipes, List<MachineType> machines,
+                         Object2IntOpenHashMap<ResourceLocation> positions) {
         private MachineRecipe prepared(MachineRecipe recipe) {
-            var result = forward.get(recipe);
-            if (result == null) throw new IllegalArgumentException("Provider returned foreign recipe: " + recipe.id());
-            return result;
+            int index = positions.getInt(recipe.id());
+            if (index < 0 || raw.get(index) != recipe)
+                throw new IllegalArgumentException("Provider returned foreign recipe: " + recipe.id());
+            return recipes.get(index);
         }
 
         private MachineRecipe raw(MachineRecipe recipe) {
-            var result = reverse.get(recipe);
-            if (result == null) throw new IllegalArgumentException("Unknown configured recipe: " + recipe.id());
-            return result;
+            int index = positions.getInt(recipe.id());
+            if (index < 0 || recipes.get(index) != recipe)
+                throw new IllegalArgumentException("Unknown configured recipe: " + recipe.id());
+            return raw.get(index);
         }
     }
 

@@ -166,6 +166,15 @@ public final class NetworkTeamBudget implements AutoCloseable {
         return canReserveCurrent(required);
     }
 
+    public boolean canReserve(NetworkResourceType type, double amount) {
+        ownerCheck.run();
+        return canReserveCurrent(type, amount);
+    }
+
+    private boolean canReserveCurrent(NetworkResourceType type, double amount) {
+        return active && amount >= 0 && Double.isFinite(amount) && available.getDouble(type) >= amount;
+    }
+
     private boolean canReserveCurrent(Reference2DoubleMap<NetworkResourceType> required) {
         if (!active) return false;
         for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
@@ -180,11 +189,9 @@ public final class NetworkTeamBudget implements AutoCloseable {
      * Admission prechecks the complete vector before any debit or operation-key consumption.
      */
     public @Nullable Reservation reserve(Operation operation, Reference2DoubleMap<NetworkResourceType> required, BooleanSupplier authorized) {
-        ownerCheck.run();
-        if (operations.contains(operation))
-            throw new IllegalStateException("Duplicate network operation at tick " + tick + ": " + operation);
+        checkOperation(operation);
         if (!canReserveCurrent(required) || !authorized.getAsBoolean()) return null;
-        var receipt = new Reservation(this, operation, required, authorized);
+        var receipt = new Reservation(this, operation, required, null, 0, authorized);
         operations.add(operation);
         for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
             var entry = it.next();
@@ -192,6 +199,27 @@ public final class NetworkTeamBudget implements AutoCloseable {
             available.addTo(entry.getKey(), -entry.getDoubleValue());
         }
         return receipt;
+    }
+
+    public @Nullable Reservation reserve(Operation operation, NetworkResourceType type, double amount, BooleanSupplier authorized) {
+        checkOperation(operation);
+        if (!canReserveCurrent(type, amount) || !authorized.getAsBoolean()) return null;
+        var receipt = new Reservation(this, operation, null, type, amount, authorized);
+        operations.add(operation);
+        allocated.addTo(type, amount);
+        available.addTo(type, -amount);
+        return receipt;
+    }
+
+    private void checkOperation(Operation operation) {
+        ownerCheck.run();
+        if (operations.contains(operation))
+            throw new IllegalStateException("Duplicate network operation at tick " + tick + ": " + operation);
+    }
+
+    private void refund(NetworkResourceType type, double amount) {
+        allocated.addTo(type, -amount);
+        available.put(type, Math.max(0, numericResources.getDouble(type) - allocated.getDouble(type)));
     }
 
     @Override
@@ -211,14 +239,19 @@ public final class NetworkTeamBudget implements AutoCloseable {
     public static final class Reservation {
         private final NetworkTeamBudget issuingBook;
         private final Operation operation;
-        private final Reference2DoubleMap<NetworkResourceType> resources;
+        private final @Nullable Reference2DoubleMap<NetworkResourceType> resources;
+        private final @Nullable NetworkResourceType single;
+        private final double amount;
         private final BooleanSupplier authorized;
         private State state = State.RESERVED;
 
-        private Reservation(NetworkTeamBudget issuingBook, Operation operation, Reference2DoubleMap<NetworkResourceType> resources, BooleanSupplier authorized) {
+        private Reservation(NetworkTeamBudget issuingBook, Operation operation, @Nullable Reference2DoubleMap<NetworkResourceType> resources,
+                            @Nullable NetworkResourceType single, double amount, BooleanSupplier authorized) {
             this.issuingBook = issuingBook;
             this.operation = operation;
             this.resources = resources;
+            this.single = single;
+            this.amount = amount;
             this.authorized = authorized;
         }
 
@@ -227,7 +260,7 @@ public final class NetworkTeamBudget implements AutoCloseable {
         }
 
         public Reference2DoubleMap<NetworkResourceType> resources() {
-            return resources;
+            return resources != null ? resources : Reference2DoubleMaps.singleton(single, amount);
         }
 
         public State state() {
@@ -247,11 +280,10 @@ public final class NetworkTeamBudget implements AutoCloseable {
         public void rollback() {
             issuingBook.ownerCheck.run();
             if (state == State.ROLLED_BACK) return;
-            for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
+            if (resources == null) issuingBook.refund(single, amount);
+            else for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
                 var entry = it.next();
-                var type = entry.getKey();
-                issuingBook.allocated.addTo(type, -entry.getDoubleValue());
-                issuingBook.available.put(type, Math.max(0, issuingBook.numericResources.getDouble(type) - issuingBook.allocated.getDouble(type)));
+                issuingBook.refund(entry.getKey(), entry.getDoubleValue());
             }
             state = State.ROLLED_BACK;
         }

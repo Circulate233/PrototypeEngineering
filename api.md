@@ -275,6 +275,8 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 计算网络资源由使用方实现并复用 `NetworkResourceType` 单例，无需注册资源。提供资源的物品实现 `NetworkComputerComponent`。登记物品适配不会使普通物品符合默认运算仓的插入条件。物品接口定义优先于适配表。
 
+派生配方时，使用 `RecipeBuilder.from(baseRecipe, newId)` 指定新 ID，保留原配方的需求、分组、事件、结果回调和并行设置。可在同一个构建器上继续修改，再调用一次 `build()`。省略第二个参数会沿用原 ID。
+
 在 `RecipeBuilder` 或 `RecipePool` 上直接声明活动数据库的最低研究等级和每个工作单位的网络资源消耗。下例中，整个池要求一级研究和 8 单位算力，单条配方将要求提高到二级和 12 单位。
 
 ```java

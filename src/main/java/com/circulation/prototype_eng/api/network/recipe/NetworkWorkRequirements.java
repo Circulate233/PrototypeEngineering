@@ -4,10 +4,13 @@ import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifie
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.research.ResearchRegistry;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
+import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Immutable machine defaults or per-recipe research and numeric demands for one work unit.
@@ -18,10 +21,12 @@ public final class NetworkWorkRequirements {
 
     private final Object2IntMap<ResourceLocation> research;
     private final Reference2DoubleMap<NetworkResourceType> resources;
+    private final @Nullable NetworkResourceType singleResource;
 
     private NetworkWorkRequirements(Builder builder) {
-        research = builder.research;
-        resources = builder.resources;
+        research = builder.research == null ? Object2IntMaps.emptyMap() : builder.research;
+        resources = builder.resources == null ? Reference2DoubleMaps.emptyMap() : builder.resources;
+        singleResource = resources.size() == 1 ? resources.keySet().iterator().next() : null;
     }
 
     public static Builder builder() {
@@ -50,6 +55,10 @@ public final class NetworkWorkRequirements {
      */
     public Reference2DoubleMap<NetworkResourceType> resources() {
         return resources;
+    }
+
+    public @Nullable NetworkResourceType singleResource() {
+        return singleResource;
     }
 
     /**
@@ -93,8 +102,8 @@ public final class NetworkWorkRequirements {
      * Add-only loading context. Do not retain callback builders or modify them after build().
      */
     public static final class Builder {
-        private final Object2IntOpenHashMap<ResourceLocation> research = new Object2IntOpenHashMap<>(1);
-        private final Reference2DoubleOpenHashMap<NetworkResourceType> resources = new Reference2DoubleOpenHashMap<>(1);
+        private @Nullable Object2IntOpenHashMap<ResourceLocation> research;
+        private @Nullable Reference2DoubleOpenHashMap<NetworkResourceType> resources;
 
         private Builder() {
         }
@@ -104,12 +113,14 @@ public final class NetworkWorkRequirements {
             if (minimumLevel < 1) {
                 throw new IllegalArgumentException("Work research level must be positive");
             }
+            if (research == null) research = new Object2IntOpenHashMap<>(1);
             research.put(id, Math.max(research.getInt(id), minimumLevel));
             return this;
         }
 
         public Builder resource(NetworkResourceType type, double amountPerWorkUnit) {
             checkResource(type, amountPerWorkUnit);
+            if (resources == null) resources = new Reference2DoubleOpenHashMap<>(1);
             NetworkResourceModifier.sum(resources.getDouble(type), amountPerWorkUnit);
             resources.addTo(type, amountPerWorkUnit);
             return this;
@@ -119,14 +130,25 @@ public final class NetworkWorkRequirements {
          * Preflights every numeric sum before changing either requirements table.
          */
         public Builder addAll(NetworkWorkRequirements requirements) {
-            for (var entry : requirements.resources.reference2DoubleEntrySet()) {
-                NetworkResourceModifier.sum(resources.getDouble(entry.getKey()), entry.getDoubleValue());
+            if (!requirements.resources.isEmpty()) {
+                if (resources == null) resources = new Reference2DoubleOpenHashMap<>(requirements.resources);
+                else {
+                    for (var it = Reference2DoubleMaps.fastIterator(requirements.resources); it.hasNext(); ) {
+                        var entry = it.next();
+                        NetworkResourceModifier.sum(resources.getDouble(entry.getKey()), entry.getDoubleValue());
+                    }
+                    for (var it = Reference2DoubleMaps.fastIterator(requirements.resources); it.hasNext(); ) {
+                        var entry = it.next();
+                        resources.addTo(entry.getKey(), entry.getDoubleValue());
+                    }
+                }
             }
-            for (var entry : requirements.research.object2IntEntrySet()) {
-                research.put(entry.getKey(), Math.max(research.getInt(entry.getKey()), entry.getIntValue()));
-            }
-            for (var entry : requirements.resources.reference2DoubleEntrySet()) {
-                resources.addTo(entry.getKey(), entry.getDoubleValue());
+            if (!requirements.research.isEmpty()) {
+                if (research == null) research = new Object2IntOpenHashMap<>(requirements.research);
+                else for (var it = Object2IntMaps.fastIterator(requirements.research); it.hasNext(); ) {
+                    var entry = it.next();
+                    research.put(entry.getKey(), Math.max(research.getInt(entry.getKey()), entry.getIntValue()));
+                }
             }
             return this;
         }

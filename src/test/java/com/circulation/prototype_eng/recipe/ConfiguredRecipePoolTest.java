@@ -196,6 +196,7 @@ class ConfiguredRecipePoolTest {
 
             @Override
             public RecipePool freeze(List<MachineRecipe> recipes, List<MachineType> machines) {
+                assertSame(recipe, recipes.getFirst());
                 return new DefaultRecipePool(id(), translationKey(), recipes).freeze(recipes, machines);
             }
         };
@@ -211,6 +212,14 @@ class ConfiguredRecipePoolTest {
         assertEquals(1, reads[0]);
         assertSame(definitions, configured.recipes());
         assertEquals(1, reads[0]);
+        var frozen = configured.freeze(definitions, List.of());
+        assertSame(definitions.getFirst(), frozen.recipes().getFirst());
+        var updated = RecipeBuilder.from(definitions.getFirst()).durationTicks(7).build();
+        var replaced = frozen.freeze(List.of(updated), List.of());
+        var inventory = new AEKey2LongMap.OpenHashMap();
+        inventory.put(INPUT, 2);
+        assertSame(updated, replaced.match(inventory));
+        assertSame(definitions.getFirst(), frozen.match(inventory));
     }
 
     @Test

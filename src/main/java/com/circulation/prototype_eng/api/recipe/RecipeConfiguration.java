@@ -119,16 +119,24 @@ public final class RecipeConfiguration {
 
     MachineRecipe apply(MachineRecipe recipe, List<RecipeRequirement<?>> additions) {
         if (matches(recipe, additions)) return recipe;
-        var builder = RecipeBuilder.from(recipe);
-        for (var addition : additions) {
-            if (!recipe.orderedRequirements().contains(addition)) builder.addRequirement(addition);
+        var original = recipe.orderedRequirements();
+        List<RecipeRequirement<?>> merged = original;
+        if (!additions.isEmpty()) {
+            merged = new ObjectArrayList<>(original.size() + additions.size());
+            merged.addAll(original);
+            for (var addition : additions) if (!original.contains(addition)) merged.add(addition);
         }
-        if (durationTicks >= 0) builder.durationTicks(durationTicks);
-        if (recipeGroups != null) builder.recipeGroups(recipeGroups);
-        if (maxConcurrentThreads > 0) builder.maxConcurrentThreads(maxConcurrentThreads);
-        if (parallelismSelection != null) builder.parallelismSelection(parallelismSelection);
-        for (var event : events) if (!recipe.events().contains(event)) builder.addEventBinding(event);
-        return builder.build();
+        var bindings = recipe.events();
+        if (!events.isEmpty()) {
+            bindings = new ObjectArrayList<>(recipe.events().size() + events.size());
+            bindings.addAll(recipe.events());
+            for (var event : events) if (!recipe.events().contains(event)) bindings.add(event);
+        }
+        return new MachineRecipe(recipe.id(), durationTicks >= 0 ? durationTicks : recipe.durationTicks(), merged,
+            recipeGroups == null ? recipe.recipeGroups() : recipeGroups,
+            maxConcurrentThreads > 0 ? maxConcurrentThreads : recipe.maxConcurrentThreads(),
+            parallelismSelection == null ? recipe.parallelismSelection() : parallelismSelection,
+            recipe.resultEvents(), bindings);
     }
 
     boolean matches(MachineRecipe recipe, List<RecipeRequirement<?>> additions) {
@@ -162,6 +170,7 @@ public final class RecipeConfiguration {
         private final List<RecipeEventBinding<?>> events = new ObjectArrayList<>();
         private final ObjectArrayList<RecipeRequirement<?>> requirements = new ObjectArrayList<>();
         private NetworkWorkRequirements network = NetworkWorkRequirements.EMPTY;
+        private @Nullable NetworkWorkRequirements.Builder pendingNetwork;
         private List<GenericStack> auxiliaryInputs = List.of();
         private boolean auxiliaryInputsSet;
         private int durationTicks = -1;
@@ -184,17 +193,18 @@ public final class RecipeConfiguration {
         }
 
         public Builder requireResearch(ResourceLocation researchId, int minimumLevel) {
-            network = NetworkWorkRequirements.builder().addAll(network).research(researchId, minimumLevel).build();
+            editNetwork().research(researchId, minimumLevel);
             return this;
         }
 
         public Builder requireNetworkResource(NetworkResourceType resource, double amountPerWorkUnit) {
-            network = NetworkWorkRequirements.builder().addAll(network).resource(resource, amountPerWorkUnit).build();
+            editNetwork().resource(resource, amountPerWorkUnit);
             return this;
         }
 
         public Builder networkRequirements(NetworkWorkRequirements demands) {
-            network = NetworkWorkRequirements.combined(network, demands);
+            if (network.isEmpty() && pendingNetwork == null) network = demands;
+            else if (!demands.isEmpty()) editNetwork().addAll(demands);
             return this;
         }
 
@@ -258,7 +268,16 @@ public final class RecipeConfiguration {
             return addRequirement(RecipeRequirements.EVENTS.requirement(id, new RecipeEventRequirement(stage, handler)));
         }
 
+        private NetworkWorkRequirements.Builder editNetwork() {
+            if (pendingNetwork == null) pendingNetwork = NetworkWorkRequirements.builder().addAll(network);
+            return pendingNetwork;
+        }
+
         public RecipeConfiguration build() {
+            if (pendingNetwork != null) {
+                network = pendingNetwork.build();
+                pendingNetwork = null;
+            }
             return new RecipeConfiguration(this);
         }
     }

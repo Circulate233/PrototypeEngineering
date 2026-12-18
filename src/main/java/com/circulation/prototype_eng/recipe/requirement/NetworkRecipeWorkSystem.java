@@ -13,6 +13,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementSystem;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.localization.RecipeText;
+import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -29,10 +30,14 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
         if (permit == null) {
             return rejected(RecipeText.NetworkUnavailable.blocked());
         }
-        var dataCenter = permit.dataCenterResearch();
-        for (var entry : binding.requirements().researchRequirements().object2IntEntrySet()) {
-            if (dataCenter == null || dataCenter.storedResearch().getInt(entry.getKey()) < entry.getIntValue()) {
-                return rejected(RecipeText.NetworkResearchMissing.blocked(entry.getKey().toString(), Integer.toString(entry.getIntValue())));
+        var demands = binding.requirements();
+        var research = demands.researchRequirements();
+        if (!research.isEmpty()) {
+            var dataCenter = permit.dataCenterResearch();
+            for (var it = Object2IntMaps.fastIterator(research); it.hasNext(); ) {
+                var entry = it.next();
+                if (dataCenter == null || dataCenter.storedResearch().getInt(entry.getKey()) < entry.getIntValue())
+                    return rejected(RecipeText.NetworkResearchMissing.blocked(entry.getKey().toString(), Integer.toString(entry.getIntValue())));
             }
         }
         if (!checkCapacity) {
@@ -40,18 +45,28 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
         }
         long parallelism = process.crossRecipeTiming() != null && process.captureTickContext() != null
             ? process.crossRecipeTiming().materialTimes(process) : RecipeParallelism.effective(process);
-        for (double amount : binding.requirements().resources().values()) {
-            if (!Double.isFinite(amount * parallelism)) {
-                return rejected(RecipeText.NetworkCapacityMissing.blocked());
+        boolean probe = process.probing() || !occupying;
+        var single = demands.singleResource();
+        NetworkTeamBudget.Reservation receipt;
+        if (single != null) {
+            double amount = demands.resources().getDouble(single) * parallelism;
+            if (!Double.isFinite(amount)) return rejected(RecipeText.NetworkCapacityMissing.blocked());
+            if (probe) return checked(permit, permit.canReserve(single, amount));
+            receipt = permit.reserve(binding.sourceId(), single, amount);
+        } else {
+            if (parallelism > 1 && !demands.resources().isEmpty()) {
+                for (var it = demands.resources().values().iterator(); it.hasNext(); )
+                    if (!Double.isFinite(it.nextDouble() * parallelism)) return rejected(RecipeText.NetworkCapacityMissing.blocked());
             }
+            var required = demands.scaledResources(parallelism);
+            if (probe) return checked(permit, permit.canReserve(required));
+            receipt = permit.reserve(binding.sourceId(), required);
         }
-        var required = binding.requirements().scaledResources(parallelism);
-        // Probes may inspect every candidate/parallelism, but must not consume leases or operation ids.
-        if (process.probing() || !occupying) {
-            return permit.canReserve(required) ? new WorkTransaction(permit, null) : rejected(RecipeText.NetworkCapacityMissing.blocked());
-        }
-        var receipt = permit.reserve(binding.sourceId(), required);
         return receipt == null ? rejected(RecipeText.NetworkCapacityMissing.blocked()) : new WorkTransaction(permit, receipt);
+    }
+
+    private static RequirementTransaction checked(NetworkRuntime.WorkPermit permit, boolean available) {
+        return available ? new WorkTransaction(permit, null) : rejected(RecipeText.NetworkCapacityMissing.blocked());
     }
 
     private static RequirementTransaction rejected(ProcessResult result) {

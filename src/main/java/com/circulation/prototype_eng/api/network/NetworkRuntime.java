@@ -45,6 +45,7 @@ public final class NetworkRuntime implements AutoCloseable {
     private final NetworkParticipants participants;
     private final Reference2ObjectLinkedOpenHashMap<Object, Registration> registrations = new Reference2ObjectLinkedOpenHashMap<>();
     private final Object2ObjectOpenHashMap<String, NetworkTeamBudget> budgets = new Object2ObjectOpenHashMap<>();
+    private final Reference2ObjectOpenHashMap<Registration, WorkPermit> permits = new Reference2ObjectOpenHashMap<>();
     private final ObjectArrayList<Runnable> displayReads = new ObjectArrayList<>();
     @Nullable
     private volatile Publication published;
@@ -517,6 +518,7 @@ public final class NetworkRuntime implements AutoCloseable {
     public void revoke() {
         ownerCheck.run();
         published = null;
+        permits.clear();
         if (preparing) {
             captureRevoked = true;
         }
@@ -711,8 +713,12 @@ public final class NetworkRuntime implements AutoCloseable {
             if (current == null || !allowsNetworkWork()) {
                 return null;
             }
-            var teamId = current.plan.teamIds().get(identity.identity().machineId());
-            var permit = new WorkPermit(this, current, teamId, runtime.budgets.get(teamId));
+            var permit = runtime.permits.get(this);
+            if (permit == null) {
+                var teamId = current.plan.teamIds().get(identity.identity().machineId());
+                permit = new WorkPermit(this, current, teamId, runtime.budgets.get(teamId));
+                runtime.permits.put(this, permit);
+            }
             return permit.authorized() ? permit : null;
         }
 
@@ -741,6 +747,7 @@ public final class NetworkRuntime implements AutoCloseable {
         private final Publication publication;
         private final String teamId;
         private final NetworkTeamBudget budget;
+        private final BooleanSupplier leaseAuthority = this::holdsAuthorizedLease;
 
         private WorkPermit(Registration registration, Publication publication, String teamId, NetworkTeamBudget budget) {
             this.registration = registration;
@@ -802,13 +809,20 @@ public final class NetworkRuntime implements AutoCloseable {
          * Side-effect-free candidate admission; real acquisition must reserve again.
          */
         public boolean canReserve(Reference2DoubleMap<NetworkResourceType> required) {
+            return canAcquireLease() && budget.canReserve(required);
+        }
+
+        public boolean canReserve(NetworkResourceType type, double amount) {
+            return canAcquireLease() && budget.canReserve(type, amount);
+        }
+
+        private boolean canAcquireLease() {
             if (!authorized()) {
                 return false;
             }
             boolean center = publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER;
             var id = registration.identity.identity().machineId();
-            boolean leased = center || (priorityDevice() ? budget.canRequestNetworkLease(id) : budget.canRequestLease(id));
-            return leased && budget.canReserve(required);
+            return center || (priorityDevice() ? budget.canRequestNetworkLease(id) : budget.canRequestLease(id));
         }
 
         private boolean priorityDevice() {
@@ -821,10 +835,21 @@ public final class NetworkRuntime implements AutoCloseable {
          */
         @Nullable
         public NetworkTeamBudget.Reservation reserve(ResourceLocation sourceId, Reference2DoubleMap<NetworkResourceType> required) {
+            return reserve(sourceId, nextSequence(), required);
+        }
+
+        public NetworkTeamBudget.@Nullable Reservation reserve(ResourceLocation sourceId, NetworkResourceType type, double amount) {
+            long sequence = nextSequence();
+            if (!acquireLease()) return null;
+            var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
+            return budget.reserve(operation, type, amount, leaseAuthority);
+        }
+
+        private long nextSequence() {
             registration.runtime.ownerCheck.run();
             long sequence = registration.nextWorkSequence;
             registration.nextWorkSequence = Math.incrementExact(sequence);
-            return reserve(sourceId, sequence, required);
+            return sequence;
         }
 
         /**
@@ -854,12 +879,17 @@ public final class NetworkRuntime implements AutoCloseable {
         public NetworkTeamBudget.Reservation reserve(ResourceLocation sourceId, long sequence,
                                                      Reference2DoubleMap<NetworkResourceType> required) {
             var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
+            return acquireLease() ? budget.reserve(operation, required, leaseAuthority) : null;
+        }
+
+        private boolean acquireLease() {
             var lease = requestLease();
-            if (lease == NetworkTeamBudget.LeaseStatus.EXPIRED || lease == NetworkTeamBudget.LeaseStatus.INSUFFICIENT_CAPACITY) {
-                return null;
-            }
-            return budget.reserve(operation, required, () -> authorized()
-                && (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER || budget.hasLease(operation.machineId())));
+            return lease != NetworkTeamBudget.LeaseStatus.EXPIRED && lease != NetworkTeamBudget.LeaseStatus.INSUFFICIENT_CAPACITY;
+        }
+
+        private boolean holdsAuthorizedLease() {
+            return authorized() && (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER
+                || budget.hasLease(registration.identity.identity().machineId()));
         }
 
         /**

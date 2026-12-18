@@ -32,6 +32,7 @@ import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
+import com.circulation.prototype_eng.api.recipe.RecipeConfiguration;
 import com.circulation.prototype_eng.api.recipe.persistence.RecipeProcessNbt;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
@@ -81,6 +82,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -135,6 +137,47 @@ class NetworkRecipeWorkTest {
 
     private static ResourceLocation id(String name) {
         return new ResourceLocation("network_work_test", name);
+    }
+
+    @Test
+    void sameTickRefreshRevokesPriorReceiptsAndKeepsTheirCompensationOnTheOriginalBudget() {
+        try (var fixture = new Fixture(1, 30, false)) {
+            var worker = fixture.worker();
+            fixture.refresh();
+            var old = fixture.permit(worker);
+            var compute = ComputingResourceFixtures.COMPUTE;
+            var receipt = Objects.requireNonNull(old.reserve(id("batch"), compute, 12));
+            fixture.refresh();
+            var current = fixture.permit(worker);
+            assertFalse(old.current());
+            assertFalse(receipt.commit());
+            assertEquals(18, current.availableResources().getDouble(compute));
+            receipt.rollback();
+            assertEquals(30, current.availableResources().getDouble(compute));
+            assertTrue(Objects.requireNonNull(current.reserve(id("batch"), compute, 30)).commit());
+        }
+    }
+
+    @Test
+    void buildingAndReadingNetworkDemandsKeepsPriorRecipeAndPoolSnapshotsIndependent() {
+        var compute = ComputingResourceFixtures.COMPUTE;
+        var gate = id("gate");
+        var builder = new RecipeBuilder(id("snapshots"), 1).requireResearch(gate, 2).requireNetworkResource(compute, 3);
+        var earlier = (NetworkRecipeWork.Binding) builder.requirement(RecipeRequirements.NETWORK.id()).payload();
+        builder.requireResearch(gate, 1).requireNetworkResource(compute, 4);
+        var recipe = builder.build();
+        builder.requireResearch(gate, 5).requireNetworkResource(compute, 6);
+        assertEquals(3, earlier.requirements().resources().getDouble(compute));
+        var config = RecipeConfiguration.builder().requireResearch(gate, 3).requireNetworkResource(compute, 1);
+        var first = config.build();
+        config.requireResearch(gate, 4).requireNetworkResource(compute, 2);
+        var pool = new DefaultRecipePool(id("snapshots_pool"), "test.recipes", List.of(recipe));
+        var original = (NetworkRecipeWork.Binding) pool.withConfiguration(first).recipes().getFirst().executionRequirements().getFirst().payload();
+        var updated = (NetworkRecipeWork.Binding) pool.withConfiguration(config.build()).recipes().getFirst().executionRequirements().getFirst().payload();
+        assertEquals(3, original.requirements().researchRequirements().getInt(gate));
+        assertEquals(8, original.requirements().resources().getDouble(compute));
+        assertEquals(4, updated.requirements().researchRequirements().getInt(gate));
+        assertEquals(10, updated.requirements().resources().getDouble(compute));
     }
 
     @Test

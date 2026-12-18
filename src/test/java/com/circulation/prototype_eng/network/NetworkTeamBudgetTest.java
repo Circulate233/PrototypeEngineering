@@ -48,6 +48,29 @@ class NetworkTeamBudgetTest {
     }
 
     @Test
+    void scalarAndVectorReservationsShareOperationIdsAndCompensateAgainstUpdatedSupply() {
+        var type = ComputingResourceFixtures.COMPUTE;
+        var operation = new Operation(MACHINE, FIRST_SLOT, 1);
+        try (var budget = budget(1, amounts(12))) {
+            assertFalse(budget.canReserve(type, Double.NaN));
+            assertNull(budget.reserve(operation, type, -1, () -> true));
+            assertNull(budget.reserve(operation, type, 8, () -> false));
+            var receipt = Objects.requireNonNull(budget.reserve(operation, type, 8.5, () -> true));
+            assertEquals(amounts(8.5), receipt.resources());
+            assertThrows(IllegalStateException.class, () -> budget.reserve(operation, amounts(1), () -> true));
+            var other = Objects.requireNonNull(budget.reserve(new Operation(MACHINE, SECOND_SLOT, 1), amounts(2), () -> true));
+            assertTrue(receipt.commit());
+            budget.refreshCapacity(1, amounts(7));
+            assertEquals(0, budget.availableResources().getDouble(type));
+            receipt.rollback();
+            receipt.rollback();
+            assertEquals(5, budget.availableResources().getDouble(type));
+            other.rollback();
+            assertEquals(7, budget.availableResources().getDouble(type));
+        }
+    }
+
+    @Test
     void insufficientDimensionPreservesTheWholeBalanceAndAllowsTheSameOperationToRetry() {
         var capacity = amounts(10L);
         capacity.put(ComputingResourceFixtures.QUBIT, 2L);
