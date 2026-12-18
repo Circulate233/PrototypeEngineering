@@ -65,8 +65,11 @@ class StructureProjectionStateTest {
             });
             assertEquals(1, scanned.get());
             assertEquals(List.of(new BlockPos(2, 0, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
-            assertEquals(List.of(new BlockPos(3, 1, 0), new BlockPos(4, 1, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
-            assertEquals(List.of(new BlockPos(5, 2, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
+            assertEquals(List.of(new BlockPos(2, 0, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
+            assertEquals(4, state.frame(world).size());
+            assertEquals(4, state.frame(world).size());
+            state.tick(world, (_, _, _) -> StructureProjectionState.Status.DISPLAY_MATCH);
+            assertEquals(3, state.frame(world).size());
         }
     }
 

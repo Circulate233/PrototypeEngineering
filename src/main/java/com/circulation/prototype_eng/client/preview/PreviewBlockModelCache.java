@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.client.preview;
 
 import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.math.BlockPos;
@@ -70,7 +71,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
 
     boolean valid(Ready ready) {
         requireOwner();
-        return valid(ready.build) && ready.build.complete;
+        return valid(ready.build);
     }
 
     Object epochToken() {
@@ -87,6 +88,10 @@ final class PreviewBlockModelCache implements AutoCloseable {
      * Each grouped cell, opened chunk, baked cell and uploaded layer consumes one step, even when empty.
      */
     Ready advance(StructurePreviewModel model, int visits) {
+        return advance(model, visits, false);
+    }
+
+    Ready advance(StructurePreviewModel model, int visits, boolean showCompletedChunks) {
         requireOwner();
         if (visits < 0) throw new IllegalArgumentException("Negative block-model build budget");
         if (closed || invalidating || !current.test(model)) return null;
@@ -100,7 +105,8 @@ final class PreviewBlockModelCache implements AutoCloseable {
         var captured = build;
         try {
             for (int used = 0; used < visits && valid(captured) && !captured.complete; used++) step(captured);
-            return valid(captured) && captured.complete ? captured.ready : null;
+            return valid(captured) && (captured.complete || showCompletedChunks && !captured.meshes.isEmpty())
+                ? captured.ready : null;
         } catch (RuntimeException | Error failure) {
             entries.remove(model, captured);
             Throwable combined = failure;
@@ -123,7 +129,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
                 group = new Group(key);
                 build.groups.put(key, group);
             }
-            group.cells.add(cell);
+            group.cells.add(build.groupCursor - 1);
             return;
         }
         if (build.pendingGroups == null) build.pendingGroups = build.groups.values().iterator();
@@ -147,8 +153,8 @@ final class PreviewBlockModelCache implements AutoCloseable {
             return;
         }
         if (build.cellCursor < build.group.cells.size()) {
-            var cell = build.group.cells.get(build.cellCursor);
-            if (build.baker.appendStep(cell) && valid(build)) build.cellCursor++;
+            int index = build.group.cells.getInt(build.cellCursor);
+            if (build.baker.appendStep(index, build.model.cells().get(index)) && valid(build)) build.cellCursor++;
             return;
         }
         if (build.uploadCursor < LAYERS) {
@@ -171,7 +177,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
     }
 
     /**
-     * Selection is borrowed until this model's next frame. Distant chunks still consume visits.
+     * New chunks enter the draw list incrementally. Admitted chunks stay visible until culled.
      */
     List<ChunkMesh> select(Ready ready, int visits, BlockPos anchor, double x, double y, double z, double maxDistance) {
         requireOwner();
@@ -180,10 +186,9 @@ final class PreviewBlockModelCache implements AutoCloseable {
         var build = ready.build;
         var result = ready.selected;
         result.clear();
-        int count = Math.min(visits, build.meshes.size());
-        for (int i = 0; i < count; i++) {
-            var mesh = build.meshes.get(build.renderCursor);
-            build.renderCursor = build.renderCursor + 1 == build.meshes.size() ? 0 : build.renderCursor + 1;
+        build.admitted += Math.min(visits, build.meshes.size() - build.admitted);
+        for (int i = 0; i < build.admitted; i++) {
+            var mesh = build.meshes.get(i);
             if (mesh.nonempty() && mesh.visible(anchor, x, y, z, maxDistance)) result.add(mesh);
         }
         return result;
@@ -231,7 +236,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
         /**
          * One cell/layer/quad visit; false retains this exact cell for the next budget step.
          */
-        boolean appendStep(StructurePreviewModel.Cell cell);
+        boolean appendStep(int index, StructurePreviewModel.Cell cell);
 
         /**
          * Ownership transfers only after this returns; a failed upload must release its local handle.
@@ -243,8 +248,6 @@ final class PreviewBlockModelCache implements AutoCloseable {
     }
 
     interface LayerMesh extends AutoCloseable {
-        void draw();
-
         @Override
         void close();
     }
@@ -318,7 +321,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
 
     private static final class Group {
         final ChunkKey key;
-        final ObjectArrayList<StructurePreviewModel.Cell> cells = new ObjectArrayList<>();
+        final IntArrayList cells = new IntArrayList();
 
         Group(ChunkKey key) {
             this.key = key;
@@ -331,7 +334,7 @@ final class PreviewBlockModelCache implements AutoCloseable {
         final Object2ObjectLinkedOpenHashMap<ChunkKey, Group> groups = new Object2ObjectLinkedOpenHashMap<>();
         final ObjectArrayList<ChunkMesh> meshes = new ObjectArrayList<>();
         final Ready ready = new Ready(this);
-        int groupCursor, cellCursor, uploadCursor, renderCursor;
+        int groupCursor, cellCursor, uploadCursor, admitted;
         Iterator<Group> pendingGroups;
         Group group;
         ChunkBaker baker;

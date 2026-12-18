@@ -25,7 +25,7 @@ public final class StructureProjectionState {
     private Status[] statuses = NO_OBSERVATIONS;
     private int scanCursor;
     private boolean sweepMatched = true;
-    private int renderCursor;
+    private int admitted;
 
     public StructureProjectionState(StructurePreviews previews) {
         this.previews = previews;
@@ -86,7 +86,7 @@ public final class StructureProjectionState {
             statuses = new Status[model.cells().size()];
             scanCursor = 0;
             sweepMatched = true;
-            renderCursor = 0;
+            admitted = 0;
         }
         if (completed.cells().isEmpty() && nextIntent.options().hideDisplayedMatches()) {
             previews.stopProjection();
@@ -117,27 +117,28 @@ public final class StructureProjectionState {
         clear();
     }
 
-    /**
-     * All visited cells consume budget, including filtered planes and already displayed choices.
-     */
     public List<Sample> frame(Object currentWorld) {
-        if (previews.closed() || currentWorld != world || intent == null || intent != previews.projection()
-            || model == null || !previews.current(model)) return List.of();
-        int visits = Math.min(intent.options().renderVisitsPerFrame(), model.cells().size());
-        var samples = new ObjectArrayList<Sample>(visits);
-        for (int i = 0; i < visits; i++) {
-            var cell = model.cells().get(renderCursor);
-            var status = statuses[renderCursor] == null ? Status.UNKNOWN : statuses[renderCursor];
-            renderCursor = renderCursor + 1 == model.cells().size() ? 0 : renderCursor + 1;
-            if (intent.options().layer() != null && !intent.options().layer().includes(cell)) continue;
-            if (intent.options().hideDisplayedMatches() && status == Status.DISPLAY_MATCH) continue;
-            samples.add(new Sample(cell, add(intent.anchor(), cell.position()), status));
+        var current = frameModel(currentWorld);
+        if (current == null) return List.of();
+        admitted += Math.min(intent.options().renderVisitsPerFrame(), current.cells().size() - admitted);
+        var samples = new ObjectArrayList<Sample>(admitted);
+        for (int i = 0; i < admitted; i++) {
+            var cell = current.cells().get(i);
+            if (visible(i)) samples.add(new Sample(cell, add(intent.anchor(), cell.position()),
+                statuses[i] == null ? Status.UNKNOWN : statuses[i]));
         }
         return samples;
     }
 
-    @Nullable StructurePreviewModel frameModel() {
-        return model;
+    boolean visible(int index) {
+        var options = intent.options();
+        return (!options.hideDisplayedMatches() || statuses[index] != Status.DISPLAY_MATCH)
+            && (options.layer() == null || options.layer().includes(model.cells().get(index)));
+    }
+
+    @Nullable StructurePreviewModel frameModel(Object currentWorld) {
+        return !previews.closed() && currentWorld == world && intent != null && intent == previews.projection()
+            && model != null && previews.current(model) ? model : null;
     }
 
     public void clear() {
@@ -156,7 +157,7 @@ public final class StructureProjectionState {
         statuses = NO_OBSERVATIONS;
         scanCursor = 0;
         sweepMatched = true;
-        renderCursor = 0;
+        admitted = 0;
     }
 
     /**

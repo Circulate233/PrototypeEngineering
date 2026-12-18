@@ -150,20 +150,17 @@ public final class WorldProjectionManager implements AutoCloseable {
             return;
         }
         try {
-            var samples = state.frame(minecraft.world);
-            if (samples.isEmpty()) return;
             double x = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * event.getPartialTicks();
             double y = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * event.getPartialTicks();
             double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.getPartialTicks();
             var options = intent.options();
             if (options.style() == StructureProjectionOptions.Style.BLOCK_MODEL) {
-                var model = state.frameModel();
-                if (model == null) return;
-                var unknown = blockModels.render(model, samples, intent, x, y, z);
-                if (!unknown.isEmpty() && !previews.closed() && previews.current(model) && previews.projection() == intent)
-                    draw(unknown, StructureProjectionOptions.Style.BOX_OUTLINE, options.maxDistance(), x, y, z);
+                var model = state.frameModel(minecraft.world);
+                if (model != null) blockModels.render(model, state, intent, x, y, z);
                 return;
             }
+            var samples = state.frame(minecraft.world);
+            if (samples.isEmpty()) return;
             draw(samples, options.style(), options.maxDistance(), x, y, z);
         } catch (RuntimeException failure) {
             state.cancelFailedProjection(intent);

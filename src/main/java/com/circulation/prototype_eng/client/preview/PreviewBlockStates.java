@@ -15,17 +15,6 @@ final class PreviewBlockStates {
     private PreviewBlockStates() {
     }
 
-    static boolean represented(StructurePreviewModel.Cell cell) {
-        var display = cell.display();
-        if (display == null) return false;
-        var elements = display.options();
-        for (int index = 0; index < elements.size(); index++) {
-            var option = elements.get(index);
-            if (ForgeRegistries.BLOCKS.containsKey(option.blockId())) return true;
-        }
-        return false;
-    }
-
     static IBlockState first(StructurePreviewModel model, StructurePreviewModel.Cell cell) {
         var display = cell.display();
         if (display == null) return null;

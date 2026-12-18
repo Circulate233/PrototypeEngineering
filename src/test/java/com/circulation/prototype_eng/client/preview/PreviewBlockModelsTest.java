@@ -96,7 +96,7 @@ class PreviewBlockModelsTest {
     }
 
     @Test
-    void emptyDistantAndVisibleChunksAllConsumeRollingRenderVisits() {
+    void admittedChunksRemainVisibleWhileDistantChunksAreCulled() {
         var input = model(new BlockPos(-1, 0, 0), new BlockPos(0, 0, 0), new BlockPos(1600, 0, 0));
         var index = new int[1];
         try (var cache = new PreviewBlockModelCache(_ -> true, () -> {
@@ -106,10 +106,11 @@ class PreviewBlockModelsTest {
         }, 8)) {
             var ready = complete(cache, input);
             assertTrue(cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10).isEmpty());
-            assertEquals(1, cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10).size());
-            assertTrue(cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10).isEmpty());
-            assertTrue(cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10).isEmpty());
-            assertEquals(1, cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10).size());
+            for (int frame = 0; frame < 5; frame++) {
+                var visible = cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 10);
+                assertEquals(List.of(0), visible.stream().map(chunk -> chunk.key.x()).toList());
+            }
+            assertEquals(100, cache.select(ready, 1, BlockPos.ORIGIN, 1600, 0, 0, 10).getFirst().key.x());
         }
     }
 
@@ -135,6 +136,26 @@ class PreviewBlockModelsTest {
     }
 
     @Test
+    void projectionKeepsCompletedChunksVisibleWhileLaterChunksAreBeingBaked() {
+        var model = model(BlockPos.ORIGIN, new BlockPos(32, 0, 0));
+        try (var cache = new PreviewBlockModelCache(_ -> true, RecordingBaker::new, 8)) {
+            PreviewBlockModelCache.Ready first = null;
+            for (int i = 0; i < 100 && first == null; i++) first = cache.advance(model, 1, true);
+            assertNotNull(first);
+            assertEquals(1, first.chunks().size());
+            var chunk = first.chunks().getFirst();
+            assertNull(cache.advance(model, 0));
+            assertSame(first, cache.advance(model, 1, true));
+            assertEquals(List.of(chunk), cache.select(first, 1, BlockPos.ORIGIN, 0, 0, 0, 100));
+            var all = complete(cache, model);
+            assertSame(chunk, all.chunks().getFirst());
+            assertEquals(all.chunks(), cache.select(all, 1, BlockPos.ORIGIN, 0, 0, 0, 100));
+            cache.invalidate();
+            assertFalse(cache.valid(first));
+        }
+    }
+
+    @Test
     void translucentSelectedChunksSortFarToNearAndChunkRemainderResumes() {
         var input = model(new BlockPos(0, 0, 0), new BlockPos(1, 0, 0), new BlockPos(32, 0, 0), new BlockPos(96, 0, 0));
         try (var cache = new PreviewBlockModelCache(_ -> true, RecordingBaker::new, 8)) {
@@ -142,7 +163,7 @@ class PreviewBlockModelsTest {
             var first = cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 1000);
             assertEquals(List.of(0), first.stream().map(chunk -> chunk.key.x()).toList());
             var second = cache.select(ready, 1, BlockPos.ORIGIN, 0, 0, 0, 1000);
-            assertEquals(List.of(2), second.stream().map(chunk -> chunk.key.x()).toList());
+            assertEquals(List.of(0, 2), second.stream().map(chunk -> chunk.key.x()).toList());
             var all = cache.select(ready, 3, BlockPos.ORIGIN, 0, 0, 0, 1000);
             assertEquals(List.of(6, 2, 0), PreviewBlockModelCache.translucentOrder(all, BlockPos.ORIGIN, 0, 0, 0, ready.translucent)
                 .stream().map(chunk -> chunk.key.x()).toList());
@@ -244,7 +265,31 @@ class PreviewBlockModelsTest {
     }
 
     @Test
-    void displayAndPlaneFiltersAlwaysRequireSamplePath() {
+    void cachedCellRangesRetainWholeFacesAcrossFramesAndOnlyRemoveMatchedCells() {
+        var ranges = new PreviewBlockModels.CellRanges();
+        ranges.append(3, 4);
+        ranges.append(3, 8);
+        ranges.append(0, 12);
+        ranges.append(7, 24);
+        var draws = new java.util.ArrayList<Integer>();
+        PreviewBlockModels.RangeSink sink = (first, count) -> {
+            draws.add(first);
+            draws.add(count);
+        };
+        for (int frame = 0; frame < 3; frame++) {
+            ranges.emit(index -> index != 0, 40, sink);
+            assertEquals(List.of(40, 8, 52, 12), draws);
+            draws.clear();
+        }
+        ranges.emit(_ -> true, 40, sink);
+        assertEquals(List.of(40, 24), draws);
+        draws.clear();
+        ranges.emit(_ -> false, 40, sink);
+        assertTrue(draws.isEmpty());
+    }
+
+    @Test
+    void displayAndPlaneFiltersKeepPreviouslyVisibleCells() {
         var input = model(new BlockPos(1, 0, 0), new BlockPos(2, 0, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0), new BlockPos(5, 1, 0));
         var catalog = new ClientStructureCatalog();
         var connection = new Object();
@@ -257,12 +302,10 @@ class PreviewBlockModelsTest {
             var state = new StructureProjectionState(previews);
             var world = new Object();
             state.tick(world, (_, cell, _) -> cell.position().getX() == 4 ? StructureProjectionState.Status.DISPLAY_MATCH : StructureProjectionState.Status.DIFFERENT);
-            assertFalse(PreviewBlockModels.staticGeometry(options));
             assertTrue(state.frame(world).isEmpty()); // two filtered cells still exhaust visits
             assertEquals(List.of(new BlockPos(3, 1, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
-            assertEquals(List.of(new BlockPos(5, 1, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
+            assertEquals(List.of(new BlockPos(3, 1, 0), new BlockPos(5, 1, 0)), state.frame(world).stream().map(StructureProjectionState.Sample::position).toList());
         }
-        assertTrue(PreviewBlockModels.staticGeometry(new StructureProjectionOptions(StructureProjectionOptions.Style.BLOCK_MODEL, false, null, 1, 0, 1, 64)));
     }
 
     @Test
@@ -476,13 +519,8 @@ class PreviewBlockModelsTest {
     }
 
     private static final class Mesh implements PreviewBlockModelCache.LayerMesh {
-        int closes, draws;
+        int closes;
         RuntimeException closeFailure;
-
-        @Override
-        public void draw() {
-            draws++;
-        }
 
         @Override
         public void close() {
@@ -503,7 +541,7 @@ class PreviewBlockModelsTest {
         Error closeError;
 
         @Override
-        public boolean appendStep(StructurePreviewModel.Cell cell) {
+        public boolean appendStep(int index, StructurePreviewModel.Cell cell) {
             cells.add(cell);
             if (appendCallback != null) appendCallback.run();
             return appendRemainder-- <= 0;

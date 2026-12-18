@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.client.structure.StructurePreviewModel;
 import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.client.structure.StructureProjectionOptions;
 import com.circulation.prototype_eng.client.render.VertexRanges;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -27,6 +28,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
 
 /**
  * Minecraft model callbacks and GL operations stay on the client thread.
@@ -54,10 +56,6 @@ public final class PreviewBlockModels implements AutoCloseable {
             var token = cache.epochToken();
             return new PreviewBlockQuadCursor(model, cell, () -> cache.currentEpoch(token) && current(model), sceneAccess);
         });
-    }
-
-    static boolean staticGeometry(StructureProjectionOptions options) {
-        return !options.hideDisplayedMatches() && options.layer() == null;
     }
 
     private static double distance(BlockPos position, double x, double y, double z) {
@@ -90,37 +88,23 @@ public final class PreviewBlockModels implements AutoCloseable {
         PreviewBlockModelCache.rethrow(failure);
     }
 
-    /**
-     * Static VBOs require unfiltered geometry. Other modes consume only the selected samples.
-     */
-    public List<StructureProjectionState.Sample> render(StructurePreviewModel model, List<StructureProjectionState.Sample> samples,
-                                                        StructurePreviews.Projection intent, double x, double y, double z) {
+    void render(StructurePreviewModel model, StructureProjectionState projection, StructurePreviews.Projection intent,
+                double x, double y, double z) {
         requireOwner();
-        if (!current(model) || previews.projection() != intent) return List.of();
-        var options = intent.options();
-        PreviewBlockModelCache.Ready ready = null;
-        boolean staticVbo = staticGeometry(options) && OpenGlHelper.useVbo();
-        if (staticVbo) {
-            bakingModel = model;
-            try {
-                ready = cache.advance(model, options.blockModelBuildVisitsPerFrame());
-            } finally {
-                bakingModel = null;
-            }
+        if (!current(model) || previews.projection() != intent) return;
+        PreviewBlockModelCache.Ready ready;
+        bakingModel = model;
+        try {
+            ready = cache.advance(model, intent.options().blockModelBuildVisitsPerFrame(), true);
+        } finally {
+            bakingModel = null;
         }
-        if (!current(model) || previews.projection() != intent) return List.of();
-        // A pending static cache never causes a second synchronous bake through the fallback path.
-        if (staticVbo && ready == null) return samples;
-        var boxes = new ObjectArrayList<StructureProjectionState.Sample>();
-        var visible = ready == null ? new ObjectArrayList<StructureProjectionState.Sample>() : null;
-        double maxDistanceSquared = options.maxDistance() * options.maxDistance();
-        for (int index = 0; index < samples.size(); index++) {
-            var sample = samples.get(index);
-            if (!PreviewBlockStates.represented(sample.cell())) boxes.add(sample);
-            else if (visible != null && distance(sample.position(), x, y, z) <= maxDistanceSquared) visible.add(sample);
-        }
-        if (visible != null && visible.isEmpty()) return boxes;
-        var token = cache.epochToken();
+        if (ready == null || !current(model) || previews.projection() != intent) return;
+        var anchor = intent.anchor();
+        double cameraX = x - anchor.getX(), cameraY = y - anchor.getY(), cameraZ = z - anchor.getZ();
+        double limit = intent.options().maxDistance() * intent.options().maxDistance();
+        IntPredicate visible = index -> projection.visible(index)
+            && distance(model.cells().get(index).position(), cameraX, cameraY, cameraZ) <= limit;
         var before = State.capture(colors);
         Throwable failure = null;
         try {
@@ -141,8 +125,7 @@ public final class PreviewBlockModels implements AutoCloseable {
                 GlStateManager.doPolygonOffset(-1.0f, -10.0f);
                 Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
                 GlStateManager.color(1, 1, 1, 1);
-                if (ready != null) drawChunks(ready, intent, x, y, z);
-                else boxes.addAll(drawSamples(model, visible, intent, token, x, y, z, () -> previews.projection() == intent));
+                drawChunks(ready, intent, x, y, z, () -> previews.projection() == intent, visible);
             } finally {
                 GlStateManager.popMatrix();
             }
@@ -161,7 +144,6 @@ public final class PreviewBlockModels implements AutoCloseable {
             }
             PreviewBlockModelCache.rethrow(failure);
         }
-        return boxes;
     }
 
     /** A pending mesh still needs the scene's loading outlines. */
@@ -214,7 +196,7 @@ public final class PreviewBlockModels implements AutoCloseable {
                 GlStateManager.alphaFunc(GL11.GL_GREATER, 0.1f);
                 GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
                 Minecraft.getMinecraft().getTextureManager().bindTexture(TextureMap.LOCATION_BLOCKS_TEXTURE);
-                if (ready != null) drawChunks(ready, intent, cameraX, cameraY, cameraZ, valid);
+                if (ready != null) drawChunks(ready, intent, cameraX, cameraY, cameraZ, valid, null);
                 else {
                     var elements = view.sceneSamples(options.renderVisitsPerFrame());
                     var samples = new ObjectArrayList<StructureProjectionState.Sample>(elements.size());
@@ -246,11 +228,8 @@ public final class PreviewBlockModels implements AutoCloseable {
         return true;
     }
 
-    private void drawChunks(PreviewBlockModelCache.Ready ready, StructurePreviews.Projection intent, double x, double y, double z) {
-        drawChunks(ready, intent, x, y, z, () -> previews.projection() == intent);
-    }
-
-    private void drawChunks(PreviewBlockModelCache.Ready ready, StructurePreviews.Projection intent, double x, double y, double z, BooleanSupplier guard) {
+    private void drawChunks(PreviewBlockModelCache.Ready ready, StructurePreviews.Projection intent, double x, double y, double z,
+                            BooleanSupplier guard, @Nullable IntPredicate visible) {
         var options = intent.options();
         int visits = ready.chunks().size() <= options.blockModelRenderAllChunksIfUnder()
             ? ready.chunks().size() : options.blockModelChunkVisitsPerFrame();
@@ -274,7 +253,7 @@ public final class PreviewBlockModels implements AutoCloseable {
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
             boolean multiDraw = GLContext.getCapabilities().OpenGL14;
             for (int layer = 0; layer < 3; layer++) {
-                if (!drawLayer(ready, selected, layer, multiDraw, guard)) return;
+                if (!drawLayer(ready, selected, layer, multiDraw, guard, visible)) return;
             }
             var translucent = PreviewBlockModelCache.translucentOrder(selected, intent.anchor(), x, y, z, ready.translucent);
             if (translucent.isEmpty()) return;
@@ -282,7 +261,7 @@ public final class PreviewBlockModels implements AutoCloseable {
                 GlStateManager.enableBlend();
                 GlStateManager.depthMask(false);
             }
-            drawLayer(ready, translucent, 3, multiDraw, guard);
+            drawLayer(ready, translucent, 3, multiDraw, guard, visible);
         } finally {
             GL11.glPopClientAttrib();
             OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, oldArrayBuffer);
@@ -290,7 +269,7 @@ public final class PreviewBlockModels implements AutoCloseable {
     }
 
     private boolean drawLayer(PreviewBlockModelCache.Ready ready, List<PreviewBlockModelCache.ChunkMesh> chunks,
-                              int layer, boolean multiDraw, BooleanSupplier guard) {
+                              int layer, boolean multiDraw, BooleanSupplier guard, @Nullable IntPredicate visible) {
         Page page = null;
         try {
             for (int i = 0; i < chunks.size(); i++) {
@@ -303,13 +282,14 @@ public final class PreviewBlockModels implements AutoCloseable {
                         page = slice.page;
                         page.bind();
                     }
-                    ranges.add(slice.first, slice.count);
+                    if (visible == null) ranges.add(slice.first, slice.count);
+                    else slice.cells.emit(visible, slice.first, ranges::add);
                 } else {
                     if (page != null) {
                         ranges.draw(GL11.GL_QUADS, multiDraw);
                         page = null;
                     }
-                    mesh.draw();
+                    ((CpuMesh) mesh).draw(visible);
                 }
             }
             if (page != null) ranges.draw(GL11.GL_QUADS, multiDraw);
@@ -390,7 +370,41 @@ public final class PreviewBlockModels implements AutoCloseable {
         PreviewBlockModelCache.rethrow(failure);
     }
 
-    private Vbo uploadSlice(int layer, BufferBuilder buffer) {
+    /** Per-cell ends refer to immutable geometry. World observations only change which spans are submitted. */
+    static final class CellRanges {
+        private final IntArrayList ends = new IntArrayList();
+
+        void append(int cell, int end) {
+            int size = ends.size();
+            if (size > 0 && ends.getInt(size - 2) == cell) ends.set(size - 1, end);
+            else {
+                ends.add(cell);
+                ends.add(end);
+            }
+        }
+
+        void emit(IntPredicate visible, int first, RangeSink sink) {
+            int start = -1;
+            int previous = 0;
+            for (int i = 0; i < ends.size(); i += 2) {
+                if (visible.test(ends.getInt(i))) {
+                    if (start < 0) start = previous;
+                } else if (start >= 0) {
+                    sink.add(first + start, previous - start);
+                    start = -1;
+                }
+                previous = ends.getInt(i + 1);
+            }
+            if (start >= 0) sink.add(first + start, previous - start);
+        }
+    }
+
+    @FunctionalInterface
+    interface RangeSink {
+        void add(int first, int count);
+    }
+
+    private Vbo uploadSlice(int layer, BufferBuilder buffer, CellRanges cells) {
         int count = buffer.getVertexCount();
         var page = pages[layer];
         if (page == null || page.references == 0 || count > page.capacity - page.used) {
@@ -398,7 +412,7 @@ public final class PreviewBlockModels implements AutoCloseable {
             page = new Page(Math.max(count, target));
             pages[layer] = page;
         }
-        var slice = new Vbo(page, page.used, count);
+        var slice = new Vbo(page, page.used, count, cells);
         try {
             page.append(buffer.getByteBuffer());
             page.used += count;
@@ -453,19 +467,15 @@ public final class PreviewBlockModels implements AutoCloseable {
         private final Page page;
         private final int first;
         private final int count;
+        private final CellRanges cells;
         private boolean closed;
 
-        Vbo(Page page, int first, int count) {
+        Vbo(Page page, int first, int count, CellRanges cells) {
+            this.cells = cells;
             this.page = page;
             this.first = first;
             this.count = count;
             page.references++;
-        }
-
-        @Override
-        public void draw() {
-            page.bind();
-            GlStateManager.glDrawArrays(GL11.GL_QUADS, first, count);
         }
 
         @Override
@@ -539,18 +549,20 @@ public final class PreviewBlockModels implements AutoCloseable {
 
     private final class CpuMesh implements PreviewBlockModelCache.LayerMesh {
         private int[] vertices;
+        private final CellRanges cells;
 
-        private CpuMesh(int[] vertices) {
+        private CpuMesh(int[] vertices, CellRanges cells) {
             this.vertices = vertices;
+            this.cells = cells;
         }
 
-        @Override
-        public void draw() {
+        void draw(@Nullable IntPredicate visible) {
             var buffer = buffers.borrow();
             try {
                 OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, 0);
                 buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
-                buffer.addVertexData(vertices);
+                if (visible == null) buffer.addVertexData(vertices);
+                else cells.emit(visible, 0, (first, count) -> PreviewBlockVertices.append(buffer, vertices, first * 7, count * 7));
                 buffer.finishDrawing();
                 uploader.draw(buffer);
             } finally {
@@ -568,6 +580,8 @@ public final class PreviewBlockModels implements AutoCloseable {
         private final StructurePreviewModel model;
         private final Object token;
         private final BufferBuilder[] layerBuffers = new BufferBuilder[4];
+        private final CellRanges[] cells = new CellRanges[4];
+        private int cellIndex;
         private final PreviewBlockQuadCursor.QuadSink sink = this::append;
         private boolean released;
         private StructurePreviewModel.Cell activeCell;
@@ -583,10 +597,11 @@ public final class PreviewBlockModels implements AutoCloseable {
         }
 
         @Override
-        public boolean appendStep(StructurePreviewModel.Cell cell) {
+        public boolean appendStep(int index, StructurePreviewModel.Cell cell) {
             requireOwner();
             if (!valid()) return false;
             if (activeCell != cell) {
+                cellIndex = index;
                 activeCell = cell;
                 cursor = new PreviewBlockQuadCursor(model, cell, this::valid, sceneAccess);
             }
@@ -604,9 +619,11 @@ public final class PreviewBlockModels implements AutoCloseable {
             if (buffer == null) {
                 buffer = buffers.borrow();
                 layerBuffers[layer] = buffer;
+                if (sceneAccess == null) cells[layer] = new CellRanges();
                 buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.BLOCK);
             }
             PreviewBlockVertices.append(buffer, data, offset, tint, ByteOrder.nativeOrder(), translation);
+            if (sceneAccess == null) cells[layer].append(cellIndex, buffer.getVertexCount());
         }
 
         @Override
@@ -623,11 +640,11 @@ public final class PreviewBlockModels implements AutoCloseable {
                 buffer.finishDrawing();
                 if (buffer.getVertexCount() > 0 && valid()) {
                     if (OpenGlHelper.useVbo()) {
-                        created = uploadSlice(layer, buffer);
+                        created = uploadSlice(layer, buffer, cells[layer]);
                     } else {
                         int[] data = new int[buffer.getVertexCount() * 7];
                         buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder()).asIntBuffer().get(data);
-                        created = new CpuMesh(data);
+                        created = new CpuMesh(data, cells[layer]);
                     }
                     if (!valid()) {
                         var obsolete = created;
