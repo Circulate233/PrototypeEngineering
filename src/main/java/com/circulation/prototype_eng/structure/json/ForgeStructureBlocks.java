@@ -21,10 +21,8 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
     private Cache cache;
 
     public ForgeStructureBlocks() {
-        this(id -> {
-            if (!Block.REGISTRY.containsKey(id)) throw new IllegalArgumentException("Unknown block ID: " + id);
-            return Block.REGISTRY.getObject(id);
-        }, () -> new ArrayList<>(Block.REGISTRY.getKeys()));
+        this(id -> Block.REGISTRY.containsKey(id) ? Block.REGISTRY.getObject(id) : null,
+            () -> new ArrayList<>(Block.REGISTRY.getKeys()));
     }
 
     ForgeStructureBlocks(Function<ResourceLocation, Block> lookup, Supplier<List<ResourceLocation>> registryIds) {
@@ -33,7 +31,7 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
     }
 
     private <T> T isolated(Supplier<T> action) {
-        try (var scope = StructureResolution.open(this)) {
+        try (var _ = StructureResolution.open(this)) {
             return action.get();
         }
     }
@@ -57,8 +55,14 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
         return result.get();
     }
 
-    private Block nativeBlock(ResourceLocation id) {
+    private Block findBlock(ResourceLocation id) {
         return cached(cache().blocks, id, () -> lookup.apply(id));
+    }
+
+    Block nativeBlock(ResourceLocation id) {
+        var block = findBlock(id);
+        if (block == null) throw new IllegalArgumentException("Unknown block ID: " + id);
+        return block;
     }
 
     @SuppressWarnings("deprecation")
@@ -122,8 +126,42 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
         return cached(cache().displays, new NativeKey(state, nbt), () -> StructureDisplay.BlockOption.of(state, nbt));
     }
 
+    private static final Pattern LITERAL_ID = Pattern.compile("[a-z0-9_-]+:[a-z0-9/_-]+");
+
+    private List<Block> literalChoices(String expression) {
+        int start = expression.startsWith("^") ? 1 : 0;
+        int end = expression.endsWith("$") ? expression.length() - 1 : expression.length();
+        if (expression.startsWith("(?:", start) && end > start + 3 && expression.charAt(end - 1) == ')') {
+            start += 3;
+            end--;
+        }
+        var matcher = LITERAL_ID.matcher(expression);
+        var ids = new ArrayList<ResourceLocation>();
+        while (true) {
+            int separator = expression.indexOf('|', start);
+            int limit = separator < 0 ? end : separator;
+            if (!matcher.region(start, limit).matches()) return null;
+            ids.add(new ResourceLocation(expression.substring(start, limit)));
+            if (separator < 0) break;
+            start = separator + 1;
+        }
+        ids.sort(null);
+        var result = new ArrayList<Block>(ids.size());
+        ResourceLocation previous = null;
+        for (var id : ids) {
+            if (!id.equals(previous)) {
+                var block = findBlock(id);
+                if (block != null && block != Blocks.AIR) result.add(block);
+                previous = id;
+            }
+        }
+        return result;
+    }
+
     private List<Block> expand(String expression) {
         return cached(cache().regexBlocks, expression, () -> {
+            var literals = literalChoices(expression);
+            if (literals != null) return literals;
             var matcher = Pattern.compile(expression).matcher("");
             var result = new ArrayList<Block>();
             if (cache().sortedIds == null) {
@@ -144,7 +182,7 @@ public final class ForgeStructureBlocks implements StructureBlockResolver {
         });
     }
 
-    private StructurePredicate membership(List<Block> blocks) {
+    StructurePredicate membership(List<Block> blocks) {
         return cached(cache().memberships, blocks, () -> StructurePredicates.blocks(blocks));
     }
 

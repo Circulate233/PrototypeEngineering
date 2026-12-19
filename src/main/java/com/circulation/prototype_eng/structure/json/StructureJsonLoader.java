@@ -1,7 +1,6 @@
 package com.circulation.prototype_eng.structure.json;
 
 import ae2.api.orientation.BlockOrientation;
-import com.circulation.prototype_eng.resource.BinaryDocuments;
 import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
@@ -14,8 +13,12 @@ import com.circulation.prototype_eng.api.structure.json.StructureBlockResolver;
 import com.circulation.prototype_eng.api.structure.json.StructureJsonException;
 import com.circulation.prototype_eng.api.structure.json.StructureJsonParameters;
 import com.circulation.prototype_eng.api.structure.json.StructurePredicateRegistry;
+import com.circulation.prototype_eng.api.structure.json.StructureResolution;
+import com.circulation.prototype_eng.resource.BinaryDocuments;
+import com.circulation.prototype_eng.resource.StructureCompiler;
 import com.circulation.prototype_eng.structure.SliceStructure;
 import com.circulation.prototype_eng.structure.TemplateStructure;
+import com.circulation.prototype_eng.structure.json.StructureVariables.Literal;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -28,42 +31,50 @@ import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import com.google.gson.*;
-import java.io.StringReader;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Strict PreInit DTO capture, followed by explicit PostInit resolution of one complete candidate.
- */
 public final class StructureJsonLoader {
     private final List<Data> definitions;
+    private final StructureVariables variables;
 
-    private StructureJsonLoader(List<Data> definitions) {
+    private StructureJsonLoader(List<Data> definitions, StructureVariables variables) {
         this.definitions = definitions;
+        this.variables = variables;
     }
 
     public static StructureJsonLoader empty() {
-        return new StructureJsonLoader(List.of());
+        return new StructureJsonLoader(List.of(), new StructureVariables());
     }
 
-    /**
-     * Empty directories are a valid pure library; no sample machines or registry calls occur here.
-     */
     public static StructureJsonLoader readDirectory(Path directory) {
-        if (Files.notExists(directory)) return empty();
+        var definitions = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
+        var variables = new StructureVariables();
+        readFiles(directory.resolveSibling(StructureCompiler.VARIABLES), variables::read);
+        readFiles(directory, (source, input) -> addData(definitions, readDefinition(source, input)));
+        return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()), variables);
+    }
+
+    @FunctionalInterface
+    private interface SourceReader {
+        void read(String source, InputStream input) throws IOException;
+    }
+
+    private static void readFiles(Path directory, SourceReader reader) {
+        if (Files.notExists(directory)) return;
         if (!Files.isDirectory(directory))
             throw new StructureJsonException(directory.toString(), "$", "Structure root is not an accessible directory");
-        var definitions = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
         try {
             var files = new ObjectArrayList<String>();
             Files.walkFileTree(directory, new SimpleFileVisitor<>() {
@@ -80,7 +91,7 @@ public final class StructureJsonLoader {
                 String source = files.get(index8);
                 if (source.endsWith(".bin") && Files.exists(directory.resolve(BinaryDocuments.stem(source) + ".json"))) continue;
                 try (var input = Files.newInputStream(directory.resolve(source))) {
-                    addData(definitions, readDefinition(source, input));
+                    reader.read(source, input);
                 } catch (IOException failure) {
                     throw new StructureJsonException(source, "$", "Cannot read structure file", failure);
                 }
@@ -88,25 +99,23 @@ public final class StructureJsonLoader {
         } catch (IOException failure) {
             throw new StructureJsonException(directory.toString(), "$", "Cannot enumerate structure directory", failure);
         }
-        return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()));
     }
 
-    /**
-     * Stable source ordering also supports Java callers supplying detached JSON text.
-     */
     public static StructureJsonLoader readSources(Map<String, String> sources) {
+        return readSources(sources, Map.of());
+    }
+
+    public static StructureJsonLoader readSources(Map<String, String> sources, Map<String, String> variableSources) {
+        var variables = new StructureVariables();
+        variableSources.forEach((source, json) -> variables.add(StructureJsonParameters.read(source, new StringReader(json))));
         var definitions = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(sources.size());
         var orderedSources = new ObjectArrayList<>(sources.keySet());
         orderedSources.sort(Comparator.naturalOrder());
         for (int index9 = 0; index9 < orderedSources.size(); index9++) {
             var source = orderedSources.get(index9);
-            add(definitions, StructureJsonParameters.read(source, new StringReader(sources.get(source))));
+            addData(definitions, data(StructureJsonParameters.read(source, new StringReader(sources.get(source)))));
         }
-        return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()));
-    }
-
-    private static void add(Object2ObjectLinkedOpenHashMap<ResourceLocation, Data> definitions, StructureJsonParameters root) {
-        addData(definitions, data(root));
+        return new StructureJsonLoader(new ObjectArrayList<>(definitions.values()), variables);
     }
 
     private static void addData(Object2ObjectLinkedOpenHashMap<ResourceLocation, Data> definitions, Data definition) {
@@ -164,19 +173,28 @@ public final class StructureJsonLoader {
     }
 
     private static Cell cell(StructureJsonParameters entry) {
-        entry.fields("pos", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
+        entry.fields("pos", "ref", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
         var position = entry.at("pos").position();
         if (!BlockPos2ObjectMap.canPackY(position.getY()))
             throw entry.at("pos").at("y").error("Template Y is outside the packed BlockPos range: " + position.getY());
-        var options = new ObjectArrayList<Option>();
+        var options = new ObjectArrayList<Alternative>();
         if (entry.has("blockId")) options.add(option(entry, false));
         else if (entry.has("meta") || entry.has("nbt") || entry.has("properties"))
             throw entry.error("meta/nbt/properties require blockId");
+        if (entry.has("ref")) {
+            if (entry.has("blockId")) throw entry.at("ref").error("ref and blockId are mutually exclusive");
+            options.add(reference(entry));
+        }
         if (entry.has("alternatives")) {
-            var elements3 = entry.array("alternatives");
-            for (int index3 = 0; index3 < elements3.size(); index3++) {
-                var alternative = elements3.get(index3);
-                options.add(option(alternative, true));
+            var entries = entry.array("alternatives");
+            for (int i = 0; i < entries.size(); i++) {
+                var alternative = entries.get(i);
+                if (alternative.isString()) {
+                    options.add(new Literal(alternative.id(), alternative));
+                } else if (alternative.has("ref")) {
+                    alternative.fields("ref");
+                    options.add(reference(alternative));
+                } else options.add(option(alternative, true));
             }
         }
         var predicates = specs(entry, "predicates");
@@ -191,7 +209,9 @@ public final class StructureJsonLoader {
                 var elements1 = spec.array("blocks");
                 for (int index = 0; index < elements1.size(); index++) {
                     var block = elements1.get(index);
-                    blocks.add(option(block, true));
+                    if (block.isString()) {
+                        blocks.add(new Option(block.id(), 0, Map.of(), Map.of(), block));
+                    } else blocks.add(option(block, true));
                 }
             }
             var regex = new ObjectArrayList<StructureJsonParameters>();
@@ -210,9 +230,15 @@ public final class StructureJsonLoader {
         return new Cell(position, options, predicates, display);
     }
 
-    private static Option option(StructureJsonParameters entry, boolean checkFields) {
+    static Reference reference(StructureJsonParameters entry) {
+        var ref = entry.at("ref");
+        return new Reference(ref.id(), ref);
+    }
+
+    static Option option(StructureJsonParameters entry, boolean checkFields) {
         if (checkFields) entry.fields("blockId", "meta", "nbt", "properties");
-        return new Option(entry.id("blockId"), entry.meta(), entry.stringMap("nbt"), entry.stringMap("properties"), entry);
+        var id = entry.at("blockId");
+        return new Option(id.id(), entry.meta(), entry.stringMap("nbt"), entry.stringMap("properties"), id);
     }
 
     private static List<Spec> specs(StructureJsonParameters parent, String field) {
@@ -229,40 +255,44 @@ public final class StructureJsonLoader {
         return specs;
     }
 
-    private static StructureDefinition build(Data data, List<MachineStructure> children,
+    static StructurePredicate resolveOption(Option option, StructureBlockResolver blocks, int index) {
+        try {
+            return blocks.resolveState(option.id, option.meta, option.nbt, option.properties);
+        } catch (RuntimeException failure) {
+            StructureBlockFallback.report(option.location.atPatternIndex(index), option.id, failure);
+            return blocks.resolveState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of());
+        }
+    }
+
+    private static StructureDefinition build(Data data, StructureVariables.Bindings variables, List<MachineStructure> children,
                                              StructurePredicateRegistry factories, StructureBlockResolver blocks,
                                              Map<List<StructurePredicate>, StructurePredicate> composites,
-                                             Map<List<StructurePredicate>, StructurePredicate> alternativesCache, Map<Spec, StructurePredicate> predicates) {
+                                             Map<Spec, StructurePredicate> predicates) {
         var pattern = new BlockPos2ObjectMap<StructurePredicate>(data.pattern.size());
         var displays = new BlockPos2ObjectMap<StructureDisplay>(data.pattern.size());
-        for (int index17 = 0; index17 < data.pattern.size(); index17++) {
-            var cell = data.pattern.get(index17);
-            var parts = new ObjectArrayList<StructurePredicate>(cell.options.size());
-            var alternatives = new ObjectArrayList<StructurePredicate>(cell.options.size());
-            for (int index16 = 0; index16 < cell.options.size(); index16++) {
-                var option = cell.options.get(index16);
-                try {
-                    alternatives.add(blocks.resolveState(option.id, option.meta, option.nbt, option.properties));
-                } catch (RuntimeException failure) {
-                    StructureBlockFallback.report(option.location.atPatternIndex(index17).at("blockId"), option.id, failure);
-                    alternatives.add(blocks.resolveState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
+        boolean compiled = data.location.source().endsWith(".bin");
+        for (int cellIndex = 0; cellIndex < data.pattern.size(); cellIndex++) {
+            var cell = data.pattern.get(cellIndex);
+            var material = cell.options.isEmpty() ? null : variables.material(cell.options, cellIndex, compiled);
+            if (material != null && cell.predicates.isEmpty()) {
+                pattern.put(cell.position, material.predicate());
+            } else {
+                var parts = new ObjectArrayList<StructurePredicate>(cell.predicates.size() + 1);
+                boolean reusable = material == null || material.reusable();
+                if (material != null) parts.add(material.predicate());
+                for (var spec : cell.predicates) {
+                    boolean share = factories.reusable(spec.identifier.id());
+                    reusable &= share;
+                    var predicate = share ? predicates.get(spec) : null;
+                    if (predicate == null) {
+                        predicate = factories.create(spec.identifier.atPatternIndex(cellIndex), spec.parameters.atPatternIndex(cellIndex), blocks);
+                        if (share) predicates.put(spec, predicate);
+                    }
+                    parts.add(predicate);
                 }
+                pattern.put(cell.position, reusable
+                    ? composites.computeIfAbsent(parts, StructurePredicates::all) : StructurePredicates.all(parts));
             }
-            boolean reusable = true;
-            if (!alternatives.isEmpty()) parts.add(alternativesCache.computeIfAbsent(alternatives, StructurePredicates::any));
-            for (int index11 = 0; index11 < cell.predicates.size(); index11++) {
-                var spec = cell.predicates.get(index11);
-                boolean share = factories.reusable(spec.identifier.id());
-                reusable &= share;
-                var predicate = share ? predicates.get(spec) : null;
-                if (predicate == null) {
-                    predicate = factories.create(spec.identifier.atPatternIndex(index17), spec.parameters.atPatternIndex(index17), blocks);
-                    if (share) predicates.put(spec, predicate);
-                }
-                parts.add(predicate);
-            }
-            pattern.put(cell.position, reusable
-                ? composites.computeIfAbsent(parts, StructurePredicates::all) : StructurePredicates.all(parts));
             if (cell.display != null) {
                 String defaultKey = cell.display.key == null
                     ? data.id + "@" + cell.position.getX() + "," + cell.position.getY() + "," + cell.position.getZ() : cell.display.key;
@@ -289,7 +319,7 @@ public final class StructureJsonLoader {
             try {
                 choices.add(blocks.displayState(option.id, option.meta, option.nbt, option.properties));
             } catch (RuntimeException failure) {
-                StructureBlockFallback.report(option.location.at("blockId"), option.id, failure);
+                StructureBlockFallback.report(option.location, option.id, failure);
                 choices.add(blocks.displayState(StructureBlockFallback.BEDROCK, 0, Map.of(), Map.of()));
                 replaced = true;
             }
@@ -313,33 +343,32 @@ public final class StructureJsonLoader {
         return new StructureDisplay(data.key == null ? defaultKey : data.key, new ObjectArrayList<>(choices), replaced ? null : data.tileNbt);
     }
 
-    /**
-     * Configured definitions replace bundled JSON definitions with the same structure ID.
-     */
     public StructureJsonLoader withResources(ModResources resources) {
         var combined = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>();
-        resources.visitStreams("structures", (source, _, input) -> addData(combined, readDefinition(source, input)));
-        if (combined.isEmpty()) return this;
+        var merged = new StructureVariables();
+        resources.visitStreams((source, location, input) -> {
+            if (location.getPath().startsWith(ModResources.ROOT + StructureCompiler.VARIABLES + "/"))
+                merged.read(source, input);
+            else addData(combined, readDefinition(source, input));
+        }, StructureCompiler.VARIABLES, "structures");
+        merged.overrideWith(variables);
         for (int i = 0; i < definitions.size(); i++) {
             var definition = definitions.get(i);
             combined.put(definition.id, definition);
         }
-        return new StructureJsonLoader(new ObjectArrayList<>(combined.values()));
+        return new StructureJsonLoader(new ObjectArrayList<>(combined.values()), merged);
     }
 
-    /**
-     * Resolves JSON/Java references together, never consulting the already published catalog.
-     */
     public StructureCatalog resolve(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
-        try (var scope = com.circulation.prototype_eng.api.structure.json.StructureResolution.open(blocks)) {
+        try (var _ = StructureResolution.open(blocks)) {
             return resolveCandidate(javaDefinitions, factories, blocks);
         }
     }
 
     private StructureCatalog resolveCandidate(StructureCatalog javaDefinitions, StructurePredicateRegistry factories, StructureBlockResolver blocks) {
-        var composites = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
-        var alternativesCache = new java.util.HashMap<List<StructurePredicate>, StructurePredicate>();
-        var predicates = new java.util.IdentityHashMap<Spec, StructurePredicate>();
+        var bindings = variables.bind(factories, blocks);
+        var composites = new HashMap<List<StructurePredicate>, StructurePredicate>();
+        var predicates = new IdentityHashMap<Spec, StructurePredicate>();
         var pending = new Object2ObjectLinkedOpenHashMap<ResourceLocation, Data>(definitions.size());
         var resolved = new Object2ObjectLinkedOpenHashMap<>(javaDefinitions.definitions());
         for (int index13 = 0; index13 < definitions.size(); index13++) {
@@ -348,7 +377,6 @@ public final class StructureJsonLoader {
                 throw definition.location.at("id").error("JSON/Java structure ID conflict: " + definition.id);
             pending.put(definition.id, definition);
         }
-        // Explicit DFS frames preserve reference identity without imposing Java recursion depth on DAGs.
         for (int index18 = 0; index18 < definitions.size(); index18++) {
             var definition = definitions.get(index18);
             if (resolved.containsKey(definition.id)) continue;
@@ -380,7 +408,7 @@ public final class StructureJsonLoader {
                         stack.add(new Frame(childData));
                     }
                 } else {
-                    resolved.put(frame.data.id, build(frame.data, frame.children, factories, blocks, composites, alternativesCache, predicates));
+                    resolved.put(frame.data.id, build(frame.data, bindings, frame.children, factories, blocks, composites, predicates));
                     visiting.remove(frame.data.id);
                     stack.removeLast();
                 }
@@ -394,7 +422,7 @@ public final class StructureJsonLoader {
         return new StructureCatalog(ordered);
     }
 
-    private static final int BINARY_MAGIC = com.circulation.prototype_eng.resource.StructureCompiler.MAGIC;
+    private static final int BINARY_MAGIC = StructureCompiler.MAGIC;
 
     private static Data readDefinition(String source, InputStream stream) throws IOException {
         if (!source.endsWith(".bin"))
@@ -405,7 +433,7 @@ public final class StructureJsonLoader {
         int count = input.readInt();
         if (count < 0) throw new IOException("Negative compiled structure cell count");
         var cells = new ObjectArrayList<Cell>();
-        var seen = new com.circulation.prototype_eng.util.BlockPos2ObjectMap<Boolean>();
+        var seen = new BlockPos2ObjectMap<Boolean>();
         for (int i = 0; i < count; i++) {
             var position = new BlockPos(input.readInt(), input.readInt(), input.readInt());
             int index = input.readInt();
@@ -424,17 +452,17 @@ public final class StructureJsonLoader {
         if (!source.endsWith(".bin")) {
             var root = StructureJsonParameters.read(source, new InputStreamReader(input, StandardCharsets.UTF_8));
             data(root);
-            com.circulation.prototype_eng.resource.StructureCompiler.write(output, root.json());
+            StructureCompiler.write(output, root.json());
             return;
         }
         Files.createDirectories(output.getParent());
         var temporary = Files.createTempFile(output.getParent(), ".pe-structure-", ".tmp");
         try {
-            Files.copy(input, temporary, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
             try (var compiled = Files.newInputStream(temporary)) {
                 readDefinition(source, compiled);
             }
-            Files.move(temporary, output, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temporary, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temporary); }
     }
 
@@ -444,17 +472,25 @@ public final class StructureJsonLoader {
                         int min, int max, BlockPos sliceOffset, StructureJsonParameters location) {
     }
 
-    private record Cell(BlockPos position, List<Option> options, List<Spec> predicates, @Nullable Display display) {
+    public static void compileVariables(String source, InputStream input, Path output) throws IOException {
+        var document = StructureVariables.document(source, input);
+        StructureCompiler.validateVariables(document.json());
+        BinaryDocuments.write(output, document.json());
     }
 
-    private record Option(ResourceLocation id, int meta, Map<String, String> nbt, Map<String, String> properties,
-                          StructureJsonParameters location) {
+    sealed interface Alternative extends StructureVariables.Choice permits Option, Reference, Literal {}
+
+    private record Cell(BlockPos position, List<Alternative> options, List<Spec> predicates, @Nullable Display display) {
+    }
+
+    record Option(ResourceLocation id, int meta, Map<String, String> nbt, Map<String, String> properties,
+                  StructureJsonParameters location) implements Alternative {
     }
 
     private record Spec(StructureJsonParameters identifier, StructureJsonParameters parameters) {
     }
 
-    private record Reference(ResourceLocation id, StructureJsonParameters location) {
+    record Reference(ResourceLocation id, StructureJsonParameters location) implements Alternative {
     }
 
     private record Display(@Nullable String key, List<Option> blocks, List<StructureJsonParameters> regex,

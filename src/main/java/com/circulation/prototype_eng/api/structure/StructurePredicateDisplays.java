@@ -31,16 +31,20 @@ final class StructurePredicateDisplays {
         var facts = new Reference2ObjectOpenHashMap<StructurePredicate, Fact>();
         var queue = new ObjectArrayFIFOQueue<StructurePredicate>();
         var exactSeeds = new ObjectLinkedOpenHashSet<Seed>();
-        var blockSeeds = new ObjectLinkedOpenHashSet<Seed>();
+        boolean ordered = StructurePredicates.orderedDisplay(root);
+        var blockSeeds = ordered ? exactSeeds : new ObjectLinkedOpenHashSet<Seed>();
         queue.enqueue(root);
         while (!queue.isEmpty()) {
             var predicate = queue.dequeue();
             if (facts.containsKey(predicate)) continue;
             var fact = StructurePredicates.displayFact(predicate);
             facts.put(predicate, fact);
-            if (fact instanceof Branch branch) for (int index = 0; index < branch.children.size(); index++) {
-                var child = branch.children.get(index);
-                queue.enqueue(child);
+            if (fact instanceof Branch branch) {
+                if (ordered) {
+                    for (int i = branch.children.size() - 1; i >= 0; i--) queue.enqueueFirst(branch.children.get(i));
+                } else {
+                    for (int i = 0; i < branch.children.size(); i++) queue.enqueue(branch.children.get(i));
+                }
             }
             if (fact instanceof Material(var exact, var membership, var authored)) {
                 if (exact != null) exactSeeds.add(new Seed(StructureDisplay.BlockOption.of(exact, Map.of()), exact));
@@ -61,7 +65,7 @@ final class StructurePredicateDisplays {
             }
         }
         if (facts.get(root) instanceof Material material && material.authored != null) return material.authored;
-        exactSeeds.addAll(blockSeeds);
+        if (!ordered) exactSeeds.addAll(blockSeeds);
         var options = new ObjectLinkedOpenHashSet<StructureDisplay.BlockOption>();
         boolean complete = true;
         String tileNbt = null;

@@ -21,12 +21,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Built-in PM predicate behavior composed over declared, detached queries.
- * List declarations are borrowed read-only and must support constant-time indexed access.
- */
+/** List declarations are borrowed read-only and must support constant-time indexed access. */
 @SuppressWarnings({"unused", "ReturnOfInnerClass"})
-// Public factories; private retained cursors own their detached predicate data.
 public final class StructurePredicates {
     private StructurePredicates() {
     }
@@ -78,19 +74,26 @@ public final class StructurePredicates {
     }
 
     public static StructurePredicate all(Collection<? extends StructurePredicate> predicates) {
-        return composite(predicates, true);
+        return composite(predicates, true, false);
     }
 
     public static StructurePredicate any(Collection<? extends StructurePredicate> predicates) {
-        return composite(predicates, false);
+        return composite(predicates, false, false);
     }
 
-    private static StructurePredicate composite(Collection<? extends StructurePredicate> predicates, boolean all) {
+    public static StructurePredicate orderedAny(Collection<? extends StructurePredicate> predicates) {
+        return composite(predicates, false, true);
+    }
+
+    private static StructurePredicate composite(Collection<? extends StructurePredicate> predicates, boolean all, boolean ordered) {
         List<StructurePredicate> indexed = indexed(predicates);
         boolean reusable = true;
-        for (int index = 0; reusable && index < indexed.size(); index++)
-            reusable = indexed.get(index).planReusable();
-        return new Composite(indexed, all, reusable);
+        for (int index = 0; index < indexed.size(); index++) {
+            var child = indexed.get(index);
+            reusable = reusable && child.planReusable();
+            if (child instanceof Composite composite && composite.ordered) ordered = true;
+        }
+        return new Composite(indexed, all, reusable, ordered);
     }
 
     @SuppressWarnings("unchecked")
@@ -198,6 +201,10 @@ public final class StructurePredicates {
             return axis.getAllowedValues().contains(transformed) ? state.withProperty(axis, transformed) : state;
         }
         return state;
+    }
+
+    static boolean orderedDisplay(StructurePredicate predicate) {
+        return predicate instanceof Composite composite && composite.ordered;
     }
 
     static StructurePredicateDisplays.Fact displayFact(StructurePredicate predicate) {
@@ -366,10 +373,10 @@ public final class StructurePredicates {
     }
 
     private record Composite(List<StructurePredicate> children, boolean all,
-                             boolean planReusable,
+                             boolean planReusable, boolean ordered,
                              StructurePredicateDisplays.Cache presentation) implements StructurePredicate.ControllerAware {
-        private Composite(List<StructurePredicate> children, boolean all, boolean planReusable) {
-            this(children, all, planReusable, new StructurePredicateDisplays.Cache());
+        private Composite(List<StructurePredicate> children, boolean all, boolean planReusable, boolean ordered) {
+            this(children, all, planReusable, ordered, new StructurePredicateDisplays.Cache());
         }
 
         @Override
@@ -430,7 +437,7 @@ public final class StructurePredicates {
                         index++;
                     }
                     if (!work.take()) return false;
-                    finish(new Composite(transformed, all, reusable));
+                    finish(new Composite(transformed, all, reusable, ordered));
                     return true;
                 }
             };
@@ -497,7 +504,7 @@ public final class StructurePredicates {
                 transformed.add(result);
                 reusable = reusable && result.planReusable();
             }
-            return new Composite(transformed, all, reusable);
+            return new Composite(transformed, all, reusable, ordered);
         }
     }
 

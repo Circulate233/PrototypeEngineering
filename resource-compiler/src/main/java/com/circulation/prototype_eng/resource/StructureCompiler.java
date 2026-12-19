@@ -4,9 +4,12 @@ import com.google.gson.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.regex.Pattern;
 
 public final class StructureCompiler {
     public static final int MAGIC = 0x50455331;
+    private static final Pattern RESOURCE_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
+    public static final String VARIABLES = "structure_variables";
     private StructureCompiler() {}
 
     public static void write(Path output, JsonObject root) throws IOException {
@@ -72,7 +75,7 @@ public final class StructureCompiler {
 
     private static void id(JsonElement value) {
         string(value);
-        if (!value.getAsString().matches("[a-z0-9_.-]+:[a-z0-9/._-]+"))
+        if (!RESOURCE_ID.matcher(value.getAsString()).matches())
             throw new IllegalArgumentException("Invalid resource ID: " + value);
     }
 
@@ -95,15 +98,40 @@ public final class StructureCompiler {
             }
     }
 
+    public static void validateVariables(JsonObject root) {
+        for (var entry : root.entrySet()) {
+            if (!RESOURCE_ID.matcher(entry.getKey()).matches())
+                throw new IllegalArgumentException("Invalid structure variable ID: " + entry.getKey());
+            if (!entry.getValue().isJsonArray() || entry.getValue().getAsJsonArray().size() == 0)
+                throw new IllegalArgumentException("Expected nonempty block choices for " + entry.getKey());
+            for (var value : entry.getValue().getAsJsonArray()) {
+                if (value.isJsonPrimitive()) id(value);
+                else {
+                    var choice = value.getAsJsonObject();
+                    if (choice.has("id")) predicate(choice);
+                    else alternative(choice);
+                }
+            }
+        }
+    }
+
+    private static void alternative(JsonObject choice) {
+        if (choice.has("ref")) {
+            fields(choice, "ref");
+            id(choice.get("ref"));
+        } else option(choice, true);
+    }
+
+    private static void predicate(JsonObject object) {
+        fields(object, "id", "params");
+        id(object.get("id"));
+        if (object.has("params") && !object.get("params").isJsonObject())
+            throw new IllegalArgumentException("Predicate parameters must be an object");
+    }
+
     private static void specs(JsonObject parent, String name) {
         if (!parent.has(name)) return;
-        for (var spec : parent.getAsJsonArray(name)) {
-            var object = spec.getAsJsonObject();
-            fields(object, "id", "params");
-            id(object.get("id"));
-            if (object.has("params") && !object.get("params").isJsonObject())
-                throw new IllegalArgumentException("Predicate parameters must be an object");
-        }
+        for (var spec : parent.getAsJsonArray(name)) predicate(spec.getAsJsonObject());
     }
 
     private static void validate(JsonObject root) {
@@ -123,14 +151,20 @@ public final class StructureCompiler {
             throw new IllegalArgumentException("Slice fields require slice structure type");
         for (var entry : root.getAsJsonArray("pattern")) {
             var cell = entry.getAsJsonObject();
-            fields(cell, "pos", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
+            fields(cell, "pos", "ref", "blockId", "meta", "nbt", "properties", "alternatives", "predicates", "display");
             position(cell.getAsJsonObject("pos"));
             if (cell.has("blockId")) option(cell, false);
             else if (cell.has("meta") || cell.has("nbt") || cell.has("properties"))
                 throw new IllegalArgumentException("meta/nbt/properties require blockId");
-            boolean material = cell.has("blockId");
+            if (cell.has("ref")) {
+                if (cell.has("blockId")) throw new IllegalArgumentException("ref and blockId are mutually exclusive");
+                id(cell.get("ref"));
+            }
+            boolean material = cell.has("blockId") || cell.has("ref");
             if (cell.has("alternatives")) for (var alternative : cell.getAsJsonArray("alternatives")) {
-                option(alternative.getAsJsonObject(), true); material = true;
+                if (alternative.isJsonPrimitive()) id(alternative);
+                else alternative(alternative.getAsJsonObject());
+                material = true;
             }
             specs(cell, "predicates");
             if (!material && (!cell.has("predicates") || cell.getAsJsonArray("predicates").size() == 0))
@@ -141,9 +175,13 @@ public final class StructureCompiler {
                 if (display.has("key")) string(display.get("key"));
                 if (display.has("tileNbt")) string(display.get("tileNbt"));
                 boolean choices = false;
-                if (display.has("blocks")) for (var block : display.getAsJsonArray("blocks")) { option(block.getAsJsonObject(), true); choices = true; }
+                if (display.has("blocks")) for (var block : display.getAsJsonArray("blocks")) {
+                    if (block.isJsonPrimitive()) id(block);
+                    else option(block.getAsJsonObject(), true);
+                    choices = true;
+                }
                 if (display.has("blockIdRegex")) for (var regex : display.getAsJsonArray("blockIdRegex")) {
-                    string(regex); java.util.regex.Pattern.compile(regex.getAsString()); choices = true;
+                    string(regex); Pattern.compile(regex.getAsString()); choices = true;
                 }
                 if (!choices) throw new IllegalArgumentException("Display needs blocks or blockIdRegex");
             }

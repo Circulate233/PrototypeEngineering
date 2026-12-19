@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
@@ -68,7 +69,7 @@ public final class ModResources {
         }
     }
 
-    private static void visitJar(Path root, String prefix, boolean binary, SourceVisitor visitor) throws IOException {
+    private static void visitJar(Path root, String[] prefixes, boolean binary, SourceVisitor visitor) throws IOException {
         try (var jar = new ZipFile(root.toFile())) {
             var names = new ObjectArrayList<String>();
             var entries = jar.entries();
@@ -77,7 +78,13 @@ public final class ModResources {
                 String name = entry.getName();
                 if (entry.isDirectory() || !name.startsWith("assets/") || !(binary ? BinaryDocuments.supported(name) : name.endsWith(".json"))) continue;
                 int namespaceEnd = name.indexOf('/', 7);
-                if (namespaceEnd != -1 && name.startsWith(prefix, namespaceEnd + 1)) names.add(name);
+                if (namespaceEnd < 0) continue;
+                for (String prefix : prefixes) {
+                    if (name.startsWith(prefix, namespaceEnd + 1)) {
+                        names.add(name);
+                        break;
+                    }
+                }
             }
             names.sort(null);
             for (int i = 0; i < names.size(); i++) {
@@ -109,28 +116,34 @@ public final class ModResources {
      * Readers are valid during the callback only and are closed by the scanner.
      */
     public void visit(String directory, Visitor visitor) {
-        visitSources(directory, false, (source, location, input) ->
-            visitor.read(source, location, new InputStreamReader(input, StandardCharsets.UTF_8)));
+        visitSources(false, (source, location, input) ->
+            visitor.read(source, location, new InputStreamReader(input, StandardCharsets.UTF_8)), directory);
     }
 
     public void visitStreams(String directory, SourceVisitor visitor) {
-        visitSources(directory, true, visitor);
+        visitSources(true, visitor, directory);
+    }
+
+    public void visitStreams(SourceVisitor visitor, String... directories) {
+        visitSources(true, visitor, directories);
     }
 
     public void visitDocuments(String directory, DocumentVisitor visitor) {
-        visitSources(directory, true, (source, location, input) ->
-            visitor.read(source, location, BinaryDocuments.read(source, input)));
+        visitSources(true, (source, location, input) ->
+            visitor.read(source, location, BinaryDocuments.read(source, input)), directory);
     }
 
-    private void visitSources(String directory, boolean binary, SourceVisitor visitor) {
-        String prefix = ROOT + directory + "/";
+    private void visitSources(boolean binary, SourceVisitor visitor, String... directories) {
+        var prefixes = new String[directories.length];
+        for (int i = 0; i < directories.length; i++) prefixes[i] = ROOT + directories[i] + "/";
         for (int i = 0; i < roots.size(); i++) {
             var root = roots.get(i);
             try {
-                if (Files.isDirectory(root)) visitDirectory(root, prefix, binary, visitor);
-                else visitJar(root, prefix, binary, visitor);
+                if (Files.isDirectory(root)) {
+                    for (var prefix : prefixes) visitDirectory(root, prefix, binary, visitor);
+                } else visitJar(root, prefixes, binary, visitor);
             } catch (IOException | RuntimeException failure) {
-                String message = "Cannot discover mod resources at " + root + " / " + prefix + ": " + failure.getMessage();
+                String message = "Cannot discover mod resources at " + root + " / " + Arrays.toString(prefixes) + ": " + failure.getMessage();
                 LOGGER.log(System.Logger.Level.ERROR, message, failure);
                 throw new IllegalStateException(message, failure);
             }

@@ -24,8 +24,8 @@ public final class ResourceCompilerMain {
             mode = args[0].substring(2);
             offset = 1;
         }
-        if (args.length - offset != 2 || !Set.of("auto", "structures", "documents").contains(mode))
-            throw new IllegalArgumentException("Usage: pe-resource-compiler [--auto|--structures|--documents] <input.json|directory> <output.bin|directory>");
+        if (args.length - offset != 2 || !Set.of("auto", "structures", "variables", "documents").contains(mode))
+            throw new IllegalArgumentException("Usage: pe-resource-compiler [--auto|--structures|--variables|--documents] <input.json|directory> <output.bin|directory>");
         Path input = Path.of(args[offset]).toAbsolutePath().normalize();
         Path output = Path.of(args[offset + 1]).toAbsolutePath().normalize();
         if (Files.isDirectory(input)) {
@@ -52,15 +52,25 @@ public final class ResourceCompilerMain {
 
     private static void compile(Path input, Path output, String mode) throws IOException {
         try {
-            var document = BinaryDocuments.read(input);
-            boolean structure = mode.equals("structures") || mode.equals("auto") && (
-                input.toString().replace('\\', '/').contains("/structures/")
-                || document.has("type") && document.has("pattern") && document.has("id"));
-            if (structure) {
+            String path = input.toString().replace('\\', '/');
+            boolean auto = mode.equals("auto");
+            boolean variables = mode.equals("variables") || auto && path.contains("/" + StructureCompiler.VARIABLES + "/");
+            if (variables || mode.equals("structures") || auto && path.contains("/structures/")) {
                 try (var reader = Files.newBufferedReader(input)) {
-                    StructureCompiler.write(output, StrictJson.read(input.toString(), reader));
+                    var document = StrictJson.read(input.toString(), reader);
+                    if (variables) {
+                        StructureCompiler.validateVariables(document);
+                        BinaryDocuments.write(output, document);
+                    } else StructureCompiler.write(output, document);
                 }
-            } else BinaryDocuments.write(output, document);
+            } else {
+                var document = BinaryDocuments.read(input);
+                if (auto && document.has("type") && document.has("pattern") && document.has("id")) {
+                    try (var reader = Files.newBufferedReader(input)) {
+                        StructureCompiler.write(output, StrictJson.read(input.toString(), reader));
+                    }
+                } else BinaryDocuments.write(output, document);
+            }
         } catch (IOException failure) {
             throw new IOException("Cannot compile resource " + input, failure);
         } catch (RuntimeException failure) {

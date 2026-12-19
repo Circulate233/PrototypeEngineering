@@ -2,7 +2,7 @@
 
 [API 目录](../../api.md) · [ZenScript 参考](../../api-zs-reference.md)
 
-在公共侧通过 `ModResourceRegistrationEvent` 声明一次模组 ID。PE 会从该模组的资源目录读取结构、研究基础内容、翻译和分页。普通资源包添加翻译无需注册。
+在公共侧通过 `ModResourceRegistrationEvent` 声明一次模组 ID。PE 会从该模组的资源目录读取结构、方块预定义、研究基础内容、翻译和分页。普通资源包添加翻译无需注册。
 
 ```java
 import com.circulation.prototype_eng.api.resource.ModResourceRegistrationEvent;
@@ -26,6 +26,8 @@ public final class PeResources {
 
 ```text
 assets/novaeng_core/prototype_eng/
+├─ structure_variables/
+│  └─ hatches.json
 ├─ structures/
 │  ├─ energy_core.json
 │  └─ segments/energy_ring.json
@@ -135,6 +137,68 @@ researches 可以包含其他命名空间的已注册研究，layout 支持 auto
 `/pe research reload` 重新读取模组和配置目录中的研究内容，失败时保留原目录。客户端翻译通过资源重载刷新。
 
 结构和研究文件可替换为同名 BIN，导出指令、离线工具和覆盖规则见[二进制预编译](resource-compilation.md)。
+
+## 方块数组与预定义
+
+单个位置可直接用 `alternatives` 枚举候选。字符串按方块 ID 匹配，接受该方块的所有朝向和元数据。对象按方块状态匹配，`meta` 默认取 0，可追加 `properties` 和 `nbt`。
+
+```json
+{
+  "pos": {"x": 1, "y": 0, "z": 0},
+  "alternatives": [
+    "prototype_eng:output_hatch_1",
+    "prototype_eng:output_hatch_2",
+    "prototype_eng:me_output_assembly"
+  ]
+}
+```
+
+多处使用同一组候选时，在 `assets/novaeng_core/prototype_eng/structure_variables/hatches.json` 或 `config/prototype_eng/structure_variables/hatches.json` 中定义。每个键必须带命名空间，值必须是非空数组。
+
+```json
+{
+  "novaeng_core:basic_outputs": [
+    "prototype_eng:output_hatch_1",
+    "prototype_eng:output_hatch_2"
+  ],
+  "novaeng_core:outputs": [
+    {"ref": "novaeng_core:basic_outputs"},
+    "prototype_eng:me_output_assembly"
+  ]
+}
+```
+
+在结构的 `pattern` 中直接引用预定义，也可以把引用写入 `alternatives`。
+
+```json
+[
+  {"pos": {"x": 1, "y": 0, "z": 0}, "ref": "prototype_eng:output_hatches"},
+  {"pos": {"x": 2, "y": 0, "z": 0}, "ref": "novaeng_core:outputs"},
+  {"pos": {"x": 3, "y": 0, "z": 0}, "alternatives": [
+    {"ref": "novaeng_core:basic_outputs"},
+    {"blockId": "minecraft:wool", "meta": 3}
+  ]}
+]
+```
+
+单格顶层的 `ref` 与 `blockId` 互斥，两者都可追加 `alternatives`。任一候选匹配即可，格子的 `predicates` 仍须全部通过。预定义数组还可将谓词作为单独的候选，例如 `{"id":"prototype_eng:block_id_regex","params":{"pattern":"addon:port_[0-9]+"}}`。预览按声明顺序展开引用，默认选用首个候选。自动推导的预览最多显示 32 项，匹配时使用全部候选。显式 `display.blocks` 接受字符串和状态对象，字符串展示元数据 0。
+
+PE 内置以下方块组，均使用 `prototype_eng:` 命名空间。
+
+| 预定义                     | 候选顺序                  |
+|-------------------------|-----------------------|
+| `input_hatches`         | 1 至 10 级输入仓、ME 机械输入总成 |
+| `output_hatches`        | 1 至 10 级输出仓、ME 机械输出总成 |
+| `mixed_hatches`         | 1 至 10 级交互仓、ME 机械接口   |
+| `energy_input_hatches`  | 1 至 10 级能源输入仓         |
+| `energy_output_hatches` | 1 至 10 级能源输出仓         |
+| `energy_mixed_hatches`  | 1 至 10 级能源交互仓         |
+
+同 ID 的配置定义整体覆盖模组定义，模组定义可以覆盖内置组。同一层级重复定义、引用不存在的组或循环引用会使加载失败。已声明的方块无法解析时记录来源并替换为基岩。`/pe structures reload` 在服务端重新加载结构和预定义，客户端使用本地文件。
+
+字符串数组按 ID 查注册表。纯 ID 枚举正则如 `^(?:minecraft:stone|minecraft:dirt)$` 也直接查表，并沿用注册名排序。通配符、字符类等一般正则仍需遍历注册表。正则中的 `.` 会匹配任意单个字符，列举含点号的 ID 时建议使用数组。
+
+Java 可用 `StructureJsonLoader.readSources(structureSources, variableSources)` 同时提供两组文件名与 JSON 文本的映射。`readDirectory(structures)` 会读取同级 `structure_variables` 目录。
 
 ## 结构解析周期缓存
 

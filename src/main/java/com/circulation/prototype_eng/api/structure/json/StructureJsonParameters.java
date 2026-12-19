@@ -20,10 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * Immutable parameter view with typed reads and source paths; JSON copies never expose backing data.
- * List arguments and results, including nested lists, must support constant-time indexed access.
- */
+/** Typed parameter view with source paths. Lists must support constant-time indexed access. */
 public final class StructureJsonParameters {
     private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern RESOURCE_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
@@ -177,6 +174,10 @@ public final class StructureJsonParameters {
         return result;
     }
 
+    public boolean isString() {
+        return value instanceof JsonPrimitive primitive && primitive.isString();
+    }
+
     public String string() {
         if (!(value instanceof JsonPrimitive primitive) || !primitive.isString()) throw error("Expected a string");
         return primitive.getAsString();
@@ -223,6 +224,11 @@ public final class StructureJsonParameters {
         String id = string();
         if (!RESOURCE_ID.matcher(id).matches()) throw error("Expected a fully qualified resource ID");
         return new ResourceLocation(id);
+    }
+
+    public ResourceLocation memberId(String field) {
+        if (!RESOURCE_ID.matcher(field).matches()) throw at(field).error("Expected a fully qualified resource ID");
+        return new ResourceLocation(field);
     }
 
     public ResourceLocation id(String field) {
