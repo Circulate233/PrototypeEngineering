@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SuppressWarnings("TryFinallyCanBeTryWithResources") // These assertions exercise task/cache retirement before each reader and native resource exits.
 class GeckoBuildOutputsTest {
@@ -96,6 +97,7 @@ class GeckoBuildOutputsTest {
                     assertArrayEquals(ints(buffer.getByteBuffer(), intCount), ints(directBytes, intCount));
                     assertArrayEquals(ints(buffer.getByteBuffer(), intCount), ints(gpu.mapped.get(MachineRenderPass.DEFAULT), intCount));
                     for (var result : List.of(ordinaryLease.buffers(), packedLease.buffers(), mappedLease.buffers())) {
+                        assertNull(result.bloomBounds());
                         var bounds = Objects.requireNonNull(result.bounds());
                         assertEquals(-1.5, bounds.minX, 1e-6);
                         assertEquals(.5, bounds.maxX, 1e-6);
@@ -145,6 +147,14 @@ class GeckoBuildOutputsTest {
             var mappedLease = Objects.requireNonNull(mappedTask.borrow());
             try {
                 assertEquals(Set.of(MachineRenderPass.DEFAULT, MachineRenderPass.BLOOM), ordinaryLease.buffers().builders().keySet());
+                for (var result : List.of(ordinaryLease.buffers(), packedLease.buffers(), mappedLease.buffers())) {
+                    var complete = Objects.requireNonNull(result.bounds());
+                    var glow = Objects.requireNonNull(result.bloomBounds());
+                    assertEquals(complete.union(glow), complete);
+                    assertTrue(glow.minY > complete.minY);
+                    assertEquals(complete.maxY, glow.maxY);
+                    assertEquals(ordinaryLease.buffers().bloomBounds(), glow);
+                }
                 for (var pass : ordinaryLease.buffers().builders().keySet()) {
                     var buffer = ordinaryLease.buffers().builders().get(pass);
                     int count = buffer.getVertexCount() * 7;

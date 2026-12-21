@@ -87,6 +87,7 @@ dependencies {
     // Keep the original Gecko coordinate; this repository delivers a jar whose VERSION field is 3.0.30.
     modImplementation 'software.bernie.geckolib:geckolib-forge-1.12.2:3.0.31'
     modImplementation 'curse.maven:component-model-hider-940949:4885858'
+    modCompileOnly('curse.maven:actinium-1-12-2-optimization-1650442:10497682') { transitive = false }
     modCompileOnly 'curse.maven:lumenized-1234162:6734060'
     //modRuntimeOnly 'curse.maven:lumenized-1234162:6734060'
     modCompileOnly 'curse.maven:ctm-267602:2915363'

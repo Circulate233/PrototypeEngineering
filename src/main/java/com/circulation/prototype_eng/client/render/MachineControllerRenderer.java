@@ -5,7 +5,6 @@ import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.data.ComponentData;
 import com.circulation.prototype_eng.api.machine.MachineControllerHost;
 import com.circulation.prototype_eng.proxy.ClientProxy;
-import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.tileentity.TileEntity;
@@ -24,7 +23,6 @@ public abstract class MachineControllerRenderer<T extends AEBaseTile & MachineCo
     // Finite native extents avoid the clipping helper's zero-times-infinity NaN corner rejection.
     public static final AxisAlignedBB CONSERVATIVE_BOUNDS = new AxisAlignedBB(-1E100, -1E100, -1E100, 1E100, 1E100, 1E100);
     private final Class<T> tileClass;
-    private @Nullable Frustum frustum;
 
     protected MachineControllerRenderer(Class<T> tileClass) {
         this.tileClass = tileClass;
@@ -104,16 +102,14 @@ public abstract class MachineControllerRenderer<T extends AEBaseTile & MachineCo
     @Override
     public void render(@NotNull T tile, double x, double y, double z, float partialTicks, int destroyStage, float alpha) {
         if (destroyStage >= 0) return;
+        var camera = client().machineModelPass().collectionCamera();
+        if (camera == null) return;
         var view = view(tile);
         if (view == null || !snapshots().current(view)) {
             models().withdraw(tile);
             return;
         }
-        if (!models().global(tile, view)) {
-            if (frustum == null) frustum = new Frustum();
-            frustum.setPosition(TileEntityRendererDispatcher.staticPlayerX, TileEntityRendererDispatcher.staticPlayerY, TileEntityRendererDispatcher.staticPlayerZ);
-            if (!frustum.isBoundingBoxInFrustum(models().bounds(tile, view))) return;
-        }
+        if (!models().global(tile, view) && !camera.isBoundingBoxInFrustum(models().bounds(tile, view))) return;
         var data = animationData(tile, view);
         models().submit(tile, view, () -> snapshots().current(view) && animationData(tile, view) == data, partialTicks, data);
     }

@@ -1,12 +1,14 @@
 package com.circulation.prototype_eng.client.render;
 
-import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.util.math.Vec3d;
 import net.minecraftforge.fml.common.Loader;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /**
  * The two native post-processing draws share forks; retirement cannot return their buffers between phases.
@@ -16,42 +18,49 @@ public final class MachineModelBloom {
     private static ObjectArrayList<Batch> pending = new ObjectArrayList<>();
     private static ObjectArrayList<Batch> reusable;
     private static boolean secondPhase;
+    private static boolean submitted;
 
     private MachineModelBloom() {
     }
 
     public static boolean enabled() {
-        return (Loader.isModLoaded("gregtech") || Loader.isModLoaded("lumenized")) && GregTechMachineBloomHooks.available();
+        boolean lumenized = Loader.isModLoaded("lumenized");
+        return (lumenized || Loader.isModLoaded("gregtech")) && GregTechMachineBloomHooks.available(lumenized);
     }
 
-    static void submit(ModelBuildCache cache, List<MachineModelPasses.Entry> entries) {
-        submit(cache, entries, () -> {
-        });
+    static boolean requestNativeBloom() {
+        return enabled() && GregTechMachineBloomHooks.register();
     }
 
-    static void submit(ModelBuildCache cache, List<MachineModelPasses.Entry> entries, Runnable revoke) {
+    /** Returns false only when visible geometry needs the immediate fullbright path. */
+    static boolean submit(ModelBuildCache cache, List<MachineModelPasses.Entry> entries, Runnable revoke,
+                          @Nullable ICamera frustum, BooleanSupplier requestBloom) {
         ObjectArrayList<MachineModelPasses.Entry> retained = null;
         try {
-            for (int index5 = 0; index5 < entries.size(); index5++) {
-                var entry = entries.get(index5);
-                var buffers = entry.lease().buffers();
-                if ((buffers.hasVertices(MachineRenderPass.BLOOM) || buffers.hasVertices(MachineRenderPass.BLOOM_TRANSPARENT))
-                    && entry.current().getAsBoolean()) {
-                    if (retained == null) retained = new ObjectArrayList<>();
-                    var lease = entry.lease().fork();
+            for (int index = 0; index < entries.size(); index++) {
+                var entry = entries.get(index);
+                if (!entry.hasVisibleBloom(frustum)) continue;
+                if (retained == null) {
+                    if (!requestBloom.getAsBoolean()) return false;
+                    retained = new ObjectArrayList<>();
+                }
+                var lease = entry.lease().fork();
+                try {
+                    retained.add(new MachineModelPasses.Entry(lease, entry.center(), entry.current(), entry.combinedLight()));
+                } catch (RuntimeException | Error failure) {
                     try {
-                        retained.add(new MachineModelPasses.Entry(lease, entry.center(), entry.current(), entry.combinedLight()));
-                    } catch (RuntimeException | Error failure) {
-                        try {
-                            lease.close();
-                        } catch (RuntimeException | Error cleanup) {
-                            failure.addSuppressed(cleanup);
-                        }
-                        throw failure;
+                        lease.close();
+                    } catch (RuntimeException | Error cleanup) {
+                        failure.addSuppressed(cleanup);
                     }
+                    throw failure;
                 }
             }
-            if (retained != null) pending.add(new Batch(cache, retained, revoke));
+            if (retained != null) {
+                pending.add(new Batch(cache, retained, revoke));
+                submitted = true;
+            }
+            return true;
         } catch (RuntimeException | Error failure) {
             if (retained == null) throw failure;
             for (int index2 = 0; index2 < retained.size(); index2++) {
@@ -68,6 +77,11 @@ public final class MachineModelBloom {
 
     static boolean hasPending() {
         return !pending.isEmpty();
+    }
+
+    // Lumenized checks ticket validity again after the second draw has released the leases.
+    static boolean submittedThisView() {
+        return submitted;
     }
 
     static void draw(Vec3d camera) {
@@ -99,7 +113,7 @@ public final class MachineModelBloom {
 
     static void finishPhase(boolean success) {
         if (success) {
-            if (secondPhase) clear();
+            if (secondPhase) releaseBatches();
             else secondPhase = true;
             return;
         }
@@ -128,6 +142,11 @@ public final class MachineModelBloom {
      * Frame end also releases a skipped second phase, before any next frame begins.
      */
     public static void clear() {
+        submitted = false;
+        releaseBatches();
+    }
+
+    private static void releaseBatches() {
         if (pending.isEmpty()) {
             secondPhase = false;
             return;

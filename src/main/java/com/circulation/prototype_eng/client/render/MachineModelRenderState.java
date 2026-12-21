@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.client.render.gecko.GeckoRenderRequest;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -193,13 +194,28 @@ public class MachineModelRenderState implements AutoCloseable {
     }
 
     public void flush() {
+        flush(null);
+    }
+
+    /** A cancelled world draw must release the original readers, even before Bloom took its forks. */
+    public void discardPending() {
+        if (pending.isEmpty()) return;
+        var entries = takePending();
+        try {
+            closeEntries(entries);
+        } finally {
+            recyclePending(entries);
+        }
+    }
+
+    public void flush(@Nullable ICamera frustum) {
         if (pending.isEmpty()) return;
         var entries = takePending();
         Throwable failure = null;
         try {
             var camera = new Vec3d(TileEntityRendererDispatcher.staticPlayerX,
                 TileEntityRendererDispatcher.staticPlayerY, TileEntityRendererDispatcher.staticPlayerZ);
-            MachineModelPasses.draw(cache, entries, camera, camera, true, passWorkspace, failureRevoker());
+            MachineModelPasses.draw(cache, entries, camera, camera, true, passWorkspace, failureRevoker(), frustum);
         } catch (RuntimeException | Error exception) {
             failure = exception;
             // A failed native replacement must revoke its cached draw and world-hiding permissions.

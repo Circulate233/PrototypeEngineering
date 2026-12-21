@@ -164,7 +164,8 @@ public class GeckoModelBuildTask implements Runnable {
             animated && mapped ? new EnumMap<>(MachineRenderPass.class) : Map.of();
         Map<MachineRenderPass, Target> targets = animated ? new EnumMap<>(MachineRenderPass.class) : Map.of();
         Set<BufferBuilder> finished = animated ? Set.of() : new ReferenceOpenHashSet<>(MachineRenderPass.VALUES.length);
-        var bounds = new Bounds();
+        var ordinaryBounds = new Bounds();
+        var bloomBounds = new Bounds();
         boolean transferred = false;
         Throwable failure = null;
         BuiltModelBuffers result = null;
@@ -175,7 +176,7 @@ public class GeckoModelBuildTask implements Runnable {
                     var chosen = effective(pass);
                     var target = targets.get(chosen);
                     if (target == null) {
-                        target = target(chosen, capacity(byteCounts[chosen.ordinal()]), bounds);
+                        target = target(chosen, capacity(byteCounts[chosen.ordinal()]), boundsFor(chosen, ordinaryBounds, bloomBounds));
                         try {
                             targets.put(chosen, target);
                         } catch (RuntimeException | Error acquisitionFailure) {
@@ -205,7 +206,9 @@ public class GeckoModelBuildTask implements Runnable {
                         throw acquisitionFailure;
                     }
                 }), active, request.mode(), potential);
-                for (var buffer : builderOut.values()) {
+                for (var item : builderOut.entrySet()) {
+                    var buffer = item.getValue();
+                    var bounds = boundsFor(item.getKey(), ordinaryBounds, bloomBounds);
                     buffer.finishDrawing();
                     finished.add(buffer);
                     var data = buffer.getByteBuffer().asIntBuffer();
@@ -213,8 +216,11 @@ public class GeckoModelBuildTask implements Runnable {
                         bounds.add(data.get(vertex * 7), data.get(vertex * 7 + 1), data.get(vertex * 7 + 2));
                 }
             }
+            var ordinary = ordinaryBounds.world(request);
+            var bloom = bloomBounds.world(request);
+            var combined = ordinary == null ? bloom : bloom == null ? ordinary : ordinary.union(bloom);
             result = new BuiltModelBuffers(request.origin(), builderOut, packedOut, gpuOut, builders, direct, client,
-                texture::close, assets, texture, bounds.world(request));
+                texture::close, assets, texture, combined, bloom);
             transferred = true;
         } catch (RuntimeException | Error exception) {
             failure = exception;
@@ -257,6 +263,13 @@ public class GeckoModelBuildTask implements Runnable {
 
     private MachineRenderPass effective(MachineRenderPass routed) {
         return request.binding().pass() == MachineRenderPass.DEFAULT ? routed : request.binding().pass();
+    }
+
+    private static Bounds boundsFor(MachineRenderPass pass, Bounds ordinary, Bounds bloom) {
+        return switch (pass) {
+            case BLOOM, BLOOM_TRANSPARENT -> bloom;
+            case DEFAULT, TRANSPARENT -> ordinary;
+        };
     }
 
     private Target target(MachineRenderPass pass, int capacity, Bounds bounds) {

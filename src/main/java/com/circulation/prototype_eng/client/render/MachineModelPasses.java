@@ -5,8 +5,10 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 
@@ -48,14 +50,19 @@ public final class MachineModelPasses {
 
     public static void draw(ModelBuildCache cache, List<Entry> entries, Vec3d translationCamera, Vec3d sortingCamera, boolean worldBloom,
                             Workspace workspace, Runnable revoke) {
+        draw(cache, entries, translationCamera, sortingCamera, worldBloom, workspace, revoke, null);
+    }
+
+    static void draw(ModelBuildCache cache, List<Entry> entries, Vec3d translationCamera, Vec3d sortingCamera, boolean worldBloom,
+                     Workspace workspace, Runnable revoke, @Nullable ICamera frustum) {
         GlStateManager.pushMatrix();
         Throwable failure = null;
         try {
             GlStateManager.translate(-translationCamera.x, -translationCamera.y, -translationCamera.z);
             drawPass(cache, entries, sortingCamera, MachineRenderPass.DEFAULT, !worldBloom, workspace);
             drawPass(cache, entries, sortingCamera, MachineRenderPass.TRANSPARENT, !worldBloom, workspace);
-            if (worldBloom && MachineModelBloom.enabled()) MachineModelBloom.submit(cache, entries, revoke);
-            else drawBloom(cache, entries, sortingCamera, workspace);
+            if (!worldBloom || !MachineModelBloom.submit(cache, entries, revoke, frustum, MachineModelBloom::requestNativeBloom))
+                drawBloom(cache, entries, sortingCamera, workspace);
         } catch (RuntimeException | Error exception) {
             failure = exception;
         }
@@ -197,6 +204,13 @@ public final class MachineModelPasses {
     public record Entry(BuiltModelBuffers.Lease lease, Vec3d center, BooleanSupplier current, int combinedLight) {
         public Entry(BuiltModelBuffers.Lease lease, Vec3d center, BooleanSupplier current) {
             this(lease, center, current, 0xF000F0);
+        }
+
+        boolean hasVisibleBloom(@Nullable ICamera frustum) {
+            var buffers = lease.buffers();
+            if (!buffers.hasVertices(MachineRenderPass.BLOOM) && !buffers.hasVertices(MachineRenderPass.BLOOM_TRANSPARENT)) return false;
+            var bounds = buffers.bloomBounds();
+            return (frustum == null || bounds == null || frustum.isBoundingBoxInFrustum(bounds)) && current.getAsBoolean();
         }
     }
 

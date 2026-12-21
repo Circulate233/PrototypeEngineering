@@ -43,8 +43,8 @@ import com.circulation.prototype_eng.client.render.ClientMachineRenderSnapshots;
 import com.circulation.prototype_eng.client.render.DirectVertexBufferPool;
 import com.circulation.prototype_eng.client.render.HatchBloomMetadata;
 import com.circulation.prototype_eng.client.render.MachineControllerRenderer;
-import com.circulation.prototype_eng.client.render.MachineModelBloom;
 import com.circulation.prototype_eng.client.render.MachineModelRenderState;
+import com.circulation.prototype_eng.client.render.MachineModelWorldPass;
 import com.circulation.prototype_eng.client.render.MachineRenderOptions;
 import com.circulation.prototype_eng.client.render.ModelAssets;
 import com.circulation.prototype_eng.client.render.ModelBufferPool;
@@ -115,6 +115,11 @@ public class ClientProxy extends CommonProxy {
     private ModelClientThread modelBuildThread;
     private World modelBuildWorld;
     private MachineModelRenderState modelRenderState;
+    private final MachineModelWorldPass machineModelPass = new MachineModelWorldPass(camera -> {
+        if (modelRenderState != null) modelRenderState.flush(camera);
+    }, () -> {
+        if (modelRenderState != null) modelRenderState.discardPending();
+    });
     private AutoCloseable modelRenderListener;
     private MachineRenderOptions modelRenderOptions = MachineRenderOptions.defaults();
     private ClientStructureCatalog structures;
@@ -230,8 +235,8 @@ public class ClientProxy extends CommonProxy {
         return modelRenderState;
     }
 
-    public void flushMachineModels() {
-        if (modelRenderState != null) modelRenderState.flush();
+    public MachineModelWorldPass machineModelPass() {
+        return machineModelPass;
     }
 
     @Override
@@ -251,12 +256,12 @@ public class ClientProxy extends CommonProxy {
 
     @SubscribeEvent
     public void flushMachineModels(RenderWorldLastEvent event) {
-        MachineModelBloom.clear();
+        machineModelPass.endView();
     }
 
     @SubscribeEvent
     public void machineModelFrame(TickEvent.RenderTickEvent event) {
-        MachineModelBloom.clear();
+        machineModelPass.endView();
     }
 
     public MachineRenderBindings renderBindings() {
@@ -456,6 +461,7 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
+        if (Loader.isModLoaded("actinium")) machineModelPass.registerActinium();
         if (Loader.isModLoaded("botania")) BotaniaClientIntegration.registerRendering();
         if (Loader.isModLoaded("thaumcraft")) ThaumcraftClientIntegration.registerRendering();
         if (Loader.isModLoaded("mekanism") && !Loader.isModLoaded("mekeng"))

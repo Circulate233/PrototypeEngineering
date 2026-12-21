@@ -1,11 +1,15 @@
 package com.circulation.prototype_eng.client.render;
 
+import com.circulation.prototype_eng.PrototypeEngineering;
+import com.circulation.prototype_eng.proxy.ClientProxy;
+import github.kasuminova.lumenized.common.config.LumenizedConfig;
 import gregtech.client.renderer.IRenderSetup;
 import gregtech.client.shader.postprocessing.BloomType;
 import gregtech.client.utils.BloomEffectUtil;
 import gregtech.client.utils.EffectRenderContext;
 import gregtech.client.utils.IBloomEffect;
 import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.util.math.Vec3d;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -20,10 +24,16 @@ final class GregTechMachineBloomHooks implements IRenderSetup, IBloomEffect {
     private GregTechMachineBloomHooks() {
     }
 
-    static boolean available() {
+    static boolean available(boolean lumenized) {
+        return (!lumenized || LumenizedConfig.emissiveTexturesBloom)
+            && OpenGlHelper.isFramebufferEnabled() && OpenGlHelper.areShadersSupported()
+            && BloomEffectUtil.getEffectiveBloomLayer() == BloomEffectUtil.getBloomLayer();
+    }
+
+    static boolean register() {
         if (ticket == null || !ticket.isValid())
-            ticket = BloomEffectUtil.registerBloomRender(INSTANCE, BloomType.UNREAL, INSTANCE, _ -> true);
-        return ticket != null && ticket.isValid() && BloomEffectUtil.getBloomFBO() != null && BloomEffectUtil.getEffectiveBloomLayer() == BloomEffectUtil.getBloomLayer();
+            ticket = BloomEffectUtil.registerBloomRender(INSTANCE, BloomType.UNREAL, INSTANCE, _ -> MachineModelBloom.submittedThisView());
+        return ticket != null && ticket.isValid();
     }
 
     @Override
@@ -36,7 +46,7 @@ final class GregTechMachineBloomHooks implements IRenderSetup, IBloomEffect {
 
     @Override
     public boolean shouldRenderBloomEffect(@NotNull EffectRenderContext context) {
-        return MachineModelBloom.hasPending();
+        return MachineModelBloom.hasPending() && ((ClientProxy) PrototypeEngineering.proxy).machineModelPass().currentView();
     }
 
     @Override

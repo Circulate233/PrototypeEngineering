@@ -2,8 +2,11 @@ package com.circulation.prototype_eng.client.render;
 
 import com.circulation.prototype_eng.api.client.render.MachineRenderPass;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import net.minecraft.client.renderer.culling.ICamera;
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -25,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MachineRenderPipelineTest {
+    private static final Runnable NO_REVOKE = () -> {};
+
     @TempDir
     Path root;
 
@@ -32,6 +37,92 @@ class MachineRenderPipelineTest {
         var packed = new EnumMap<MachineRenderPass, ByteBuffer>(MachineRenderPass.class);
         for (var pass : MachineRenderPass.VALUES) packed.put(pass, ByteBuffer.allocateDirect(4 * ReusableModelVboUploader.STRIDE));
         return new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(), packed, Map.of(), new ModelBufferPool(), new DirectVertexBufferPool(), client, releases::incrementAndGet);
+    }
+
+    @Test
+    void onlyCurrentVisibleBloomRequestsATicketAndRetainsItsBuffers() throws Exception {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var released = new AtomicInteger();
+        var requests = new AtomicInteger();
+        var whole = new AxisAlignedBB(-10, -1, -1, 10, 1, 1);
+        var glow = new AxisAlignedBB(4, 0, 0, 5, 1, 1);
+        var visible = new AtomicBoolean(false);
+        ICamera frustum = new ICamera() {
+            @Override
+            public boolean isBoundingBoxInFrustum(@NotNull AxisAlignedBB box) {
+                assertSame(glow, box);
+                return visible.get();
+            }
+
+            @Override
+            public void setPosition(double x, double y, double z) {
+                throw new AssertionError("The renderer owns the camera");
+            }
+        };
+        try (var assets = new ModelAssets(client, BModelFixtures.resources("{}"), root);
+             var cache = new ModelBuildCache(client, assets, new ModelBuildExecutor(1), new ModelBufferPool(),
+                 new DirectVertexBufferPool(), new BModelFixtures.CpuUploader(client), false)) {
+            for (var pass : MachineRenderPass.VALUES) {
+                var buffers = new BuiltModelBuffers(BlockPos.ORIGIN, Map.of(),
+                    Map.of(pass, ByteBuffer.allocateDirect(4 * ReusableModelVboUploader.STRIDE)), Map.of(),
+                    new ModelBufferPool(), new DirectVertexBufferPool(), client, released::incrementAndGet, null, null, whole, glow);
+                int before = released.get();
+                try (var lease = Objects.requireNonNull(buffers.borrow())) {
+                    buffers.retire();
+                    var entries = List.of(new MachineModelPasses.Entry(lease, Vec3d.ZERO, () -> true));
+                    visible.set(false);
+                    assertTrue(MachineModelBloom.submit(cache, entries, NO_REVOKE, frustum, () -> {
+                        throw new AssertionError("No visible glow");
+                    }));
+                    visible.set(true);
+                    var stale = new MachineModelPasses.Entry(lease, Vec3d.ZERO, () -> false);
+                    assertTrue(MachineModelBloom.submit(cache, List.of(stale), NO_REVOKE, frustum, () -> {
+                        throw new AssertionError("Stale model");
+                    }));
+                    assertFalse(MachineModelBloom.hasPending());
+                    assertFalse(MachineModelBloom.submittedThisView());
+                    boolean bloom = pass == MachineRenderPass.BLOOM || pass == MachineRenderPass.BLOOM_TRANSPARENT;
+                    assertEquals(!bloom, MachineModelBloom.submit(cache, entries, NO_REVOKE, frustum, () -> false));
+                    assertFalse(MachineModelBloom.hasPending());
+                    assertTrue(MachineModelBloom.submit(cache, entries, NO_REVOKE, frustum, () -> {
+                        requests.incrementAndGet();
+                        return true;
+                    }));
+                    assertEquals(bloom, MachineModelBloom.hasPending());
+                }
+                assertEquals(before + (MachineModelBloom.hasPending() ? 0 : 1), released.get());
+                MachineModelBloom.clear();
+                assertEquals(before + 1, released.get());
+            }
+            assertEquals(2, requests.get());
+        } finally {
+            MachineModelBloom.clear();
+        }
+    }
+
+    @Test
+    void failingVisibilityCheckReleasesEarlierForksWithoutPublishingAPartialBatch() throws Exception {
+        var client = new ModelClientThread(Thread.currentThread(), Runnable::run);
+        var releases = new AtomicInteger();
+        try (var assets = new ModelAssets(client, BModelFixtures.resources("{}"), root);
+             var cache = new ModelBuildCache(client, assets, new ModelBuildExecutor(1), new ModelBufferPool(),
+                 new DirectVertexBufferPool(), new BModelFixtures.CpuUploader(client), false)) {
+            var result = buffers(client, releases);
+            try (var input = Objects.requireNonNull(result.borrow())) {
+                result.retire();
+                var failure = new IllegalStateException("View was withdrawn");
+                var entries = List.of(new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true),
+                    new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> { throw failure; }));
+                assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> MachineModelBloom.submit(cache, entries, NO_REVOKE, null, () -> true)));
+                assertFalse(MachineModelBloom.hasPending());
+                assertFalse(MachineModelBloom.submittedThisView());
+                assertEquals(0, releases.get());
+            }
+            assertEquals(1, releases.get());
+        } finally {
+            MachineModelBloom.clear();
+        }
     }
 
     @Test
@@ -96,8 +187,8 @@ class MachineRenderPipelineTest {
                 new ModelBufferPool(), new DirectVertexBufferPool(), client, ordinaryReleases::incrementAndGet);
             try (var visible = Objects.requireNonNull(ordinary.borrow())) {
                 ordinary.retire();
-                MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(visible, Vec3d.ZERO, () -> true),
-                    new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)));
+                assertTrue(MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(visible, Vec3d.ZERO, () -> true),
+                    new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)), NO_REVOKE, null, () -> true));
             }
             assertEquals(1, ordinaryReleases.get());
             result.retire();
@@ -108,7 +199,9 @@ class MachineRenderPipelineTest {
                 MachineModelBloom.finishPhase(true);
                 assertEquals(phase == 0 ? 0 : 1, releases.get());
             }
+            assertTrue(MachineModelBloom.submittedThisView());
             MachineModelBloom.clear();
+            assertFalse(MachineModelBloom.submittedThisView());
             assertEquals(1, releases.get());
             assertFalse(MachineModelBloom.hasPending());
             MachineModelBloom.clear();
@@ -163,11 +256,11 @@ class MachineRenderPipelineTest {
                 hidden.close();
                 attempted.incrementAndGet();
                 throw cleanupError;
-            });
+            }, null, () -> true);
             MachineModelBloom.submit(cache, entries, () -> {
                 attempted.incrementAndGet();
                 throw secondCleanup;
-            });
+            }, null, () -> true);
             result.retire();
             input.close();
             assertEquals(0, releases.get());
@@ -192,7 +285,7 @@ class MachineRenderPipelineTest {
              var cache = new ModelBuildCache(client, assets, new ModelBuildExecutor(1), new ModelBufferPool(), new DirectVertexBufferPool(), new BModelFixtures.CpuUploader(client), false)) {
             var result = buffers(client, releases);
             var input = Objects.requireNonNull(result.borrow());
-            MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)));
+            MachineModelBloom.submit(cache, List.of(new MachineModelPasses.Entry(input, Vec3d.ZERO, () -> true)), NO_REVOKE, null, () -> true);
             result.retire();
             input.close();
             MachineModelBloom.finishPhase(false);

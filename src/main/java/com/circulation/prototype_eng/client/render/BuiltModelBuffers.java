@@ -20,6 +20,7 @@ public final class BuiltModelBuffers {
     private final int passes;
     private final BlockPos origin;
     private final @Nullable AxisAlignedBB bounds;
+    private final @Nullable AxisAlignedBB bloomBounds;
     private final Map<MachineRenderPass, BufferBuilder> builders;
     private final Map<MachineRenderPass, ByteBuffer> packed;
     private final Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> gpu;
@@ -51,6 +52,14 @@ public final class BuiltModelBuffers {
                              Map<MachineRenderPass, ByteBuffer> packed, Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> gpu,
                              ModelBufferPool buffers, DirectVertexBufferPool direct, ModelClientThread client, Runnable releaseExtra,
                              @Nullable ModelAssets assets, ModelAssets.@Nullable TextureLease texture, @Nullable AxisAlignedBB bounds) {
+        this(origin, builders, packed, gpu, buffers, direct, client, releaseExtra, assets, texture, bounds, bounds);
+    }
+
+    public BuiltModelBuffers(BlockPos origin, Map<MachineRenderPass, BufferBuilder> builders,
+                             Map<MachineRenderPass, ByteBuffer> packed, Map<MachineRenderPass, ReusableModelVboUploader.GpuDraw> gpu,
+                             ModelBufferPool buffers, DirectVertexBufferPool direct, ModelClientThread client, Runnable releaseExtra,
+                             @Nullable ModelAssets assets, ModelAssets.@Nullable TextureLease texture,
+                             @Nullable AxisAlignedBB bounds, @Nullable AxisAlignedBB bloomBounds) {
         this.origin = origin.toImmutable();
         this.builders = builders;
         this.packed = packed;
@@ -71,6 +80,7 @@ public final class BuiltModelBuffers {
         this.assets = assets;
         this.texture = texture;
         this.bounds = bounds;
+        this.bloomBounds = bloomBounds;
     }
 
     static Throwable append(@Nullable Throwable prior, Throwable next) {
@@ -175,6 +185,10 @@ public final class BuiltModelBuffers {
 
     public @Nullable AxisAlignedBB bounds() {
         return bounds;
+    }
+
+    @Nullable AxisAlignedBB bloomBounds() {
+        return bloomBounds;
     }
 
     public boolean hasVertices() {
