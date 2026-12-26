@@ -1718,45 +1718,45 @@
       "optimizer": "oxipng-libdeflate"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallel_controller_elite.png": {
-      "input_sha256": "1c5a81867d04a0057a4d00c11412630a1fcd8a6b28f3fedfeffe653b69ac6c15",
-      "sha256": "a0e7186a0f698fc657728921f206bf121e7caad5c712753f1f8138ec36798b3f",
-      "before_bytes": 208,
-      "after_bytes": 200,
+      "input_sha256": "5a480c06aa1aa856f6fe5c4cb584012f528cb9c8fefadf212e9d7f9b212cd7cd",
+      "sha256": "9a1f51578d5141b31414b444b4a0e1f704466323c6ab0dc98e8ff14071467162",
+      "before_bytes": 5050,
+      "after_bytes": 1244,
       "optimizer": "oxipng-zopfli"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallel_controller_normal.png": {
-      "input_sha256": "fc80ad9fe1359a0732c5c5370ce0a0d9e95ef2127718a83c7d89271c7582fb2a",
-      "sha256": "e948d764cf2fd404bfcf3706cec26f644e2a8ffcac943f1a89ffe6b1febfac34",
-      "before_bytes": 208,
-      "after_bytes": 200,
-      "optimizer": "oxipng-zopfli"
+      "input_sha256": "386b62fc94b6952f08749279992e972be95cd7530460110779eb5867ff0e2123",
+      "sha256": "6cc14032bb7843883da03f3b6cc2314a6b7d4706b7746595438401c98a7140ef",
+      "before_bytes": 5025,
+      "after_bytes": 783,
+      "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallel_controller_reinforced.png": {
-      "input_sha256": "2068fed346c2cfe9c7225ce0b166b6fdbc1185a373e269091111eecb22ac7563",
-      "sha256": "b885fc0338c4720f27629cc2656b6c7d6afb3b137d729cbf8e0244fd32826397",
-      "before_bytes": 208,
-      "after_bytes": 200,
-      "optimizer": "oxipng-zopfli"
+      "input_sha256": "b6bee1aa7dc3237e5517f93690b446da8e76892fb50032c3dd295de35776248f",
+      "sha256": "c650850757da2fc26e19a026c71dd1d3e85d9f8823481ec4b9aea81699dca92a",
+      "before_bytes": 4309,
+      "after_bytes": 1024,
+      "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallel_controller_super.png": {
-      "input_sha256": "fae858ca83446b1cb27b75b09698476b5080ff5b62e34020f54d336324b79606",
-      "sha256": "7e493f9a9cf218585f8a45586f50a8447fa03e131539ecc3e05a2dbe459338d7",
-      "before_bytes": 208,
-      "after_bytes": 200,
-      "optimizer": "oxipng-zopfli"
+      "input_sha256": "4822201f3c1bec98637f73ff37df19ffe4c5b536ca8fab047528dab624786a1b",
+      "sha256": "b7499a2d888c34bfec6051a8f63f45edeb552141172f923fb474ccac4a6fd1ea",
+      "before_bytes": 5157,
+      "after_bytes": 1323,
+      "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallel_controller_ultimate.png": {
-      "input_sha256": "6bb1976f87f0f983c0690c4531e0e7223878fb446c500d71d40847efe239d303",
-      "sha256": "dbcd58d08f84d81748a70c48908052bf5e657434ba927ae411b9925c14a083d7",
-      "before_bytes": 208,
-      "after_bytes": 200,
-      "optimizer": "oxipng-zopfli"
+      "input_sha256": "33b73cc70d08743348fcda6e2ee8314875064315870c5d7b4f166f843e78942e",
+      "sha256": "7c838061f45ec03695f7c701ae9e378a1d61245f3f3ea0a68715835085695481",
+      "before_bytes": 4815,
+      "after_bytes": 1726,
+      "optimizer": "zopflipng"
     },
     "src/main/resources/assets/prototype_eng/textures/blocks/parallelization_controller.png": {
-      "input_sha256": "dda7f7332dc1e83660a33453bf550d0388280c0054a6df8288a277a98a0a4357",
-      "sha256": "848631c09af7156933f29650dcae26ddf6055266d081d4673f3185336ae780ef",
-      "before_bytes": 237,
-      "after_bytes": 229,
+      "input_sha256": "61334b2f369080c1cfc29a8b53ae88ba886cebe916555760c5a6c05e39ae4954",
+      "sha256": "7ae6b2385d349d478fe63de2c840fa8ee3111e93f6a4bc78a7f86a297b045b33",
+      "before_bytes": 5051,
+      "after_bytes": 1244,
       "optimizer": "oxipng-zopfli"
     },
     "src/main/resources/assets/prototype_eng/textures/ctm/cartesian_glass/down_full_0.png": {
