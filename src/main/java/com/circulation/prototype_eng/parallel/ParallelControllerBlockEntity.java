@@ -12,15 +12,13 @@ import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Saved setting belongs to the physical controller; workers only observe immutable snapshots.
- */
 @SuppressWarnings("NonAtomicOperationOnVolatileField")
 // The world owner serializes writes; the volatile snapshot only publishes to readers.
 public class ParallelControllerBlockEntity extends AEBaseTile implements ParallelController, ParallelControllerGuiHost, StructureComponentProvider {
@@ -33,6 +31,26 @@ public class ParallelControllerBlockEntity extends AEBaseTile implements Paralle
 
     public ParallelControllerBlockEntity(ParallelControllerType type) {
         configure(type, type.maximum());
+    }
+
+    @Override
+    public boolean canBeRotated() {
+        return false;
+    }
+
+    @Override
+    public EnumFacing getForward() {
+        return EnumFacing.NORTH;
+    }
+
+    @Override
+    public EnumFacing getUp() {
+        return EnumFacing.UP;
+    }
+
+    @Override
+    public void setOrientation(EnumFacing forward, EnumFacing up) {
+        // AE tools can call this directly without checking canBeRotated().
     }
 
     private void configure(ParallelControllerType nextType, int selected) {

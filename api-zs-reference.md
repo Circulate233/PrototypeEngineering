@@ -295,7 +295,7 @@ var enoughLight = Predicate.custom([], [light], [[0, 0, 0]], [], function(facts 
 | 方法                                  | 参数与行为                                                                                       |
 |---------------------------------------|--------------------------------------------------------------------------------------------------|
 | `create(id, translationKey, maximum)` | 创建定义；ID 唯一，语言键取对应中英文件，maximum 为正 int。                                      |
-| `model(modelId)`                      | 选择完整的模型入口并返回当前定义；省略时用 `prototype_eng:parallelization_controller` 原始模型。 |
+| `model(modelId)`                      | 指定含 `normal` 与 `inventory` 变体的方块状态资源并返回当前定义；省略时使用 `prototype_eng:parallelization_controller`。 |
 | `register()`                          | 注册额外方块/物品/默认实体；之后不能继续修改或重复注册。                                         |
 
 ```zenscript

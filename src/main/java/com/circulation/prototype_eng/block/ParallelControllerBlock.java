@@ -1,22 +1,19 @@
 package com.circulation.prototype_eng.block;
 
-import ae2.api.orientation.BlockOrientation;
 import ae2.api.orientation.IOrientationStrategy;
-import ae2.api.orientation.OrientationStrategies;
-import ae2.api.orientation.RelativeSide;
 import ae2.block.AEBaseBlockItem;
 import ae2.block.AEBaseTileBlock;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.machine.ParallelControllerType;
 import com.circulation.prototype_eng.item.PrototypeCreativeTab;
 import com.circulation.prototype_eng.localization.ParallelControllerText;
-import com.circulation.prototype_eng.machine.ControllerOrientation;
 import com.circulation.prototype_eng.parallel.ParallelControllerBlockEntity;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.material.Material;
+import net.minecraft.block.properties.IProperty;
+import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.util.ITooltipFlag;
-import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
@@ -30,11 +27,20 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/**
- * AE physical block with an external definition and shared controller entity contract.
- */
 public class ParallelControllerBlock extends AEBaseTileBlock<ParallelControllerBlockEntity> {
     public static final int GUI_ID = 5;
+    private static final IOrientationStrategy FIXED = new IOrientationStrategy() {
+        @Override
+        public List<IProperty<?>> getProperties() {
+            return List.of();
+        }
+
+        @Override
+        public boolean allowsPlayerRotation() {
+            return false;
+        }
+    };
+
     private final ParallelControllerType type;
 
     public ParallelControllerBlock(ParallelControllerType type) {
@@ -48,8 +54,6 @@ public class ParallelControllerBlock extends AEBaseTileBlock<ParallelControllerB
         setResistance(10);
         setHarvestLevel("pickaxe", 1);
         setSoundType(SoundType.METAL);
-        setDefaultState(getOrientationStrategy().setOrientation(blockState.getBaseState(), EnumFacing.NORTH,
-            BlockOrientation.NORTH_UP.getSpin()));
     }
 
     public ParallelControllerType type() {
@@ -62,16 +66,22 @@ public class ParallelControllerBlock extends AEBaseTileBlock<ParallelControllerB
 
     @Override
     public IOrientationStrategy getOrientationStrategy() {
-        return OrientationStrategies.full();
+        return FIXED;
     }
 
     @Override
-    public @NotNull IBlockState getStateForPlacement(@NotNull World world, @NotNull BlockPos pos, @NotNull EnumFacing facing,
-                                                     float hitX, float hitY, float hitZ, int meta, @NotNull EntityLivingBase placer,
-                                                     @NotNull EnumHand hand) {
-        var orientation = ControllerOrientation.placement(EnumFacing.getDirectionFromEntityLiving(pos, placer),
-            placer.rotationYaw, placer.rotationPitch);
-        return getOrientationStrategy().setOrientation(getDefaultState(), orientation.getSide(RelativeSide.FRONT), orientation.getSpin());
+    protected @NotNull BlockStateContainer createBlockState() {
+        return new BlockStateContainer(this);
+    }
+
+    @Override
+    public int getMetaFromState(@NotNull IBlockState state) {
+        return 0;
+    }
+
+    @Override
+    public @NotNull IBlockState getStateFromMeta(int meta) {
+        return getDefaultState();
     }
 
     @Override

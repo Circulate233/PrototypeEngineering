@@ -5,10 +5,6 @@ import com.circulation.prototype_eng.Tags;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
-
-/**
- * One registered physical controller; null model uses the original PM controller artwork.
- */
 public record ParallelControllerType(ResourceLocation id, LocalizationEnum displayName, int maximum,
                                      @Nullable ResourceLocation model, LocalizationEnum controllerName) {
     public ParallelControllerType(ResourceLocation id, LocalizationEnum displayName, int maximum, @Nullable ResourceLocation model) {
