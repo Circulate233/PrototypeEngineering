@@ -243,6 +243,8 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `me_input_assembly`、`me_output_assembly`、`me_interface` 和 `me_pattern_assembly` 是通用 ME 资源组件，不按物品、流体或气体拆分。输入总成与接口的标记表示期望保有量，由 ME 补足；输入槽数在 `me_assemblies.cfg` 的 `resources.inputSlots` 配置，默认 18。输出按真实 `AEKey` 缓存动态显示，每种资源支持到 `Long.MAX_VALUE`，不设种类上限。ME 资源总成只通过 ME 和机器事务转移实际缓存。
 
+ME 样板总成在样板管理终端中默认使用绑定机器的控制器图标和本地化名称。多台同类机器共用一个分组。多种机器共用时按 AE 样板供应器的规则合并，悬停可查看机器列表。手动命名后显示总成图标和自定义名称，清空名称后恢复自动分组。
+
 `me_pattern_mirror` 暴露稳定的 `ResourceHatch`，通过内存卡潜行右键样板总成、普通右键镜像绑定位置。机器访问缓存的源库存，保留原分区、StorageContext 和 observer 身份；未加载时供给为空，来源加载、替换、镜像重绑或卸载通过生命周期事件更新引用。旧端口和预留令牌失效，回滚仍操作原库存。镜像没有 GUI 或独立库存，也不强制加载源区块。内存卡普通右键其他样板总成还可复制配置并按 AE 规则支付、录入样板。
 
 所有资源仓室默认使用 AE2 福鲁伊克斯透明色（无色），并以无色输入形成独立库存；任一有色输入组也能通用读取这份库存，但不会读取其他不同颜色库存。开启样板槽隔离后，不再使用总成颜色：每个槽单独扫描，只接入自身输入、该总成共享催化剂及其他未分区无色库存，不与其他槽或有色普通仓拼料。未开启样板隔离时才按总成颜色分组。FE 仓室不分组；已运行进程保留选中的组。样板每页固定 36 槽，页数由 `patterns.pages` 配置。
@@ -477,6 +479,10 @@ TOP 信息通过 AE2S 的 `TooltipProvider` 接入。公开扩展使用 `ProbeIn
 实现 `RecipePool` 可为大型或特殊配方集提供自己的查找方式。`recipes()` 提供池内配方，`match(...)` 处理库存匹配，`beginMatch(...)` 和 `beginCandidates(...)` 允许把较大的查找分次推进。`freeze(recipes, machines)` 在目录冻结或替换时生成新池，必须保留传入对象及顺序、池 ID、标题、JEI 元数据和查找策略。两份列表在定义生命周期内只读借用，自定义池必须遵守 `RecipePool.freeze` 的参数和返回值要求。
 
 匹配只能读取传入的快照与已经捕获的机器信息。必须让结果包含所有仍可能成功的候选，禁止在查找时扣料、执行 START 或访问世界。候选索引返回 `null` 表示不筛选，空集合表示没有候选，两者的含义不同。
+
+通过 `MachineType.Builder.idleRecipeScanTicks(int)` 设置自动扫描器在没有变更时的复查间隔，默认 100 tick，最小值为 1。机器成型后首次检查立即执行。一次搜索结束且未找到可启动的配方或工位已满时，扫描器等待变更或定时复查。无输入和纯事件配方也会定时复查。未完成的分批搜索和已运行的配方按原调度继续执行。
+
+资源与能量仓室发布库存变化时会通知所有绑定控制器。每个扫描器在下一个可执行 tick 合并此前的通知，搜索期间的新通知留到下一轮。自定义机器可在池选择或外部条件变化时调用 `MachineInstance.requestRecipeScan()`，该方法可从工作线程调用。自定义仓室默认使用输入分区和输出的 `StorageContext`。分区可动态替换时，可覆写 `ResourceHatch.collectRecipeScanSources(...)` 提供稳定的 `RecipeScanSource`，在库存或分区变化后调用其 `requestRecipeScan()`。
 
 需要改变控制器的池选择时，可继承 `MultithreadController` 或 `CrossRecipeController` 并覆写 `getRecipePools(...)`；创建宿主和扫描器可分别覆写 `createRecipeHost(...)`、`createRecipeScanner(...)`。必须在类型声明中设置 `instanceFactory(MyController::new)`，或在显式装配中设置 `MachineAssembly.Builder.instanceFactory(...)`，库才会实际创建该子类。
 

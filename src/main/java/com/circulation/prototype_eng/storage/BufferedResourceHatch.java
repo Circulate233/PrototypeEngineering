@@ -205,6 +205,7 @@ public final class BufferedResourceHatch implements SlottedResourceHatch {
 
     public void setInputGroup(ResourceInputGroup group) {
         inputGroup = group;
+        if (input != null) input.context().requestRecipeScan();
     }
 
     boolean hasTransferReservation() {

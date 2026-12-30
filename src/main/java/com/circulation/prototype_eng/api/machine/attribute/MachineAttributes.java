@@ -128,6 +128,11 @@ public final class MachineAttributes {
         return new ValueCapture(id, finite(fallback, "fallback"));
     }
 
+    /** Identity changes only for writes to this layer, independent of temporary process modifiers. */
+    public Object localRevision() {
+        return localMarker;
+    }
+
     private void changed() {
         localMarker = new Object();
         epoch.marker = new Object();

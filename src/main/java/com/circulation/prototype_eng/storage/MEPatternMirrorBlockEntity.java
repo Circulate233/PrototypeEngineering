@@ -2,6 +2,8 @@ package com.circulation.prototype_eng.storage;
 
 import ae2.tile.AEBaseTile;
 import com.circulation.prototype_eng.api.HatchCapabilities;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.storage.RecipeScanSource;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceInputGroup;
 import com.circulation.prototype_eng.api.storage.ResourceStorage;
@@ -25,6 +27,20 @@ public final class MEPatternMirrorBlockEntity extends AEBaseTile implements Reso
     private volatile boolean loaded;
     private volatile @Nullable MEPatternMirrorHatch binding;
     private @Nullable MEPatternMirrorLinks.Subscription subscription;
+    private final RecipeScanSource scanSource = new RecipeScanSource() {
+        @Override
+        protected void bindingChanged(MachineInstance machine, boolean bound) {
+            var current = binding;
+            if (current == null) return;
+            if (bound) current.scanSource().bind(machine);
+            else current.scanSource().unbind(machine);
+        }
+    };
+
+    @Override
+    public void collectRecipeScanSources(List<RecipeScanSource> sources) {
+        sources.add(scanSource);
+    }
 
     public void bindSource(int dimension, long position) {
         if (bound && sourceDimension == dimension && sourcePosition == position) return;
@@ -45,6 +61,11 @@ public final class MEPatternMirrorBlockEntity extends AEBaseTile implements Reso
         var previous = binding;
         if (previous != null) previous.revoke();
         binding = source == null ? null : new MEPatternMirrorHatch(source);
+        for (var machine : scanSource.controllers()) {
+            if (previous != null) previous.scanSource().unbind(machine);
+            if (source != null) source.scanSource().bind(machine);
+            machine.requestRecipeScan();
+        }
     }
 
     private void disconnect() {

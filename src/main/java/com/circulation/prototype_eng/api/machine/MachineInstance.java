@@ -31,6 +31,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -59,6 +60,7 @@ public class MachineInstance implements PlannedMachineTask {
     @Nullable
     private List<RecipeScanner> recipeScannerSnapshot;
     private long recipeRosterRevision;
+    private final AtomicLong recipeScanRevision = new AtomicLong();
     @Nullable
     private MachineLifecycle lifecycle;
     @Nullable
@@ -215,6 +217,15 @@ public class MachineInstance implements PlannedMachineTask {
 
     public final long recipeRosterRevision() {
         return recipeRosterRevision;
+    }
+
+    /** Queues discovery at the next scheduled opportunity without touching owner-thread state. */
+    public final void requestRecipeScan() {
+        recipeScanRevision.incrementAndGet();
+    }
+
+    public final long recipeScanRevision() {
+        return recipeScanRevision.get();
     }
 
     /**

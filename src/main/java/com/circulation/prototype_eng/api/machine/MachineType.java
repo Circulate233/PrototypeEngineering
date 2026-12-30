@@ -73,6 +73,7 @@ public final class MachineType {
     private final ExecutionMode executionMode;
     private final boolean explicitExecutionMode;
     private final int requiresNetwork;
+    private final int idleRecipeScanTicks;
     @Nullable
     private final ControllerExecutionPolicy executionPolicy;
     @Nullable
@@ -106,6 +107,7 @@ public final class MachineType {
         executionMode = builder.executionMode;
         explicitExecutionMode = builder.explicitExecutionMode;
         requiresNetwork = builder.requiresNetwork;
+        idleRecipeScanTicks = builder.idleRecipeScanTicks;
         executionPolicy = builder.executionPolicy;
         controllerModel = builder.controllerModel;
         controllerInventorySlots = builder.controllerInventorySlots;
@@ -139,6 +141,10 @@ public final class MachineType {
     @Nullable
     public ComponentType<MachineInstance, RecipeScanner> recipeScanner() {
         return recipeScanner;
+    }
+
+    public int idleRecipeScanTicks() {
+        return idleRecipeScanTicks;
     }
 
     private record EventHandler<E extends MachineEvent>(Class<E> type, CallbackThread thread, Consumer<E> handler) {
@@ -300,6 +306,7 @@ public final class MachineType {
         private ExecutionMode executionMode = ExecutionMode.CONCURRENT;
         private boolean explicitExecutionMode;
         private int requiresNetwork = -1;
+        private int idleRecipeScanTicks = RecipeScanner.DEFAULT_IDLE_SCAN_TICKS;
         @Nullable
         private ControllerExecutionPolicy executionPolicy;
         @Nullable
@@ -491,6 +498,13 @@ public final class MachineType {
 
         public Builder requiresNetwork(boolean required) {
             requiresNetwork = required ? 1 : 0;
+            return this;
+        }
+
+        /** Idle fallback only. Storage notifications and unfinished searches bypass this interval. */
+        public Builder idleRecipeScanTicks(int ticks) {
+            if (ticks < 1) throw new IllegalArgumentException("Idle recipe scan interval must be positive");
+            idleRecipeScanTicks = ticks;
             return this;
         }
 

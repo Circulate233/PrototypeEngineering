@@ -4,17 +4,25 @@ import ae2.api.config.Actionable;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.CrossRecipeController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
 import com.circulation.prototype_eng.api.machine.RecipeController;
 import com.circulation.prototype_eng.api.machine.attribute.StandardMachineAttributes;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
 import com.circulation.prototype_eng.api.recipe.DefaultRecipePool;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipePool;
 import com.circulation.prototype_eng.api.recipe.SimpleRecipePool;
 import com.circulation.prototype_eng.api.recipe.probability.ProbabilityTuning;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeProcessFactory;
@@ -22,12 +30,16 @@ import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
 import com.circulation.prototype_eng.api.storage.HatchMode;
 import com.circulation.prototype_eng.api.storage.ResourceBatch;
+import com.circulation.prototype_eng.localization.RecipeText;
+import com.circulation.prototype_eng.machine.RecipeScanningSystem;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
 import com.circulation.prototype_eng.testsupport.TestResources.Key;
 import com.circulation.prototype_eng.testsupport.TestResources.KeyType;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongMaps;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -71,6 +83,140 @@ class RecipePoolLiveScannerTest {
         var computation = attempt.computation();
         if (computation != null && computation.advance(budget)) attempt.finishComputation(computation);
         return attempt.advance(budget, () -> true);
+    }
+
+    private static MachineLifecycle attach(MachineInstance machine, MachineHatches hatches) {
+        var thread = Thread.currentThread();
+        var lifecycle = new MachineLifecycle(machine, new MachineLifecycleHost() {
+            @Override
+            public MachineIdentity identity() {
+                return new MachineIdentity(id("controller"), 0, BlockPos.ORIGIN);
+            }
+
+            @Override
+            public World world() {
+                throw new AssertionError("Storage notifications must not access the world");
+            }
+
+            @Override
+            public void requireServerThread() {
+                assertSame(thread, Thread.currentThread());
+            }
+        }, new MachineLifecycleRegistry());
+        lifecycle.load(MachineLifecycleEvent.LoadBoundary.FRESH);
+        lifecycle.form(hatches);
+        return lifecycle;
+    }
+
+    private static RecipeScanner scanner(RecipeController owner) {
+        owner.attributes().setBase(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 1);
+        var pool = new SimpleRecipePool(id("pool"), "live.pool", List.of(entry("first", A)));
+        var host = owner.createRecipeHost(List.of(new WorkSlotDefinition("slot")), Set.of());
+        return owner.createRecipeScanner(host, new RecipeCatalog(List.of(pool)), () -> 17);
+    }
+
+    @Test
+    void sharedHatchWakesBothControllersOnlyAtTheNextScanAndDetachesOnUnload() {
+        var shared = hatch();
+        var input = Objects.requireNonNull(shared.input());
+        var hatches = new MachineHatches(List.of(shared), List.of(), List.of());
+        var first = new CrossRecipeController();
+        var second = new MultithreadController();
+        var left = attach(first, hatches);
+        var right = attach(second, hatches);
+        var a = scanner(first);
+        var b = scanner(second);
+        var checks = new ObjectArrayList<MachineInstance>();
+        var system = new RecipeScanningSystem(new ScanLimits(32, 32), checks::add);
+        system.onTick(first, a);
+        system.onTick(second, b);
+        left.form(new MachineHatches(List.of(shared), List.of(), List.of()));
+        input.insert(A, 1, Actionable.SIMULATE);
+        system.onTick(first, a);
+        system.onTick(second, b);
+        assertEquals(List.of(first, second), checks);
+        input.insert(B, 1, Actionable.MODULATE);
+        input.extract(B, 1, Actionable.MODULATE);
+        system.onTick(first, a);
+        system.onTick(second, b);
+        system.onTick(first, a);
+        assertEquals(List.of(first, second, first, second), checks);
+        right.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+        long detached = second.recipeScanRevision();
+        input.insert(A, 1, Actionable.MODULATE);
+        assertEquals(detached, second.recipeScanRevision());
+        assertTrue(a.host().activeProcesses().isEmpty());
+        system.onTick(first, a);
+        assertEquals(1, a.host().activeProcesses().size());
+        left.invalidateStructure();
+        long invalidated = first.recipeScanRevision();
+        input.extract(A, 1, Actionable.MODULATE);
+        assertEquals(invalidated, first.recipeScanRevision());
+    }
+
+    @Test
+    void fullOutputWaitsForExtractionWithoutConsumingTheAvailableInput() {
+        var owner = new CrossRecipeController();
+        var shared = hatch();
+        var input = Objects.requireNonNull(shared.input());
+        var output = Objects.requireNonNull(shared.output());
+        input.insert(A, 1, Actionable.MODULATE);
+        output.insert(B, 1, Actionable.MODULATE);
+        attach(owner, new MachineHatches(List.of(shared), List.of(), List.of()));
+        var scanner = scanner(owner);
+        var system = new RecipeScanningSystem(new ScanLimits(32, 32), _ -> true);
+        system.onTick(owner, scanner);
+        assertTrue(scanner.host().activeProcesses().isEmpty());
+        assertFalse(scanner.pollScheduledScan());
+        assertEquals(1, input.extract(A, 1, Actionable.SIMULATE));
+        output.extract(B, 1, Actionable.MODULATE);
+        system.onTick(owner, scanner);
+        assertEquals(1, scanner.host().activeProcesses().size());
+    }
+
+    @Test
+    void nonStorageConditionCanBecomeAvailableWithoutAnInventoryChange() {
+        int interval = 5;
+        var type = MachineType.builder(id("controller"), () -> "sunlight", id("panel"))
+            .recipePool(id("sun")).idleRecipeScanTicks(interval).build();
+        var owner = new MultithreadController(type);
+        attach(owner, new MachineHatches(List.of(), List.of(), List.of()));
+        var available = new boolean[1];
+        var condition = RecipeRequirements.CONDITION.requirement(id("day"),
+            (_, _) -> available[0] ? ProcessResult.SUCCESS : RecipeText.EnvironmentDay.blocked());
+        var recipe = new MachineRecipe(id("sunlight"), 10, List.of(condition));
+        var pool = new DefaultRecipePool(id("sun"), "sun", List.of(recipe));
+        var host = owner.createRecipeHost(List.of(new WorkSlotDefinition("slot")), Set.of());
+        var scanner = owner.createRecipeScanner(host, new RecipeCatalog(List.of(pool)), () -> 1);
+        var checks = new ObjectArrayList<MachineInstance>();
+        var system = new RecipeScanningSystem(new ScanLimits(32, 32), checks::add);
+        system.onTick(owner, scanner);
+        assertTrue(host.activeProcesses().isEmpty());
+        available[0] = true;
+        for (int tick = 1; tick < interval; tick++) system.onTick(owner, scanner);
+        assertEquals(List.of(owner), checks);
+        system.onTick(owner, scanner);
+        assertEquals(1, host.activeProcesses().size());
+    }
+
+    @Test
+    void notificationBetweenDiscoverySlicesSurvivesExhaustion() {
+        var owner = new CrossRecipeController();
+        var shared = hatch();
+        attach(owner, new MachineHatches(List.of(shared), List.of(), List.of()));
+        var scanner = scanner(owner);
+        var limits = new ScanLimits(32, 32);
+        var attempt = scanner.beginScan(limits, true);
+        assertEquals(RecipeScanner.Status.YIELDED, step(attempt, 10000).status());
+        var discovery = Objects.requireNonNull(attempt.discoveryWork());
+        Objects.requireNonNull(shared.input()).insert(B, 1, Actionable.MODULATE);
+        attempt.finishDiscovery(discovery, discovery.advance(new RecipeWorkBudget(10000)));
+        assertEquals(RecipeScanner.Status.EXHAUSTED, step(attempt, 10000).status());
+        assertTrue(scanner.pollScheduledScan());
+        assertEquals(RecipeScanner.Status.EXHAUSTED, scanner.scan(limits).status());
+        assertFalse(scanner.pollScheduledScan());
+        owner.requestRecipeScan();
+        assertTrue(scanner.pollScheduledScan());
     }
 
     @Test

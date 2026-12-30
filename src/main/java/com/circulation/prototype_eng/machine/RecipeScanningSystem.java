@@ -38,7 +38,7 @@ public final class RecipeScanningSystem implements MachineSystem<RecipeScanner> 
         if (scanner.host().owner() != machine) {
             throw new IllegalArgumentException("Scanner belongs to a different machine");
         }
-        if (machine.canProcessRecipes() && ready.test(machine)) {
+        if (scanner.pollScheduledScan() && machine.canProcessRecipes() && ready.test(machine)) {
             var lifecycle = machine.lifecycle();
             if (lifecycle != null && lifecycle.deferRecipeScan(scanner, limits)) return;
             scanner.scan(limits);

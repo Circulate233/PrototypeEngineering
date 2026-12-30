@@ -48,6 +48,7 @@ import java.util.function.UnaryOperator;
  * not an atomic global maximum. The actual process START remains authoritative after admission.
  */
 public final class RecipeScanner {
+    public static final int DEFAULT_IDLE_SCAN_TICKS = 100;
     private final ControllerMode mode;
     private final MachineWorkSlots host;
     private final List<RecipeParallelismConstraint> constraints;
@@ -74,6 +75,11 @@ public final class RecipeScanner {
     @Nullable
     private Function<RecipeCatalog, List<RecipeCandidateIndex>> indexFactory;
     private boolean started;
+    private boolean roundOpen;
+    private int idleTicksRemaining;
+    private long scanRevision;
+    private long rosterRevision;
+    private Object attributeRevision;
     private List<MachineRecipe> candidates = List.of();
     private int cursor;
     private @Nullable ResourceInputGroups.Capture inputGroups;
@@ -317,6 +323,8 @@ public final class RecipeScanner {
     }
 
     private void clearPasses() {
+        idleTicksRemaining = 0;
+        roundOpen = false;
         resetPass();
         threadStates.clear();
         selectedThread = null;
@@ -327,6 +335,35 @@ public final class RecipeScanner {
 
     public MachineWorkSlots host() {
         return host;
+    }
+
+    /** Called once per scheduled tick. Only starting a scan acknowledges pending changes. */
+    public boolean pollScheduledScan() {
+        if (idleTicksRemaining == 0 || --idleTicksRemaining == 0) return true;
+        var owner = host.owner();
+        return owner.recipeScanRevision() != scanRevision
+            || owner.recipeRosterRevision() != rosterRevision || owner.attributes().localRevision() != attributeRevision
+            || !generationCurrent();
+    }
+
+    private void beginRound() {
+        if (roundOpen) return;
+        var owner = host.owner();
+        // Keep the initial revisions across budget yields. A later notification belongs to the next pass.
+        scanRevision = owner.recipeScanRevision();
+        rosterRevision = owner.recipeRosterRevision();
+        attributeRevision = owner.attributes().localRevision();
+        idleTicksRemaining = 0;
+        roundOpen = true;
+    }
+
+    private void finishRound(Status status) {
+        if (status == Status.YIELDED || status == Status.PAUSED) return;
+        roundOpen = false;
+        if ((status == Status.EXHAUSTED || status == Status.FULL) && host.owner().lifecycle() != null) {
+            var type = host.owner().type();
+            idleTicksRemaining = type == null ? DEFAULT_IDLE_SCAN_TICKS : type.idleRecipeScanTicks();
+        }
     }
 
     /**
@@ -355,9 +392,12 @@ public final class RecipeScanner {
             return result(Status.PAUSED, 0, 0);
         }
         long started = System.nanoTime();
+        beginRound();
         scanning = true;
         try {
-            return mode == ControllerMode.LEGACY ? advance(limits) : advanceController(limits);
+            var result = mode == ControllerMode.LEGACY ? advance(limits) : advanceController(limits);
+            finishRound(result.status());
+            return result;
         } catch (RuntimeException | Error failure) {
             faulted = true;
             throw failure;
@@ -386,6 +426,7 @@ public final class RecipeScanner {
             throw new IllegalStateException("Recipe scanner is executing or faulted");
         started = true;
         refreshGeneration();
+        beginRound();
         activeAttempt = new ScanAttempt(limits, asynchronousDiscovery);
         return activeAttempt;
     }
@@ -738,7 +779,9 @@ public final class RecipeScanner {
             return admitted == null ? new Result(outcome.status(), null, examined, probes)
                 : new Result(outcome.status() == Status.PAUSED ? Status.PAUSED : Status.ADMITTED, admitted, examined, probes);
         }
-        return new Result(admitted == null ? Status.YIELDED : Status.ADMITTED, admitted, examined, probes);
+        if (admitted != null) return new Result(Status.ADMITTED, admitted, examined, probes);
+        return result(mode == ControllerMode.MULTITHREAD && visited == host.slots().size()
+            ? Status.EXHAUSTED : Status.YIELDED, examined, probes);
     }
 
     private void selectThread(String thread) {
@@ -1526,6 +1569,7 @@ public final class RecipeScanner {
         }
 
         private Result finish(Result result) {
+            finishRound(result.status());
             if (result.status() == Status.YIELDED && phase >= 1 && admission == null && pureProbe())
                 pureProgress = new PureProgress(this);
             if (result.status() == Status.YIELDED && mode == ControllerMode.MULTITHREAD && threadChosen)

@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
+import com.circulation.prototype_eng.api.storage.RecipeScanSource;
 import com.circulation.prototype_eng.api.structure.StructureAssembly;
 import com.circulation.prototype_eng.api.structure.StructureCheckPolicy;
 import com.circulation.prototype_eng.api.structure.StructureComponents;
@@ -62,6 +63,7 @@ public final class MachineLifecycle {
     private volatile boolean retired;
     @Nullable
     private volatile StructureMatch structureMatch;
+    private final ObjectArrayList<RecipeScanSource> scanSources = new ObjectArrayList<>();
     private volatile @Nullable BlockPos structureMismatchPosition;
     @Nullable
     private Captured lastCaptured;
@@ -391,6 +393,33 @@ public final class MachineLifecycle {
         }
     }
 
+    private static boolean sameBindings(List<?> previous, List<?> next) {
+        if (previous == next) return true;
+        if (previous.size() != next.size()) return false;
+        for (int i = 0; i < previous.size(); i++) if (previous.get(i) != next.get(i)) return false;
+        return true;
+    }
+
+    private void updateScanSources(@Nullable MachineHatches previous, @Nullable MachineHatches next) {
+        if (previous == next || previous != null && next != null
+            && sameBindings(previous.resources(), next.resources())
+            && sameBindings(previous.energyInputs(), next.energyInputs())
+            && sameBindings(previous.energyOutputs(), next.energyOutputs())) return;
+        Object[] sources = scanSources.elements();
+        for (int i = 0; i < scanSources.size(); i++) ((RecipeScanSource) sources[i]).unbind(machine);
+        scanSources.clear();
+        if (next == null) return;
+        var resources = next.resources();
+        for (int i = 0; i < resources.size(); i++) resources.get(i).collectRecipeScanSources(scanSources);
+        var inputs = next.energyInputs();
+        for (int i = 0; i < inputs.size(); i++) scanSources.add(inputs.get(i).context().scanSource());
+        var outputs = next.energyOutputs();
+        for (int i = 0; i < outputs.size(); i++) scanSources.add(outputs.get(i).context().scanSource());
+        sources = scanSources.elements();
+        for (int i = 0; i < scanSources.size(); i++) ((RecipeScanSource) sources[i]).bind(machine);
+        machine.requestRecipeScan();
+    }
+
     private boolean installStructure(@Nullable MachineHatches hatches, @Nullable StructureMatch match,
                                      StructureComponents ports, Captured captured, RecipeWorkBudget work, @Nullable BlockPos mismatchPosition) {
         boolean previous = formed;
@@ -419,6 +448,7 @@ public final class MachineLifecycle {
         var accounting = work instanceof StructureCheckPolicy.Work actual ? actual : null;
         if (accounting == null ? !work.take(installationCost) : !accounting.reserveAtomic(installationCost))
             return false;
+        var previousHatches = machine.components().get(MachineHatches.TYPE);
         if (hatches == null) {
             if (accounting != null) accounting.completeReserved();
             machine.components().remove(MachineHatches.TYPE);
@@ -438,6 +468,7 @@ public final class MachineLifecycle {
         formed = hatches != null;
         structureReady = true;
         try {
+            updateScanSources(previousHatches, hatches);
             var type = machine.type();
             if (type != null && type.hasMachineEvents())
                 type.dispatchEvent(new MachineStructureUpdateEvent(machine, formed, generation));
@@ -735,6 +766,7 @@ public final class MachineLifecycle {
     private Throwable unloadCaptured(MachineLifecycleEvent.UnloadReason reason, Captured captured, @Nullable Throwable failure) {
         state = State.UNLOADED;
         failure = publishAll(new MachineLifecycleEvent.Unloaded(context(), reason), captured.listeners(), failure);
+        updateScanSources(machine.components().get(MachineHatches.TYPE), null);
         machine.components().remove(MachineHatches.TYPE);
         machine.components().remove(StructureComponents.TYPE);
         structureMatch = null;

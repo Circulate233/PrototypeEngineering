@@ -11,6 +11,17 @@ import java.util.List;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public interface ResourceHatch {
+    /** Collect stable change sources at formation. Variable partitions can supply one aggregate source. */
+    default void collectRecipeScanSources(List<RecipeScanSource> sources) {
+        var partitions = inputPartitions();
+        var out = output();
+        for (int i = 0; i < partitions.size(); i++) {
+            var in = partitions.get(i).input();
+            if (in != null && (out == null || in.context() != out.context())) sources.add(in.context().scanSource());
+        }
+        if (out != null) sources.add(out.context().scanSource());
+    }
+
     /**
      * Uncolored input is its own group and is also visible to every colored input group.
      */

@@ -667,7 +667,7 @@ public final class StorageFence {
                 }
                 var context = notifications.get(notification++); // Record attempt before callback.
                 try {
-                    context.publishFenceChanges();
+                    context.notifyChanged();
                 } catch (RuntimeException | Error fault) {
                     if (fault instanceof VirtualMachineError fatal) {
                         throw fatal;

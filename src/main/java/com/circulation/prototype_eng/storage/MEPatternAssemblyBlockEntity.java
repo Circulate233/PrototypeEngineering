@@ -37,7 +37,7 @@ import com.circulation.prototype_eng.MEAssemblyConfig;
 import com.circulation.prototype_eng.PrototypeEngineering;
 import com.circulation.prototype_eng.api.HatchCapabilities;
 import com.circulation.prototype_eng.api.storage.ResourceHatchGrouping;
-import com.circulation.prototype_eng.localization.MEAssemblyText;
+import com.circulation.prototype_eng.block.MEAssemblyBlocks;
 import com.circulation.prototype_eng.structure.tool.BuilderDropRecovery;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
@@ -52,7 +52,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.capabilities.Capability;
 import org.jetbrains.annotations.NotNull;
@@ -85,6 +84,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
     private long patternRevision;
     private volatile AEColor color = AEColor.TRANSPARENT;
     private @Nullable String customName;
+    private volatile PatternContainerGroup terminalGroup = PatternContainerGroup.nothing();
     private boolean terminalVisible = true;
     private boolean batchingPatterns;
     private boolean decodingNeeded = true;
@@ -142,6 +142,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         var nextColor = AEColor.valueOf(tag.getString("ResourceColor"));
         var nextName = tag.hasKey("TerminalName", 8) ? tag.getString("TerminalName") : null;
         if (!target.setMode(nextMode)) return false;
+        boolean colorChanged = color != nextColor;
         color = nextColor;
         customName = nextName;
         terminalVisible = tag.getBoolean("TerminalVisible");
@@ -151,6 +152,8 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         } finally {
             batchingPatterns = false;
             player.inventory.markDirty();
+            refreshTerminalGroup();
+            if (colorChanged) target.requestRecipeScan();
             patternInventoryChanged();
         }
         return true;
@@ -173,6 +176,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
             storage = suspendedStorage == null ? new MEPatternAssemblyStorage(patterns.size(), this::inputColor, this::requestStorageSave)
                 : MEPatternAssemblyStorage.load(suspendedStorage, patterns.size(), this::inputColor, this::requestStorageSave);
             suspendedStorage = null;
+            storage.onControllersChanged(this::refreshTerminalGroup);
             if (isInvalid()) storage.invalidate();
             if (mirrorSource != null) mirrorSource.replace(storage);
         }
@@ -194,6 +198,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         if (color == next) return true;
         if (!storage().idle()) return false;
         color = next;
+        storage().requestRecipeScan();
         configurationChanged();
         return true;
     }
@@ -399,6 +404,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         }
         var resources = storage();
         mirrorSource = MEPatternMirrorLinks.forWorld(world).publish(world.provider.getDimension(), pos.toLong(), resources);
+        refreshTerminalGroup();
         rebuildPatterns();
         var node = node();
         if (!node.isReady()) {
@@ -494,6 +500,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
     public void setTerminalCustomName(@Nullable String name) {
         requireOwner();
         customName = name == null || name.isBlank() ? null : name;
+        refreshTerminalGroup();
         configurationChanged();
     }
 
@@ -512,8 +519,16 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
 
     @Override
     public PatternContainerGroup getTerminalGroup() {
-        AEItemKey icon = AEItemKey.of(new ItemStack(world.getBlockState(pos).getBlock()));
-        return new PatternContainerGroup(icon, customName == null ? MEAssemblyText.PatternAssembly.text() : new TextComponentString(customName), List.of());
+        return terminalGroup;
+    }
+
+    private void refreshTerminalGroup() {
+        if (world == null || world.isRemote) return;
+        requireOwner();
+        var icon = Objects.requireNonNull(AEItemKey.of(new ItemStack(MEAssemblyBlocks.pattern())));
+        var current = storage;
+        terminalGroup = PatternAssemblyTerminalGroups.resolve(icon, customName,
+            current == null || !current.isValid() ? List.of() : current.controllers());
     }
 
     @Override
@@ -587,7 +602,9 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
         customName = nextName;
         storage = nextStorage;
         suspendedStorage = null;
+        nextStorage.onControllersChanged(this::refreshTerminalGroup);
         if (mirrorSource != null) mirrorSource.replace(nextStorage);
+        refreshTerminalGroup();
 
         if (mainNode != null) mainNode.loadFromNBT(tag);
         else nodeData = tag;
@@ -670,7 +687,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
             storage.save(saved);
             suspendedStorage = saved;
             storage = null;
-
+            refreshTerminalGroup();
         }
         return true;
     }
@@ -688,6 +705,7 @@ public final class MEPatternAssemblyBlockEntity extends AEBaseTile implements II
             nodeData = saved;
         }
         if (storage != null) storage.invalidate();
+        refreshTerminalGroup();
         if (world != null && !world.isRemote && (boolean) STORAGE_DIRTY.getAndSet(this, false)) markDirty();
     }
 

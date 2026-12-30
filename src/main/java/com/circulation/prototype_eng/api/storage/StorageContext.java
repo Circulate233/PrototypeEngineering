@@ -34,6 +34,7 @@ public final class StorageContext {
     private final long order = (long) NEXT_ORDER.getAndAdd(1L);
     private final ReentrantLock lock = new ReentrantLock();
     private final Runnable onChanged;
+    private volatile @Nullable RecipeScanSource scanSource;
     private final boolean ownerOnly;
     // Protected by the exact live descriptor's gate monitor. Every scope/work exit resets these
     // before its RELEASED release publication; replacement claim's acquire observes null/zero.
@@ -391,9 +392,18 @@ public final class StorageContext {
         } finally {
             lock.unlock();
         }
-        if (publish) {
-            onChanged.run();
-        }
+        if (publish) notifyChanged();
+    }
+
+    /** Created during server-thread discovery, then visible to storage workers. */
+    public RecipeScanSource scanSource() {
+        if (scanSource == null) scanSource = new RecipeScanSource();
+        return scanSource;
+    }
+
+    public void requestRecipeScan() {
+        var source = scanSource;
+        if (source != null) source.requestRecipeScan();
     }
 
     /**
@@ -487,7 +497,8 @@ public final class StorageContext {
         return (boolean) DIRTY.getAndSet(this, false);
     }
 
-    void publishFenceChanges() {
+    void notifyChanged() {
+        requestRecipeScan();
         onChanged.run();
     }
 

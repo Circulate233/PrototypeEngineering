@@ -64,7 +64,7 @@ import java.util.function.UnaryOperator;
  */
 @SuppressWarnings("resource") // FML owns the shared server scheduler, never an individual tile.
 public class MachineControllerBlockEntity extends AEBaseTile implements MachineControllerHost {
-    private final ControllerInventory controllerInventory = new ControllerInventory(this::markDirty, this::controllerInserted, this::controllerExtracted);
+    private final ControllerInventory controllerInventory = new ControllerInventory(this::controllerInventoryChanged, this::controllerInserted, this::controllerExtracted);
     private final UUID dataSession = UUID.randomUUID();
     private final MachineDataSnapshots dataSnapshots = new MachineDataSnapshots();
     private MachineType type;
@@ -166,6 +166,12 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         int count = type().controllerInventorySlots(current);
         controllerInventory.setAvailableSlots(count);
         return count;
+    }
+
+    private void controllerInventoryChanged() {
+        var current = machine();
+        if (current != null) current.requestRecipeScan();
+        markDirty();
     }
 
     private void controllerInserted(AEKey key, long amount, int slot) {

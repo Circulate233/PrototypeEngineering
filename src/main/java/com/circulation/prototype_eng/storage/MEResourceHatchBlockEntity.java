@@ -97,6 +97,7 @@ public class MEResourceHatchBlockEntity extends AEBaseTile implements IInWorldGr
         requireOwner();
         if (resourceColor != color) {
             resourceColor = color;
+            if (hatch != null && hatch.input() != null) hatch.input().context().requestRecipeScan();
             markDirty();
         }
     }

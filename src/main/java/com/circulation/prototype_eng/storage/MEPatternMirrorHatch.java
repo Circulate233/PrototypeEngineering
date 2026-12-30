@@ -9,6 +9,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.BudgetResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
+import com.circulation.prototype_eng.api.storage.RecipeScanSource;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceInputGroup;
 import com.circulation.prototype_eng.api.storage.ResourceRecipeObserver;
@@ -67,6 +68,15 @@ public final class MEPatternMirrorHatch implements ResourceHatch {
         this.source = source;
         output = new StorageAlias(source.output(), this);
         partitions = new Partitions(source.inputPartitions(), source.inputColor());
+    }
+
+    @Override
+    public void collectRecipeScanSources(List<RecipeScanSource> sources) {
+        sources.add(source.scanSource());
+    }
+
+    RecipeScanSource scanSource() {
+        return source.scanSource();
     }
 
     public void revoke() {

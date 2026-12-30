@@ -4,9 +4,11 @@ import ae2.api.config.Actionable;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
 import ae2.api.util.AEColor;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.storage.RecipeScanSource;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceInputGroup;
 import com.circulation.prototype_eng.api.storage.ResourceRecipeObserver;
@@ -43,6 +45,13 @@ public final class MEPatternAssemblyStorage implements ResourceHatch {
     private final Reference2ObjectOpenHashMap<RecipeProcess, Boolean> attached = new Reference2ObjectOpenHashMap<>();
     private final Supplier<AEColor> color;
     private final Runnable changed;
+    private @Nullable Runnable controllersChanged;
+    private final RecipeScanSource scanSource = new RecipeScanSource() {
+        @Override
+        protected void bindingChanged(MachineInstance machine, boolean bound) {
+            if (controllersChanged != null) controllersChanged.run();
+        }
+    };
     private final UUID partitionId;
     private volatile MEPatternAssemblyBlockEntity.Mode mode = MEPatternAssemblyBlockEntity.Mode.DEFAULT;
     private volatile List<ResourceHatch> partitions;
@@ -62,13 +71,37 @@ public final class MEPatternAssemblyStorage implements ResourceHatch {
         if (slots < 1) throw new IllegalArgumentException("Pattern inventory needs positive slots");
         this.partitionId = partitionId;
         this.color = color;
-        this.changed = changed;
+        this.changed = () -> {
+            requestRecipeScan();
+            changed.run();
+        };
         this.keys = keys;
-        input = buffer(changed);
-        catalyst = buffer(changed);
-        output = buffer(changed);
-        for (int slot = 0; slot < slots; slot++) isolated.add(buffer(changed));
+        input = buffer(this.changed);
+        catalyst = buffer(this.changed);
+        output = buffer(this.changed);
+        for (int slot = 0; slot < slots; slot++) isolated.add(buffer(this.changed));
         rebuildPartitions();
+    }
+
+    @Override
+    public void collectRecipeScanSources(List<RecipeScanSource> sources) {
+        sources.add(scanSource);
+    }
+
+    RecipeScanSource scanSource() {
+        return scanSource;
+    }
+
+    public Iterable<MachineInstance> controllers() {
+        return scanSource.controllers();
+    }
+
+    public void onControllersChanged(Runnable listener) {
+        controllersChanged = listener;
+    }
+
+    public void requestRecipeScan() {
+        scanSource.requestRecipeScan();
     }
 
     private static boolean empty(UnboundedResourceBuffer buffer) {
@@ -426,6 +459,7 @@ public final class MEPatternAssemblyStorage implements ResourceHatch {
     }
 
     public synchronized void invalidate() {
+        controllersChanged = null;
         valid = false;
         for (int index8 = 0; index8 < contexts.size(); index8++) {
             var context = contexts.get(index8);

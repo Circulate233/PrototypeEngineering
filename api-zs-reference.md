@@ -79,6 +79,7 @@ MachineType.create("example:controller", "machine.example.controller", "example:
 | `component(handle)`                             | 安装 Java addon 创建的组件和该组件对应的装配设置。                                                          |
 | `factory(handle)`                               | 改用 `MachineFactory.multithreaded()` 或 `crossRecipe()` 创建逻辑控制器。                                   |
 | `processing(bindings, candidates, probes)`      | 安装工作槽和自动扫描器。两个正整数分别限制一次扫描的候选量和尝试数；bindings 为名称声明域；扫描和工位保存使用实际配方源的统一 codec，不要求机器与全部配方共用一个 scope。 |
+| `idleRecipeScanTicks(ticks)` | 设置无变更时的自动配方复查间隔，必须为正整数，默认 100 tick。仓室变更会触发下一个可执行 tick 的检查，同一轮收到的多次通知合并处理。 |
 | `workSlot(name, groups, isCore, restartPolicy)` | 为多线程控制器声明逻辑工位及其配方组和阻塞后的重扫方式。                                                    |
 | `executionPolicy(policy)`                       | 选择扫描和可异步配方工作使用主线程还是工作线程。默认值为 `FULL_ASYNC`。                                     |
 | `executionMode(mode)`                           | 设置机器调度方式，与上述配方执行策略分别生效。                                                              |

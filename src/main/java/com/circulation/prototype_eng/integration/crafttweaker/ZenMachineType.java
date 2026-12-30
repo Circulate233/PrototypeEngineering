@@ -204,6 +204,13 @@ public final class ZenMachineType {
     }
 
     @ZenMethod
+    public ZenMachineType idleRecipeScanTicks(int ticks) {
+        open();
+        builder.idleRecipeScanTicks(ticks);
+        return this;
+    }
+
+    @ZenMethod
     public ZenMachineType processing(ZenRecipeBindings definitions, int candidates, int probes) {
         open();
         if (scanner != null) throw new IllegalStateException("Recipe processing is already declared");
