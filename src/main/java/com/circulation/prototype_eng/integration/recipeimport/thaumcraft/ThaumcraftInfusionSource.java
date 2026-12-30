@@ -129,7 +129,7 @@ public final class ThaumcraftInfusionSource {
         }
         if (candidates.isEmpty()) throw new IllegalArgumentException("Infusion ingredient has no displayed candidates");
         var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, suffix),
-            (candidate, _) -> candidate instanceof AEItemKey item && ingredient.apply(item.getReadOnlyStack()));
+            (candidate, _) -> candidate instanceof AEItemKey item && ingredient.apply(item.toStack()));
         return new DynamicInputGroup(matcher, candidates.getFirst(), 1, candidates, Integer.MAX_VALUE);
     }
 

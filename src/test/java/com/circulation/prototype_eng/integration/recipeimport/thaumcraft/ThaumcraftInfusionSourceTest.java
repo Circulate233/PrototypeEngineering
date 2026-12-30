@@ -96,7 +96,7 @@ class ThaumcraftInfusionSourceTest {
             var outputTag = output.getReadOnlyStack().getTagCompound();
             assertNotNull(outputTag);
             assertEquals(((NBTTagInt) ((Object[]) source.getRecipeOutput())[1]).getInt(), outputTag.getInteger("charge"));
-            assertFalse(input.getReadOnlyStack().hasTagCompound());
+            assertFalse(input.hasTagCompound());
         }
     }
 

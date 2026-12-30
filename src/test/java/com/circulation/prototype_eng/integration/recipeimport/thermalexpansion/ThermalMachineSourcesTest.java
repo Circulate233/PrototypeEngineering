@@ -175,6 +175,29 @@ class ThermalMachineSourcesTest {
     }
 
     @Test
+    void compactorInputKeepsNativeNbtMatching() {
+        var input = new ItemStack(Items.IRON_INGOT);
+        var tag = new NBTTagCompound();
+        tag.setString("variant", "first");
+        input.setTagCompound(tag);
+        var output = new ItemStack(Items.GOLD_INGOT);
+        var source = Objects.requireNonNull(CompactorManager.addRecipe(203, input, output, CompactorManager.Mode.PLATE));
+        try {
+            var draft = ThermalMachineSources.convertCompactor(id("tagged_compactor"), source);
+            verifySingle(draft, input, output, source.getEnergy());
+            var dynamic = draft.resources(resourceId(draft)).dynamicInputs().getFirst();
+            assertFalse(dynamic.matcher().matches(item(Items.IRON_INGOT), dynamic.pattern()));
+            var different = input.copy();
+            var differentTag = tag.copy();
+            differentTag.setString("variant", "second");
+            different.setTagCompound(differentTag);
+            assertFalse(dynamic.matcher().matches(Objects.requireNonNull(AEItemKey.of(different)), dynamic.pattern()));
+        } finally {
+            CompactorManager.removeRecipe(input, CompactorManager.Mode.PLATE);
+        }
+    }
+
+    @Test
     void fluidAndMixedConvertersKeepEachMaterialAndIndependentContainerChance() {
         var input = new ItemStack(Items.GUNPOWDER, 2);
         var water = new FluidStack(FluidRegistry.WATER, 137);

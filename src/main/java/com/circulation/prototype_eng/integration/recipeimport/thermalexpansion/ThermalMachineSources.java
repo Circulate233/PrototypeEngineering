@@ -469,12 +469,11 @@ public final class ThermalMachineSources {
         boolean wildcard = snapshot.getMetadata() == OreDictionary.WILDCARD_VALUE;
         var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, suffix), (candidate, _) -> {
             if (!(candidate instanceof AEItemKey item)) return false;
-            var actual = item.getReadOnlyStack();
+            var actual = item.toStack();
             if (expected.equals(convert.apply(actual))) return true;
             if (!wildcard) return false;
-            var wildcardStack = actual.copy();
-            wildcardStack.setItemDamage(OreDictionary.WILDCARD_VALUE);
-            return expected.equals(convert.apply(wildcardStack));
+            actual.setItemDamage(OreDictionary.WILDCARD_VALUE);
+            return expected.equals(convert.apply(actual));
         });
         return new DynamicInputGroup(matcher, displayed.what(), displayed.amount(), List.of(displayed.what()), Integer.MAX_VALUE);
     }

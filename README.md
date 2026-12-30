@@ -11,7 +11,7 @@ Prototype Engineering（PE）是面向 Minecraft 1.12.2 的多方块机器与研
 - **资源与自动化**：通过仓室接入物品、流体、能量和其他 AE 资源。安装对应模组后，还可以使用魔力、源质、生命源质、恶魔意志和星能。
 - **研究与计算网络**：用前置研究、等级和奖励组织科技树。玩家可以手动研究，也可以通过队伍网络中的计算机、研究站和数据库推进研究。
 
-**运行环境**：Minecraft 1.12.2、Cleanroom、Java 25。必需模组为 AE2 Supergiant 1.1.5 或更高版本、FTB Library 5.4.7.2、FTB Utilities 5.4.1.131 和 GeckoLib 3。使用 ZenScript 时还需安装 CraftTweaker 2。
+**运行环境**：Minecraft 1.12.2、Cleanroom、Java 25。必需模组为 AE2 Supergiant 1.2.12 或更高版本、FTB Library 5.4.7.2、FTB Utilities 5.4.1.131 和 GeckoLib 3。使用 ZenScript 时还需安装 CraftTweaker 2。
 
 [下载](https://github.com/Circulate233/PrototypeEngineering/releases/latest) · [Java 与 ZenScript 指南](api.md) · [脚本参考](api-zs-reference.md) · [示例](docs/api-examples/) · [反馈问题](https://github.com/Circulate233/PrototypeEngineering/issues)
 
@@ -24,7 +24,7 @@ Prototype Engineering (PE) is a framework for multiblock machines and research i
 - **Resources and automation:** Connect items, fluids, energy, and other AE resources through hatches. Optional integrations add support for mana, essentia, Life Essence, Demon Will, and starlight.
 - **Research and computing networks:** Organize a tech tree with prerequisites, levels, and rewards. Players can research by hand or use computers, research stations, and databases on a shared team network.
 
-**Requirements:** Minecraft 1.12.2, Cleanroom, Java 25, AE2 Supergiant 1.1.5 or later, FTB Library 5.4.7.2, FTB Utilities 5.4.1.131, and GeckoLib 3. ZenScript support requires CraftTweaker 2.
+**Requirements:** Minecraft 1.12.2, Cleanroom, Java 25, AE2 Supergiant 1.2.12 or later, FTB Library 5.4.7.2, FTB Utilities 5.4.1.131, and GeckoLib 3. ZenScript support requires CraftTweaker 2.
 
 [Download](https://github.com/Circulate233/PrototypeEngineering/releases/latest) · [Java and ZenScript guide (Chinese)](api.md) · [Script reference (Chinese)](api-zs-reference.md) · [Examples](docs/api-examples/) · [Report an issue](https://github.com/Circulate233/PrototypeEngineering/issues)
 

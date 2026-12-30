@@ -68,12 +68,8 @@ public final class TConstructMeltingSource {
             if (!stack.isEmpty()) candidates.add(AEItemKey.of(stack));
         }
         if (candidates.isEmpty()) throw new IllegalArgumentException("Melting input has no displayed candidates");
-        var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, "input"), (candidate, _) -> {
-            if (!(candidate instanceof AEItemKey item)) return false;
-            var stack = item.getReadOnlyStack().copy();
-            stack.setCount(input.amountNeeded);
-            return source.matches(stack);
-        });
+        var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, "input"),
+            (candidate, _) -> candidate instanceof AEItemKey item && source.matches(item.toStack(input.amountNeeded)));
         var dynamicInput = new DynamicInputGroup(matcher, candidates.getFirst(), input.amountNeeded,
             candidates, Integer.MAX_VALUE);
         var output = RecipeImportSupport.fluid(source.getResult());

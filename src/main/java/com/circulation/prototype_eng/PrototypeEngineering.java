@@ -16,7 +16,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 @Mod(modid = Tags.MOD_ID, name = Tags.MOD_NAME, version = Tags.VERSION,
-    dependencies = "required-after:ae2@[1.1.5,);"
+    dependencies = "required-after:ae2@[1.2.12,);"
         + "required-after:ftblib@[5.4.7.2];"
         + "required-after:ftbutilities@[5.4.1.131];"
         + "required-after:geckolib3;"

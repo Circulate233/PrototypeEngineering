@@ -337,7 +337,7 @@ public final class BotaniaRecipeSources {
         }
         if (keys.isEmpty()) throw new IllegalArgumentException("Botania ingredient has no item candidates");
         return new DynamicInputGroup(new NamedResourceMatcher(RecipeImportSupport.id(id, path),
-            (candidate, _) -> candidate instanceof AEItemKey key && predicate.test(key.getReadOnlyStack())),
+            (candidate, _) -> candidate instanceof AEItemKey key && predicate.test(key.toStack())),
             keys.first(), 1, new ObjectArrayList<>(keys), Integer.MAX_VALUE);
     }
 

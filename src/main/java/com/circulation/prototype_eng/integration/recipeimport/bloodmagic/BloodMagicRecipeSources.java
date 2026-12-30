@@ -240,7 +240,7 @@ public final class BloodMagicRecipeSources {
             }
             if (candidates.isEmpty()) throw new IllegalArgumentException("Blood Magic ingredient has no matching stacks");
             var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, "input/" + groups.size()),
-                (candidate, _) -> candidate instanceof AEItemKey item && ingredient.apply(item.getReadOnlyStack()));
+                (candidate, _) -> candidate instanceof AEItemKey item && ingredient.apply(item.toStack()));
             groups.add(new DynamicInputGroup(matcher, candidates.first(), 1, new ObjectArrayList<>(candidates), Integer.MAX_VALUE));
         }
         var recipe = new RecipeBuilder(id, ticks);
