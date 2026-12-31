@@ -30,6 +30,11 @@ public final class RecipeOwnerCalls {
         return CURRENT.get() != null;
     }
 
+    public static boolean onWorkerFor(Thread owner) {
+        var calls = CURRENT.get();
+        return calls != null && calls.owner == owner;
+    }
+
     public static boolean represents(Thread lane) {
         return Thread.currentThread() == lane || CALLER.get() == lane;
     }

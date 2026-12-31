@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.api.network.resource;
 
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import net.minecraft.item.ItemStack;
@@ -20,7 +21,7 @@ public interface NetworkComputerComponent {
     }
 
     static NetworkComputerComponent fixed(long concurrency, Reference2DoubleMap<NetworkResourceType> resources) {
-        var captured = new Capture(concurrency, resources, Reference2DoubleMaps.emptyMap(), 0, () -> true);
+        var captured = new Capture(concurrency, resources, Reference2DoubleMaps.emptyMap(), 0, NetworkRuntime.ConcurrentProof.FIXED);
         return (_, _) -> captured;
     }
 

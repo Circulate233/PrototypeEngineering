@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleListener;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.structure.MachineStructureHost;
+import com.circulation.prototype_eng.machine.ControllerLifecycleHost;
 import com.circulation.prototype_eng.machine.ServerNetworkRuntime;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import net.minecraft.util.ResourceLocation;
@@ -18,6 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -30,14 +32,14 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
         new ResourceLocation(Tags.MOD_ID, "default_network_device"), (owner, identity) ->
             new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.DEVICE, 0,
                 owner.lifecycle().formed(), identity.loadOrder(), Reference2DoubleMaps.emptyMap(),
-                NetworkResourceModifier.EMPTY, 0, 0), () -> true));
+                NetworkResourceModifier.EMPTY, 0, 0), NetworkRuntime.ConcurrentProof.FIXED));
     private final MachineInstance owner;
     private final ComponentType<MachineInstance, MachineOwnership> ownershipType;
     private final BiFunction<MachineInstance, MachineIdentityRegistry.Registration, NetworkRuntime.Capture> source;
     private final Function<MachineLifecycleHost, NetworkRuntime> runtime;
     private final ComponentType<MachineInstance, MachineNetworkDevice> boundType;
     @Nullable
-    private NetworkRuntime.Registration registration;
+    private volatile NetworkRuntime.Registration registration;
     private NetworkData networkData;
     private NetworkResourceState networkValues;
 
@@ -140,13 +142,12 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
     }
 
     /**
-     * Owner-side budget access for this exact attachment and publication; never persisted.
+     * Access from the server or a scheduled recipe lane, for this attachment and publication only.
      */
     @Nullable
     public NetworkRuntime.WorkPermit workPermit() {
-        var lifecycle = owner.lifecycle();
-        lifecycle.host().requireServerThread();
-        return registration == null ? null : registration.workPermit();
+        var attached = registration;
+        return attached == null ? null : attached.workPermit();
     }
 
     @Override
@@ -174,9 +175,29 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
         boolean formed = lifecycle.formed();
         var captured = source.apply(owner, identity);
         var snapshot = captured.snapshot();
-        return new NetworkRuntime.Capture(snapshot, () -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed
-            && (structureHost == null || structureHost.structureConfiguration() == configuration)
-            && captured.current().getAsBoolean(), captured.centerPower(), captured.computerWork());
+        BooleanSupplier physical = () -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed
+            && (structureHost == null || structureHost.structureConfiguration() == configuration);
+        var supply = captured.current();
+        BooleanSupplier current;
+        if (structureHost instanceof ControllerLifecycleHost nativeHost && nativeHost.nativeNetworkProof())
+            current = new AttachmentProof(physical, supply);
+        else if (structureHost == null && supply instanceof NetworkRuntime.ConcurrentProof)
+            current = (NetworkRuntime.ConcurrentProof) () -> physical.getAsBoolean() && supply.getAsBoolean();
+        else current = () -> physical.getAsBoolean() && supply.getAsBoolean();
+        return new NetworkRuntime.Capture(snapshot, current, captured.centerPower(), captured.computerWork());
+    }
+
+    /** Native attachment changes revoke the publication directly after initial physical validation. */
+    record AttachmentProof(BooleanSupplier physical, BooleanSupplier supply) implements BooleanSupplier {
+        @Override
+        public boolean getAsBoolean() {
+            return physical.getAsBoolean() && supply.getAsBoolean();
+        }
+    }
+
+    public void invalidatePublication() {
+        var attached = registration;
+        if (attached != null) attached.invalidate();
     }
 
     @Override

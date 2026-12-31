@@ -22,7 +22,7 @@ public interface NetworkCenter {
         new ResourceLocation(Tags.MOD_ID, "network_center"), (owner, identity) ->
             new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.NETWORK_CENTER,
                 ((NetworkCenter) owner).networkLevel(), owner.lifecycle().formed(),
-                identity.loadOrder(), ((NetworkCenter) owner).providedConcurrency(), ((NetworkCenter) owner).networkResources(), NetworkResourceModifier.EMPTY, 0, 0), () -> true,
+                identity.loadOrder(), ((NetworkCenter) owner).providedConcurrency(), ((NetworkCenter) owner).networkResources(), NetworkResourceModifier.EMPTY, 0, 0), NetworkRuntime.ConcurrentProof.FIXED,
                 owner.energyPerTick() == 0 ? null : owner::reservePower));
 
     long energyPerTick();

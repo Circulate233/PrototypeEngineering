@@ -27,7 +27,7 @@ public interface ResearchStation {
         new ResourceLocation(Tags.MOD_ID, "research_station"), (owner, identity) ->
             new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.RESEARCH_STATION,
                 ((ResearchStation) owner).researchLevel(), owner.lifecycle().formed(),
-                identity.loadOrder(), Reference2DoubleMaps.emptyMap(), NetworkResourceModifier.EMPTY, 0, 0), () -> true));
+                identity.loadOrder(), Reference2DoubleMaps.emptyMap(), NetworkResourceModifier.EMPTY, 0, 0), NetworkRuntime.ConcurrentProof.FIXED));
 
     int researchLevel();
 

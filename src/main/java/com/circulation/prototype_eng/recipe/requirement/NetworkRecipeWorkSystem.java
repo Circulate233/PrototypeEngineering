@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.network.MachineNetworkDevice;
 import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.network.recipe.NetworkRecipeWork;
@@ -83,14 +81,6 @@ public final class NetworkRecipeWorkSystem implements RecipeRequirementSystem<Ne
 
     private static RequirementTransaction rejected(ProcessResult result) {
         return new ReservedRequirement(result, List.of());
-    }
-
-    private static final RequirementThreading NETWORK = RequirementThreading.onOwner(
-        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.COMPLETE, RequirementThreading.Step.ROLLBACK);
-
-    @Override
-    public RequirementThreading threading(NetworkRecipeWork.Binding payload, RecipeStage stage) {
-        return NETWORK;
     }
 
     @Override

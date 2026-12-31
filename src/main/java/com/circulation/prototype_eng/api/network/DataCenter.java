@@ -2,6 +2,7 @@ package com.circulation.prototype_eng.api.network;
 
 import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.component.ComponentType;
+import com.circulation.prototype_eng.api.machine.DataCenterController;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.identity.MachineIdentityRegistry;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
@@ -32,6 +33,7 @@ public interface DataCenter {
         return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.DATA_CENTER,
             snapshot.level(), ((MachineInstance) this).lifecycle().formed(), identity.loadOrder(),
             Reference2DoubleMaps.emptyMap(), NetworkResourceModifier.EMPTY, snapshot.capacity(), snapshot.storedResearch().size(), snapshot),
-            () -> dataCenterStorage() == storage && contents.current().getAsBoolean());
+            getClass() == DataCenterController.class && storage instanceof MachineDataCenterStorage physical
+                ? physical.publishedProof(snapshot) : () -> dataCenterStorage() == storage && contents.current().getAsBoolean());
     }
 }

@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
 import com.circulation.prototype_eng.api.research.DataCenterResearchSnapshot;
 import com.circulation.prototype_eng.api.research.station.ResearchStation;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolver;
@@ -24,9 +25,12 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.LongFunction;
@@ -40,13 +44,26 @@ import java.util.function.ToDoubleFunction;
  */
 public final class NetworkRuntime implements AutoCloseable {
     private static final LongFunction<List<NetworkContribution>> NO_CONTRIBUTIONS = _ -> List.of();
+    private static final VarHandle PUBLISHED;
+    private static final VarHandle NEXT_SEQUENCE;
+
+    static {
+        try {
+            var lookup = MethodHandles.lookup();
+            PUBLISHED = lookup.findVarHandle(NetworkRuntime.class, "published", Publication.class);
+            NEXT_SEQUENCE = lookup.findVarHandle(Registration.class, "nextWorkSequence", long.class);
+        } catch (ReflectiveOperationException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+    }
+
     private final MachineIdentityRegistry identities;
     private final OwnerTeamResolver teams;
+    private final Thread ownerThread = Thread.currentThread();
     private final Runnable ownerCheck;
     private final NetworkParticipants participants;
     private final Reference2ObjectLinkedOpenHashMap<Object, Registration> registrations = new Reference2ObjectLinkedOpenHashMap<>();
     private final Object2ObjectOpenHashMap<String, NetworkTeamBudget> budgets = new Object2ObjectOpenHashMap<>();
-    private final Reference2ObjectOpenHashMap<Registration, WorkPermit> permits = new Reference2ObjectOpenHashMap<>();
     private final ObjectArrayList<Runnable> displayReads = new ObjectArrayList<>();
     @Nullable
     private volatile Publication published;
@@ -54,7 +71,7 @@ public final class NetworkRuntime implements AutoCloseable {
     private long tick = -1;
     private boolean ticking;
     private boolean preparing;
-    private boolean captureRevoked;
+    private volatile boolean captureRevoked;
     private boolean closed;
     private boolean closing;
 
@@ -138,7 +155,7 @@ public final class NetworkRuntime implements AutoCloseable {
     }
 
     /**
-     * The source and validation proof run only on the owner thread, never on a recipe worker.
+     * Capture runs on the owner. Proofs run there unless explicitly declared concurrent.
      */
     public Registration register(MachineIdentityRegistry.Registration identity, Supplier<@Nullable Capture> source) {
         return register(identity, _ -> source.get());
@@ -344,6 +361,10 @@ public final class NetworkRuntime implements AutoCloseable {
                 budgets.get(plan.teamIds().get(id)).requestNetworkLease(id);
             }
             published = new Publication(revision, plan, states, captures, external);
+            if (captureRevoked) {
+                published = null;
+                return false;
+            }
             return true;
         } catch (RuntimeException | Error cause) {
             failure = cause;
@@ -519,7 +540,6 @@ public final class NetworkRuntime implements AutoCloseable {
     public void revoke() {
         ownerCheck.run();
         published = null;
-        permits.clear();
         if (preparing) {
             captureRevoked = true;
         }
@@ -585,25 +605,40 @@ public final class NetworkRuntime implements AutoCloseable {
      * Includes the external suppliers on which ordinary machine budgets also depend.
      */
     boolean authorized(Publication publication) {
-        ownerCheck.run();
+        boolean worker = RecipeOwnerCalls.onWorkerFor(ownerThread);
+        if (!worker) ownerCheck.run();
         if (published != publication || publication.revision != identities.revision()) return false;
-        boolean valid;
         try {
-            valid = true;
-            for (var capture : publication.captures.values()) {
-                if (!capture.current().getAsBoolean() || published != publication) {
-                    valid = false;
-                    break;
+            for (int i = 0; i < publication.concurrentCount; i++) {
+                if (!publication.proofs[i].getAsBoolean()) {
+                    PUBLISHED.compareAndSet(this, publication, null);
+                    return false;
                 }
             }
-            if (valid) valid = participants.current(publication.participants);
+            if (publication.needsOwner && !(worker ? RecipeOwnerCalls.call(() -> ownerProofs(publication)) : ownerProofs(publication))) {
+                PUBLISHED.compareAndSet(this, publication, null);
+                return false;
+            }
         } catch (RuntimeException | Error failure) {
-            if (published == publication) revoke();
+            PUBLISHED.compareAndSet(this, publication, null);
             throw failure;
         }
-        valid &= published == publication && publication.revision == identities.revision();
-        if (!valid && published == publication) revoke();
-        return valid;
+        return published == publication && publication.revision == identities.revision();
+    }
+
+    private boolean ownerProofs(Publication publication) {
+        ownerCheck.run();
+        if (published != publication) return false;
+        for (int i = publication.proofs.length - 1; i >= publication.ownerStart; i--) {
+            if (!publication.proofs[i].getAsBoolean() || published != publication) return false;
+        }
+        return participants.current(publication.participants);
+    }
+
+    /** Read-only version check. It may run concurrently, including while a recipe owns a storage fence. */
+    @FunctionalInterface
+    public interface ConcurrentProof extends BooleanSupplier {
+        ConcurrentProof FIXED = () -> true;
     }
 
     private static final class ServiceCapacity {
@@ -629,7 +664,7 @@ public final class NetworkRuntime implements AutoCloseable {
     }
 
     /**
-     * A detached snapshot plus an owner-only exact-state proof, also checked before budget work.
+     * A detached snapshot with an exact-state proof, also checked before budget work.
      */
     public record Capture(NetworkDeviceSnapshot snapshot, BooleanSupplier current,
                           @Nullable LongFunction<ControllerEnergy.Payment> centerPower,
@@ -651,11 +686,11 @@ public final class NetworkRuntime implements AutoCloseable {
         private final NetworkRuntime runtime;
         private final MachineIdentityRegistry.Registration identity;
         private final Function<MachineIdentityRegistry.Registration, @Nullable Capture> source;
-        private long nextWorkSequence;
+        private volatile long nextWorkSequence;
         private long usageTick = -1;
         private String usageTeam;
         private Reference2DoubleOpenHashMap<NetworkResourceType> usage;
-        private long deniedTick = -1;
+        private volatile long deniedTick = -1;
         private volatile boolean active = true;
 
         private Registration(NetworkRuntime runtime, MachineIdentityRegistry.Registration identity,
@@ -683,7 +718,7 @@ public final class NetworkRuntime implements AutoCloseable {
         /**
          * Borrowed read-only display access at the runtime owner boundary; it grants no work.
          */
-        public @Nullable TeamView view() {
+        public synchronized @Nullable TeamView view() {
             runtime.ownerCheck.run();
             var current = runtime.published;
             if (!active || current == null || !identity.unique() || current.revision != runtime.identities.revision()) return null;
@@ -694,7 +729,7 @@ public final class NetworkRuntime implements AutoCloseable {
             if (team == null) return new TeamView(state, null, 0, _ -> 0, teamId, identity.identity().ownerId(), false, false, Reference2DoubleMaps.emptyMap());
             var budget = runtime.budgets.get(teamId);
             var id = identity.identity().machineId();
-            var consumed = usageTick == runtime.tick && teamId.equals(usageTeam) ? usage : Reference2DoubleMaps.<NetworkResourceType>emptyMap();
+            var consumed = usageTick == runtime.tick && teamId.equals(usageTeam) ? usage.clone() : Reference2DoubleMaps.<NetworkResourceType>emptyMap();
             return new TeamView(state, team, budget.usedConcurrency(), budget::occupiedResource, teamId, identity.identity().ownerId(),
                 budget.hasLease(id), deniedTick == runtime.tick, consumed);
         }
@@ -711,23 +746,30 @@ public final class NetworkRuntime implements AutoCloseable {
             runtime.revoke();
         }
 
-        /**
-         * Capture an owner-side work capability for this exact publication, or null while denied.
-         */
+        void invalidate() {
+            var current = runtime.published;
+            if (current != null) {
+                if (current.captures.containsKey(this)) PUBLISHED.compareAndSet(runtime, current, null);
+            } else if (active) runtime.captureRevoked = true;
+        }
+
         @Nullable
         public WorkPermit workPermit() {
-            runtime.ownerCheck.run();
+            if (!RecipeOwnerCalls.onWorkerFor(runtime.ownerThread)) runtime.ownerCheck.run();
             var current = runtime.published;
-            if (current == null || !allowsNetworkWork()) {
-                return null;
-            }
-            var permit = runtime.permits.get(this);
-            if (permit == null) {
-                var teamId = current.plan.teamIds().get(identity.identity().machineId());
-                permit = new WorkPermit(this, current, teamId, runtime.budgets.get(teamId));
-                runtime.permits.put(this, permit);
-            }
+            if (current == null || !allowsNetworkWork()) return null;
+            var permit = current.permits.computeIfAbsent(this, current);
             return permit.authorized() ? permit : null;
+        }
+
+        private synchronized void recordConsumption(long tick, String teamId, NetworkTeamBudget.Reservation receipt) {
+            if (usageTick != tick || !teamId.equals(usageTeam)) {
+                if (usage == null) usage = new Reference2DoubleOpenHashMap<>(1);
+                else usage.clear();
+                usageTick = tick;
+                usageTeam = teamId;
+            }
+            receipt.addResourcesTo(usage);
         }
 
         @Override
@@ -747,23 +789,30 @@ public final class NetworkRuntime implements AutoCloseable {
     }
 
     /**
-     * Current publication authority, separate from the tick's persistent balances. All budget operations
-     * are owner-only. Workers may inspect current() but cannot spend or commit through this capability.
+     * A permit belongs to one publication. Recipe lanes share the issuing tick's team balances.
      */
-    public static final class WorkPermit {
+    public static final class WorkPermit implements NetworkTeamBudget.WorkAuthority {
         private final Registration registration;
         private final Publication publication;
         private final String teamId;
         private final NetworkTeamBudget budget;
-        private final BooleanSupplier leaseAuthority = this::holdsAuthorizedLease;
+        private final NetworkTeamBudget.Lease lease;
 
         private WorkPermit(Registration registration, Publication publication, String teamId, NetworkTeamBudget budget) {
             this.registration = registration;
             this.publication = publication;
             this.teamId = teamId;
             this.budget = budget;
+            lease = publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER ? NetworkTeamBudget.Lease.NONE
+                : priorityDevice() ? NetworkTeamBudget.Lease.SERVICE : NetworkTeamBudget.Lease.MACHINE;
         }
 
+        @Override
+        public NetworkTeamBudget.Lease lease() {
+            return lease;
+        }
+
+        @Override
         public boolean current() {
             var runtime = registration.runtime;
             return runtime.published == publication && registration.active && registration.identity.unique()
@@ -825,32 +874,30 @@ public final class NetworkRuntime implements AutoCloseable {
         }
 
         public boolean concurrencyUnavailable() {
-            registration.runtime.ownerCheck.run();
+            if (!RecipeOwnerCalls.onWorkerFor(registration.runtime.ownerThread)) registration.runtime.ownerCheck.run();
             var id = registration.identity.identity().machineId();
-            if (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER || budget.canRequestLease(id)) return false;
+            if (lease == NetworkTeamBudget.Lease.NONE || (lease == NetworkTeamBudget.Lease.SERVICE
+                ? budget.canRequestNetworkLease(id) : budget.canRequestLease(id))) return false;
             registration.deniedTick = tick();
             return true;
         }
 
         /** Called only after the recipe stage has committed all participants. */
         public void recordConsumption(NetworkTeamBudget.Reservation receipt) {
-            registration.runtime.ownerCheck.run();
-            if (registration.usageTick != tick() || !teamId.equals(registration.usageTeam)) {
-                if (registration.usage == null) registration.usage = new Reference2DoubleOpenHashMap<>(1);
-                else registration.usage.clear();
-                registration.usageTick = tick();
-                registration.usageTeam = teamId;
-            }
-            receipt.addResourcesTo(registration.usage);
+            if (!RecipeOwnerCalls.onWorkerFor(registration.runtime.ownerThread)) registration.runtime.ownerCheck.run();
+            registration.recordConsumption(tick(), teamId, receipt);
         }
 
         public boolean canAcquireLease() {
             if (!authorized()) {
                 return false;
             }
-            boolean center = publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER;
             var id = registration.identity.identity().machineId();
-            return center || (priorityDevice() ? budget.canRequestNetworkLease(id) : budget.canRequestLease(id));
+            return switch (lease) {
+                case NONE -> true;
+                case SERVICE -> budget.canRequestNetworkLease(id);
+                case MACHINE -> budget.canRequestLease(id);
+            };
         }
 
         private boolean priorityDevice() {
@@ -859,7 +906,7 @@ public final class NetworkRuntime implements AutoCloseable {
         }
 
         /**
-         * Allocates a fresh owner sequence for one real requirement attempt, including multiple work slots.
+         * Allocates a fresh sequence for one real requirement attempt, including multiple work slots.
          */
         @Nullable
         public NetworkTeamBudget.Reservation reserve(ResourceLocation sourceId, Reference2DoubleMap<NetworkResourceType> required) {
@@ -868,16 +915,18 @@ public final class NetworkRuntime implements AutoCloseable {
 
         public NetworkTeamBudget.@Nullable Reservation reserve(ResourceLocation sourceId, NetworkResourceType type, double amount) {
             long sequence = nextSequence();
-            if (!budget.canReserve(type, amount) || !acquireLease()) return null;
             var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
-            return budget.reserve(operation, type, amount, leaseAuthority);
+            return budget.reserve(operation, type, amount, this);
         }
 
         private long nextSequence() {
-            registration.runtime.ownerCheck.run();
+            if (!RecipeOwnerCalls.onWorkerFor(registration.runtime.ownerThread)) registration.runtime.ownerCheck.run();
             long sequence = registration.nextWorkSequence;
-            registration.nextWorkSequence = Math.incrementExact(sequence);
-            return sequence;
+            for (;;) {
+                long observed = (long) NEXT_SEQUENCE.compareAndExchange(registration, sequence, Math.incrementExact(sequence));
+                if (observed == sequence) return sequence;
+                sequence = observed;
+            }
         }
 
         /**
@@ -885,10 +934,12 @@ public final class NetworkRuntime implements AutoCloseable {
          */
         public NetworkTeamBudget.LeaseStatus requestLease() {
             if (!authorized()) return NetworkTeamBudget.LeaseStatus.EXPIRED;
-            if (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER)
-                return NetworkTeamBudget.LeaseStatus.NOT_REQUIRED;
             var id = registration.identity.identity().machineId();
-            return priorityDevice() ? budget.requestNetworkLease(id) : budget.requestLease(id);
+            return switch (lease) {
+                case NONE -> NetworkTeamBudget.LeaseStatus.NOT_REQUIRED;
+                case SERVICE -> budget.requestNetworkLease(id);
+                case MACHINE -> budget.requestLease(id);
+            };
         }
 
         /**
@@ -907,33 +958,71 @@ public final class NetworkRuntime implements AutoCloseable {
         public NetworkTeamBudget.Reservation reserve(ResourceLocation sourceId, long sequence,
                                                      Reference2DoubleMap<NetworkResourceType> required) {
             var operation = new NetworkTeamBudget.Operation(registration.identity.identity().machineId(), sourceId, sequence);
-            return budget.canReserve(required) && acquireLease() ? budget.reserve(operation, required, leaseAuthority) : null;
+            return budget.reserve(operation, required, this);
         }
 
-        private boolean acquireLease() {
-            var lease = requestLease();
-            return lease != NetworkTeamBudget.LeaseStatus.EXPIRED && lease != NetworkTeamBudget.LeaseStatus.INSUFFICIENT_CAPACITY;
+        @Override
+        public boolean getAsBoolean() {
+            return holdsAuthorizedLease();
         }
 
         public boolean holdsAuthorizedLease() {
-            return authorized() && (publication.states.get(registration) == NetworkWorkState.ACTIVE_CENTER
-                || budget.hasLease(registration.identity.identity().machineId()));
+            return authorized() && (lease == NetworkTeamBudget.Lease.NONE || budget.hasLease(registration.identity.identity().machineId()));
         }
 
-        /**
-         * Owner-side revalidation of every captured supplier and its contents; workers use current().
-         */
+        @Override
         public boolean authorized() {
             var runtime = registration.runtime;
-            runtime.ownerCheck.run();
             return current() && runtime.authorized(publication) && current();
         }
     }
 
-    record Publication(long revision, NetworkPlan plan,
-                       Reference2ObjectOpenHashMap<Registration, NetworkWorkState> states,
-                       Reference2ObjectOpenHashMap<Registration, Capture> captures,
-                       NetworkParticipants.CaptureSet participants) {
+    final class Publication implements Function<Registration, WorkPermit> {
+        final long revision;
+        final NetworkPlan plan;
+        final Reference2ObjectOpenHashMap<Registration, NetworkWorkState> states;
+        final Reference2ObjectOpenHashMap<Registration, Capture> captures;
+        final NetworkParticipants.CaptureSet participants;
+        final ConcurrentHashMap<Registration, WorkPermit> permits = new ConcurrentHashMap<>();
+        final BooleanSupplier[] proofs;
+        final int concurrentCount;
+        final int ownerStart;
+        final boolean needsOwner;
+
+        Publication(long revision, NetworkPlan plan, Reference2ObjectOpenHashMap<Registration, NetworkWorkState> states,
+                    Reference2ObjectOpenHashMap<Registration, Capture> captures, NetworkParticipants.CaptureSet participants) {
+            this.revision = revision;
+            this.plan = plan;
+            this.states = states;
+            this.captures = captures;
+            this.participants = participants;
+            proofs = new BooleanSupplier[captures.size()];
+            int front = 0, back = proofs.length;
+            for (var capture : captures.values()) {
+                var proof = capture.current();
+                if (proof instanceof MachineNetworkDevice.AttachmentProof attached) proof = attached.supply();
+                if (proof == ConcurrentProof.FIXED) continue;
+                if (proof instanceof ConcurrentProof) proofs[front++] = proof;
+                else proofs[--back] = proof;
+            }
+            concurrentCount = front;
+            ownerStart = back;
+            needsOwner = back != proofs.length || participants.hasObservers();
+        }
+
+        @Override
+        public WorkPermit apply(Registration registration) {
+            var team = plan.teamIds().get(registration.identity.identity().machineId());
+            return new WorkPermit(registration, this, team, budgets.get(team));
+        }
+
+        NetworkParticipants.CaptureSet participants() {
+            return participants;
+        }
+
+        NetworkPlan plan() {
+            return plan;
+        }
     }
 
     public record TeamView(NetworkWorkState state, @Nullable NetworkPlan.Team team, int usedConcurrency,

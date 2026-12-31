@@ -158,7 +158,7 @@ public class ComputerController extends MachineInstance implements NetworkComput
         }
         return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.COMPUTER, 0,
             lifecycle().formed(), identity.loadOrder(), suppliedConcurrency, supplied, NetworkResourceModifier.EMPTY, 0, 0),
-            () -> reader.compositionCurrent(composition), null, this::prepareSupply);
+            reader.compositionProof(composition), null, this::prepareSupply);
     }
 
     /**

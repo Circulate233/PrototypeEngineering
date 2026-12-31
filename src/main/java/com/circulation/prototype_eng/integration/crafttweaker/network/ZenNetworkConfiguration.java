@@ -58,7 +58,7 @@ public final class ZenNetworkConfiguration {
                 return owner.components().get(database).networkCapture(identity, formed, resources, adjustment);
             if (computer != null)
                 return owner.components().get(computer).networkCapture(identity, level, formed, resources, adjustment);
-            return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), role, level, formed, identity.loadOrder(), resources, adjustment, 0, 0), () -> true);
+            return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), role, level, formed, identity.loadOrder(), resources, adjustment, 0, 0), NetworkRuntime.ConcurrentProof.FIXED);
         });
         var dependencies = new ObjectLinkedOpenHashSet<>(base.dependencies());
         if (database != null) dependencies.add(database);

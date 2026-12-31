@@ -139,8 +139,7 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
      * pass through this operation; configuration identities are never recovered from saved permission.
      */
     public void configureStructure(MachineStructure definition, BlockOrientation orientation) {
-        requireServerThread();
-        configuration = new StructureConfiguration(definition, orientation);
+        installStructureConfiguration(new StructureConfiguration(definition, orientation));
     }
 
     public void configureStructure(StructureCatalog catalog, MachineStructure definition, BlockOrientation orientation) {
@@ -150,6 +149,10 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
     @Override
     public void installStructureConfiguration(@Nullable StructureConfiguration next) {
         requireServerThread();
+        if (configuration != next && controller instanceof MachineControllerBlockEntity tile) {
+            var machine = tile.machine();
+            if (machine != null && machine.networkDevice() != null) machine.networkDevice().invalidatePublication();
+        }
         configuration = next;
     }
 
@@ -166,8 +169,11 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
      * and use {@link StructureRefresh#invalidate()} to clear old bindings at its exclusive boundary.
      */
     public void revokeStructure() {
-        requireServerThread();
-        configuration = null;
+        installStructureConfiguration(null);
+    }
+
+    public final boolean nativeNetworkProof() {
+        return nativeWorkerBlocks && controller instanceof MachineControllerBlockEntity;
     }
 
     @Override

@@ -188,6 +188,17 @@ public final class MachineLifecycle {
      */
     public void retire() {
         retired = true;
+        invalidateNetwork();
+    }
+
+    private void markFaulted() {
+        faulted = true;
+        invalidateNetwork();
+    }
+
+    private void invalidateNetwork() {
+        var device = machine.networkDevice();
+        if (device != null) device.invalidatePublication();
     }
 
     public boolean retired() {
@@ -248,7 +259,7 @@ public final class MachineLifecycle {
                 assembly.run();
                 requireQuiescent(capture());
             } catch (RuntimeException | Error failure) {
-                faulted = true;
+                markFaulted();
                 state = State.UNLOADED;
                 throw failure;
             }
@@ -274,7 +285,7 @@ public final class MachineLifecycle {
                 requireQuiescent(capture());
                 return save.get();
             } catch (RuntimeException | Error failure) {
-                faulted = true;
+                markFaulted();
                 throw failure;
             }
         } finally {
@@ -295,7 +306,7 @@ public final class MachineLifecycle {
             try {
                 publish(new MachineLifecycleEvent.Loaded(context(), boundary), captured.listeners());
             } catch (RuntimeException | Error failure) {
-                faulted = true;
+                markFaulted();
                 // A prior listener may already own external registrations. Clean the same captured
                 // participants even if a callback changed the registry or machine component map.
                 throwFailure(unloadCaptured(MachineLifecycleEvent.UnloadReason.LOAD_FAILED, captured, failure));
@@ -378,10 +389,10 @@ public final class MachineLifecycle {
                 // replacement generation. Failure to determine authority is itself unrecoverable.
                 try {
                     if (applicable.getAsBoolean()) {
-                        faulted = true;
+                        markFaulted();
                     }
                 } catch (RuntimeException | Error authorityFailure) {
-                    faulted = true;
+                    markFaulted();
                     if (failure != authorityFailure) {
                         failure.addSuppressed(authorityFailure);
                     }
@@ -482,7 +493,7 @@ public final class MachineLifecycle {
                 }
             }
         } catch (RuntimeException | Error failure) {
-            faulted = true;
+            markFaulted();
             throw failure;
         }
         return true;
@@ -532,6 +543,7 @@ public final class MachineLifecycle {
             var captured = attempt.captured();
             requireQuiescent(captured);
             broken = true;
+            invalidateNetwork();
             Throwable failure = publishAll(new MachineLifecycleEvent.ControllerBroken(context()), captured.listeners(), attempt.failure());
             var reason = RecipeText.ControllerBroken.failure();
             var elements12 = captured.workSlots();
@@ -564,7 +576,7 @@ public final class MachineLifecycle {
             try {
                 execution.run();
             } catch (RuntimeException | Error failure) {
-                faulted = true;
+                markFaulted();
                 throw failure;
             } finally {
                 machine.timing().callbacks.recordSince(started);
@@ -595,7 +607,7 @@ public final class MachineLifecycle {
                 retained = true;
                 return execution;
             } catch (RuntimeException | Error failure) {
-                faulted = true;
+                markFaulted();
                 throw failure;
             }
         } finally {
@@ -712,7 +724,7 @@ public final class MachineLifecycle {
         try {
             return new CleanupCapture(capture(), null);
         } catch (RuntimeException | Error failure) {
-            faulted = true;
+            markFaulted();
             // Graph corruption must remain fatal, but must not strand PN/global registrations.
             // Preserve the last ordered participants, then include newly assembled ones by identity.
             var listeners = new ObjectArrayList<MachineLifecycleListener>();
@@ -773,7 +785,7 @@ public final class MachineLifecycle {
         structureMismatchPosition = null;
         formed = false;
         if (failure != null) {
-            faulted = true;
+            markFaulted();
         }
         return failure;
     }
@@ -972,7 +984,7 @@ public final class MachineLifecycle {
 
         private void record(Throwable observed) {
             failure = append(failure, observed);
-            lifecycle.faulted = true;
+            lifecycle.markFaulted();
         }
 
         /**
@@ -1043,26 +1055,34 @@ public final class MachineLifecycle {
         }
 
         public final class WorkerAction implements Runnable {
+            private static final int READY = 0, RUNNING = 1, EXITED = 2, RECLAIMED = 3;
+            private static final VarHandle STATE;
+
+            static {
+                try {
+                    STATE = MethodHandles.lookup().findVarHandle(WorkerAction.class, "state", int.class);
+                } catch (ReflectiveOperationException failure) {
+                    throw new ExceptionInInitializerError(failure);
+                }
+            }
+
             private final Runnable execution;
-            private boolean started;
-            private boolean completed;
+            @SuppressWarnings({"unused", "FieldMayBeFinal"})
+            private int state = READY;
 
             private WorkerAction(Runnable execution) {
                 this.execution = execution;
             }
 
-            private synchronized void reclaim() {
-                if (started && !completed) throw new IllegalStateException("Machine worker has not exited");
-                completed = true; // A stopped dispatch must also consume its unstarted claim.
+            private void reclaim() {
+                if ((int) STATE.compareAndExchangeAcquire(this, READY, RECLAIMED) == RUNNING)
+                    throw new IllegalStateException("Machine worker has not exited");
             }
 
             @Override
             public void run() {
-                synchronized (this) {
-                    if (started || completed || workerAction != this)
-                        throw new IllegalStateException("Machine worker claim was already consumed");
-                    started = true;
-                }
+                if (workerAction != this || !STATE.compareAndSet(this, READY, RUNNING))
+                    throw new IllegalStateException("Machine worker claim was already consumed");
                 callbackWorker = Thread.currentThread();
                 componentScope = true;
                 try {
@@ -1070,9 +1090,7 @@ public final class MachineLifecycle {
                 } finally {
                     componentScope = false;
                     callbackWorker = null;
-                    synchronized (this) {
-                        completed = true;
-                    }
+                    STATE.setRelease(this, EXITED);
                 }
             }
         }

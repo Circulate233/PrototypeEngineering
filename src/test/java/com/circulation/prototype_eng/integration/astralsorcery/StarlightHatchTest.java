@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
+import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import com.circulation.prototype_eng.api.structure.StructureComponents;
 import hellfirepvp.astralsorcery.common.data.world.WorldCacheManager;
@@ -62,9 +63,9 @@ class StarlightHatchTest {
         Bootstrap.register();
     }
 
-    private static StructureComponents.Binding<StarlightPort> binding(MultithreadController machine, StarlightPort port, int x) {
+    private static StructureComponents.Binding<?> binding(MultithreadController machine, StarlightPort port, int x) {
         var scope = new StructureComponentProvider.Context(machine, new BlockPos(x, 0, 0), 1);
-        return new StructureComponents.Binding<>(scope, new StructureComponentProvider.Entry<>(StarlightPort.TYPE, "starlight", port));
+        return new StructureComponents.Binding<>(scope, port.createStructureComponents(scope).iterator().next());
     }
 
     @Test
@@ -121,13 +122,18 @@ class StarlightHatchTest {
     }
 
     @Test
-    void tickUsesMultipleInputPortsAndRollsBackWhenOutputIsFull() {
-        var first = new StarlightHatchTile.Input();
-        var second = new StarlightHatchTile.Input();
-        var output = new StarlightHatchTile.Output();
-        var left = first.starlightPort();
-        var right = second.starlightPort();
-        var sink = output.starlightPort();
+    void workerTickUsesMultipleInputPortsAndRollsBackWhenOutputIsFull() {
+        var owner = Thread.currentThread();
+        class OwnerTile extends TileEntity {
+            @Override
+            public boolean isInvalid() {
+                assertSame(owner, Thread.currentThread());
+                return super.isInvalid();
+            }
+        }
+        var left = new StarlightPort(new OwnerTile(), false);
+        var right = new StarlightPort(new OwnerTile(), false);
+        var sink = new StarlightPort(new OwnerTile(), true);
         left.transfer(10, true);
         right.transfer(30, true);
         sink.transfer(sink.capacity(), true);
@@ -138,15 +144,43 @@ class StarlightHatchTest {
         var id = new ResourceLocation("astral_test", "transfer");
         var recipe = new MachineRecipe(id, 2, List.of(AstralRequirements.starlight(id, 0, 20, 7, 0)));
         var process = new RecipeProcess(machine, recipe, 1);
-        assertInstanceOf(ProcessResult.Blocked.class, process.tick());
+        assertInstanceOf(ProcessResult.Blocked.class, CompletableFuture.supplyAsync(process::tick).join());
         assertEquals(10, left.amount());
         assertEquals(30, right.amount());
         assertEquals(7, sink.transfer(7, false));
-        assertSame(ProcessResult.SUCCESS, process.tick());
+        assertSame(ProcessResult.SUCCESS, CompletableFuture.supplyAsync(process::tick).join());
         assertEquals(20, left.amount() + right.amount());
         assertEquals(sink.capacity(), sink.amount());
-        assertInstanceOf(ProcessResult.Blocked.class, process.tick());
+        assertInstanceOf(ProcessResult.Blocked.class, CompletableFuture.supplyAsync(process::tick).join());
         assertEquals(20, left.amount() + right.amount());
+    }
+
+    @Test
+    void unloadingRejectsAnOldReservationAndReloadRequiresRediscovery() {
+        var tile = new StarlightHatchTile.Input();
+        var port = tile.starlightPort();
+        port.transfer(30, true);
+        var machine = new MultithreadController();
+        machine.components().put(StructureComponents.TYPE, new StructureComponents(List.of(binding(machine, port, 1))));
+        var id = new ResourceLocation("astral_test", "reload");
+        var requirement = AstralRequirements.starlight(id, 0, 20, 0, 0);
+        var process = new RecipeProcess(machine, new MachineRecipe(id, 1, List.of(requirement)), 1);
+        var system = requirement.type().system();
+
+        var acquired = CompletableFuture.supplyAsync(() -> system.tick(process, requirement)).join();
+        assertSame(ProcessResult.SUCCESS, acquired.result());
+        assertEquals(10, port.buffer().energySnapshot().availableEnergy());
+
+        tile.onChunkUnload();
+        tile.onLoad();
+        assertFalse(ResourceTransactions.commit(acquired.reservations()));
+        assertEquals(30, port.amount());
+        assertInstanceOf(ProcessResult.Blocked.class, CompletableFuture.supplyAsync(process::tick).join());
+        assertEquals(30, port.amount());
+
+        machine.components().put(StructureComponents.TYPE, new StructureComponents(List.of(binding(machine, port, 1))));
+        assertSame(ProcessResult.SUCCESS, CompletableFuture.supplyAsync(process::tick).join());
+        assertEquals(10, port.amount());
     }
 
     @Test

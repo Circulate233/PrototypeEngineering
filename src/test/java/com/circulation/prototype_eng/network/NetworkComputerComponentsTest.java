@@ -14,6 +14,7 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
 import com.circulation.prototype_eng.api.machine.persistence.MachineAssembly;
 import com.circulation.prototype_eng.api.network.MachineComputerComponents;
+import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.network.resource.ComputerSupplyFixtures;
 import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtures;
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponent;
@@ -38,10 +39,13 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -174,6 +178,29 @@ class NetworkComputerComponentsTest {
         assertFalse(assertDoesNotThrow(() -> capture(registry, storage)).current());
     }
 
+    @Test
+    void workerInvalidationRevokesCompositionProofUntilOwnerRecaptures() throws Exception {
+        var supply = MachineComputerComponents.component(id("supply"), registry(vector(CUSTOM, 1)));
+        var type = MachineType.builder(id("machine"), GuiText.ResourceStorage, id("structure")).component(supply).build();
+        var assembly = MachineAssembly.builder(type, "v1").recreated(supply).build();
+        var machine = assembly.create(new Host(), new MachineLifecycleRegistry());
+        var lifecycle = Objects.requireNonNull(machine.lifecycle());
+        lifecycle.form(new MachineHatches(List.of(), List.of(), List.of()));
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var components = Objects.requireNonNull(machine.components().get(supply));
+            var proof = assertInstanceOf(NetworkRuntime.ConcurrentProof.class,
+                components.compositionProof(components.compositionVersion()));
+            assertTrue(worker.submit(proof::getAsBoolean).get(5, TimeUnit.SECONDS));
+            assertFalse(worker.submit(() -> {
+                components.invalidateSupply();
+                return proof.getAsBoolean();
+            }).get(5, TimeUnit.SECONDS));
+            components.installed();
+            assertTrue(worker.submit(proof::getAsBoolean).get(5, TimeUnit.SECONDS));
+        } finally {
+            lifecycle.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+        }
+    }
 
     @Test
     void restoredExistingBufferFeedsRecreatedComponentAndOldProofNeverRevives() {

@@ -29,9 +29,10 @@ import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -43,6 +44,16 @@ import java.util.function.LongSupplier;
  * they carry no world/scheduler permission. Scheduler registration and world matching remain external.
  */
 public class MachineInstance implements PlannedMachineTask {
+    private static final VarHandle RECIPE_SCAN_REVISION;
+
+    static {
+        try {
+            RECIPE_SCAN_REVISION = MethodHandles.lookup().findVarHandle(MachineInstance.class, "recipeScanRevision", long.class);
+        } catch (ReflectiveOperationException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+    }
+
     private final ReferenceOpenHashSet<MachineWorkSlots> recipeHosts =
         new ReferenceOpenHashSet<>(1);
     private final ReferenceOpenHashSet<RecipeScanner> recipeScanners =
@@ -60,7 +71,8 @@ public class MachineInstance implements PlannedMachineTask {
     @Nullable
     private List<RecipeScanner> recipeScannerSnapshot;
     private long recipeRosterRevision;
-    private final AtomicLong recipeScanRevision = new AtomicLong();
+    @SuppressWarnings("unused") // Accessed through RECIPE_SCAN_REVISION.
+    private long recipeScanRevision;
     @Nullable
     private MachineLifecycle lifecycle;
     @Nullable
@@ -221,11 +233,11 @@ public class MachineInstance implements PlannedMachineTask {
 
     /** Queues discovery at the next scheduled opportunity without touching owner-thread state. */
     public final void requestRecipeScan() {
-        recipeScanRevision.incrementAndGet();
+        RECIPE_SCAN_REVISION.getAndAdd(this, 1L);
     }
 
     public final long recipeScanRevision() {
-        return recipeScanRevision.get();
+        return (long) RECIPE_SCAN_REVISION.getVolatile(this);
     }
 
     /**

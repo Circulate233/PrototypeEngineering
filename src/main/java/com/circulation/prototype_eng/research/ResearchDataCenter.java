@@ -26,7 +26,7 @@ public final class ResearchDataCenter implements DataCenterStorage {
     private final ResearchRegistry registry;
     private final Runnable ownerCheck;
     private final Runnable changed;
-    private State state;
+    private volatile State state;
 
     public ResearchDataCenter(UUID id, int level, int capacity, ResearchRegistry registry, Runnable ownerCheck, Runnable changed) {
         this(registry, ownerCheck, changed,
@@ -265,7 +265,6 @@ public final class ResearchDataCenter implements DataCenterStorage {
 
     @Override
     public boolean current(DataCenterResearchSnapshot snapshot) {
-        ownerCheck.run();
         return state.contents() == snapshot;
     }
 

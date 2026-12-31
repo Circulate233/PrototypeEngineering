@@ -12,10 +12,12 @@ import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget.LeaseStatus;
 import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
 import com.circulation.prototype_eng.api.team.OwnerTeamType;
 import com.circulation.prototype_eng.scheduler.TaskScheduler;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
@@ -26,6 +28,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -185,6 +192,101 @@ class NetworkBudgetRuntimeTest {
         }
     }
 
+    @Test
+    void externalProofRunsOnOwnerWhileWorkerRetainsTheReservation() throws Exception {
+        try (var fixture = new Fixture()) {
+            fixture.runtime.beginTick(1);
+            assertTrue(fixture.runtime.refresh());
+            var calls = new RecipeOwnerCalls();
+            var task = new FutureTask<Void>(() -> {
+                calls.runLane(() -> {
+                    var permit = permit(fixture.first);
+                    var receipt = Objects.requireNonNull(permit.reserve(SOURCE, ComputingResourceFixtures.COMPUTE, 2));
+                    assertTrue(receipt.commit());
+                    permit.recordConsumption(receipt);
+                });
+                return null;
+            });
+            Thread.startVirtualThread(task);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+            task.get(1, TimeUnit.SECONDS);
+            assertEquals(2, Objects.requireNonNull(fixture.first.view()).consumption().getDouble(ComputingResourceFixtures.COMPUTE));
+        }
+    }
+
+    @Test
+    void scalarAndVectorWorkersShareTheLastUnitsAndRefundEachReceiptOnce() throws Exception {
+        try (var fixture = new Fixture()) {
+            fixture.concurrent = true;
+            fixture.runtime.beginTick(1);
+            assertTrue(fixture.runtime.refresh());
+            var receipts = new NetworkTeamBudget.Reservation[24];
+            var worker = permit(fixture.first);
+            assertEquals(LeaseStatus.GRANTED, worker.requestLease());
+            race(receipts.length, index -> {
+                var permit = permit(fixture.first);
+                var receipt = index % 3 == 0 ? permit.reserve(SOURCE, amount(1))
+                    : permit.reserve(SOURCE, ComputingResourceFixtures.COMPUTE, 1);
+                receipts[index] = receipt;
+                if (receipt != null) {
+                    assertTrue(receipt.commit());
+                    permit.recordConsumption(receipt);
+                }
+            });
+            var operations = new ObjectOpenHashSet<NetworkTeamBudget.Operation>();
+            for (var receipt : receipts) if (receipt != null) assertTrue(operations.add(receipt.operation()));
+            assertEquals(fixture.compute, operations.size());
+            assertEquals(0, worker.availableResources().getDouble(ComputingResourceFixtures.COMPUTE));
+            var view = Objects.requireNonNull(fixture.first.view());
+            assertEquals(1, view.usedConcurrency());
+            assertEquals(fixture.compute, view.consumption().getDouble(ComputingResourceFixtures.COMPUTE));
+            race(4, _ -> {
+                for (var receipt : receipts) if (receipt != null) receipt.rollback();
+            });
+            assertEquals(fixture.compute, worker.availableResources().getDouble(ComputingResourceFixtures.COMPUTE));
+        }
+    }
+
+    @Test
+    void lastLeaseCannotBeSharedBetweenMachinesOrClaimedByAnUnaffordableReservation() throws Exception {
+        try (var fixture = new Fixture()) {
+            fixture.concurrent = true;
+            fixture.runtime.beginTick(1);
+            assertTrue(fixture.runtime.refresh());
+            var first = permit(fixture.first);
+            var second = permit(fixture.second);
+            assertNull(first.reserve(SOURCE, ComputingResourceFixtures.COMPUTE, fixture.compute + 1));
+            assertEquals(0, Objects.requireNonNull(fixture.first.view()).usedConcurrency());
+            var receipts = new NetworkTeamBudget.Reservation[2];
+            race(2, index -> receipts[index] = (index == 0 ? first : second).reserve(SOURCE, ComputingResourceFixtures.COMPUTE, 1));
+            assertTrue((receipts[0] == null) != (receipts[1] == null));
+            var winner = receipts[0] == null ? receipts[1] : receipts[0];
+            fixture.centerProofValid = false;
+            race(1, _ -> assertFalse(winner.commit()));
+            assertNull(fixture.runtime.plan());
+            winner.rollback();
+            assertEquals(fixture.compute, first.availableResources().getDouble(ComputingResourceFixtures.COMPUTE));
+        }
+    }
+
+    private static void race(int count, IntConsumer action) throws Exception {
+        var calls = new RecipeOwnerCalls();
+        var start = new CountDownLatch(1);
+        var workers = new FutureTask<?>[count];
+        for (int i = 0; i < count; i++) {
+            int index = i;
+            workers[i] = new FutureTask<>(() -> {
+                start.await();
+                calls.runLane(() -> action.accept(index));
+                return null;
+            });
+            Thread.startVirtualThread(workers[i]);
+        }
+        start.countDown();
+        for (var worker : workers) worker.get(5, TimeUnit.SECONDS);
+    }
+
     private static final class Fixture implements AutoCloseable {
         private final Thread owner = Thread.currentThread();
         private final Object world = new Object();
@@ -199,6 +301,7 @@ class NetworkBudgetRuntimeTest {
         private boolean captureFailure;
         private boolean proofFailure;
         private boolean centerProofValid = true;
+        private boolean concurrent;
 
         private Fixture() {
             runtime = new NetworkRuntime(identities, ownerId -> accepted
@@ -224,13 +327,16 @@ class NetworkBudgetRuntimeTest {
                 if (role == NetworkDeviceRole.NETWORK_CENTER) {
                     resources.put(ComputingResourceFixtures.COMPUTE, compute);
                 }
-                return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), role, 1, true,
-                    identity.loadOrder(), role == NetworkDeviceRole.NETWORK_CENTER ? 1 : 0, resources, NetworkResourceModifier.EMPTY, 0, 0), () -> {
+                BooleanSupplier proof = () -> {
+                    if (!concurrent) requireOwner();
                     if (proofFailure) {
                         throw new IllegalStateException("proof failed");
                     }
                     return role != NetworkDeviceRole.NETWORK_CENTER || centerProofValid;
-                });
+                };
+                return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), role, 1, true,
+                    identity.loadOrder(), role == NetworkDeviceRole.NETWORK_CENTER ? 1 : 0, resources, NetworkResourceModifier.EMPTY, 0, 0),
+                    concurrent ? (NetworkRuntime.ConcurrentProof) proof::getAsBoolean : proof);
             });
         }
 

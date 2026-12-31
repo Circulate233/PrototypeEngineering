@@ -10,6 +10,8 @@ import it.unimi.dsi.fastutil.objects.ObjectLists;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -541,11 +543,22 @@ public final class ComponentMap<E> {
         private enum Phase {PREPARED, NORMAL, ABORTED, FINISHED}
 
         public final class WorkerDispatch implements Runnable {
+            private static final int READY = 0, RUNNING = 1, EXITED = 2, RECLAIMED = 3;
+            private static final VarHandle STATE;
+
+            static {
+                try {
+                    STATE = MethodHandles.lookup().findVarHandle(TickDispatch.WorkerDispatch.class, "state", int.class);
+                } catch (ReflectiveOperationException failure) {
+                    throw new ExceptionInInitializerError(failure);
+                }
+            }
+
             private final Runnable action;
             @Nullable
             private Thread worker;
-            private boolean started;
-            private boolean complete;
+            @SuppressWarnings({"unused", "FieldMayBeFinal"})
+            private int state = READY;
 
             private WorkerDispatch(Runnable action) {
                 this.action = action;
@@ -553,31 +566,23 @@ public final class ComponentMap<E> {
 
             @Override
             public void run() {
-                synchronized (this) {
-                    if (started || complete || delegated != this)
-                        throw new IllegalStateException("Dispatch worker claim was consumed");
-                    started = true;
-                    worker = Thread.currentThread();
-                }
+                if (delegated != this || !STATE.compareAndSet(this, READY, RUNNING))
+                    throw new IllegalStateException("Dispatch worker claim was consumed");
+                worker = Thread.currentThread();
                 try {
                     action.run();
                 } finally {
-                    synchronized (this) {
-                        worker = null;
-                        complete = true;
-                    }
+                    worker = null;
+                    STATE.setRelease(this, EXITED);
                 }
             }
 
             public void reclaim() {
                 if (Thread.currentThread() != creator)
                     throw new IllegalStateException("Only the dispatch creator may reclaim it");
-                synchronized (this) {
-                    if (delegated != this || started && !complete)
-                        throw new IllegalStateException("Dispatch worker is still active or foreign");
-                    complete = true;
-                    delegated = null;
-                }
+                if (delegated != this || (int) STATE.compareAndExchangeAcquire(this, READY, RECLAIMED) == RUNNING)
+                    throw new IllegalStateException("Dispatch worker is still active or foreign");
+                delegated = null;
             }
         }
     }

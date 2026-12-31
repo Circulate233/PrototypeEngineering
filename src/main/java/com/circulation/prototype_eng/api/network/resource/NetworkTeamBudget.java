@@ -1,29 +1,48 @@
 package com.circulation.prototype_eng.api.network.resource;
 
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.UUID;
+import java.util.concurrent.locks.StampedLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /**
- * Owner-managed double resource balances and the fixed integer machine-concurrency limit.
+ * One team per tick. Existing leases can spend scalar balances concurrently; a vector or lease change needs exclusive access.
  * Research shares resource balances with other devices; refunds affect only the issuing tick.
  */
 public final class NetworkTeamBudget implements AutoCloseable {
+    private static final VarHandle ALLOCATED;
+    private static final VarHandle STATE;
+
+    static {
+        try {
+            var lookup = MethodHandles.lookup();
+            ALLOCATED = lookup.findVarHandle(Balance.class, "allocated", double.class);
+            STATE = lookup.findVarHandle(Reservation.class, "state", Reservation.State.class);
+        } catch (ReflectiveOperationException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+    }
+
     private final long tick;
+    private final Thread ownerThread = Thread.currentThread();
     private final Runnable ownerCheck;
-    private final Reference2DoubleOpenHashMap<NetworkResourceType> allocated;
-    private final Reference2DoubleOpenHashMap<NetworkResourceType> available;
+    private final StampedLock lock = new StampedLock();
+    private final Reference2ObjectOpenHashMap<NetworkResourceType, Balance> balances;
     private final ObjectOpenHashSet<UUID> leasedMachines = new ObjectOpenHashSet<>();
     private final ObjectOpenHashSet<UUID> networkLeases = new ObjectOpenHashSet<>(1);
     private final ObjectOpenHashSet<Operation> operations = new ObjectOpenHashSet<>(1);
-    private Reference2DoubleMap<NetworkResourceType> numericResources;
+    private volatile Reference2DoubleMap<NetworkResourceType> numericResources;
     private long concurrencyCapacity;
     private volatile boolean active = true;
 
@@ -36,8 +55,12 @@ public final class NetworkTeamBudget implements AutoCloseable {
         this.tick = tick;
         this.concurrencyCapacity = concurrencyCapacity;
         numericResources = capacity;
-        available = new Reference2DoubleOpenHashMap<>(capacity);
-        allocated = new Reference2DoubleOpenHashMap<>(capacity.size());
+        balances = new Reference2ObjectOpenHashMap<>(capacity.size());
+        for (var type : capacity.keySet()) balances.put(type, new Balance());
+    }
+
+    private void checkAccess() {
+        if (!RecipeOwnerCalls.onWorkerFor(ownerThread)) ownerCheck.run();
     }
 
     public long tick() {
@@ -57,11 +80,18 @@ public final class NetworkTeamBudget implements AutoCloseable {
     }
 
     /**
-     * Borrowed read-only until the next reservation, refund or capacity update.
+     * Detached snapshot for research planning and diagnostics.
      */
     public Reference2DoubleMap<NetworkResourceType> availableResources() {
         ownerCheck.run();
-        return available;
+        long stamp = lock.writeLock();
+        try {
+            var snapshot = new Reference2DoubleOpenHashMap<NetworkResourceType>(balances.size());
+            for (var type : balances.keySet()) snapshot.put(type, available(type));
+            return snapshot;
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     @SuppressWarnings("unused") // Public owner-side budget API for addons.
@@ -72,34 +102,66 @@ public final class NetworkTeamBudget implements AutoCloseable {
 
     public int usedConcurrency() {
         ownerCheck.run();
-        return leasedMachines.size();
+        long stamp = lock.readLock();
+        try {
+            return leasedMachines.size();
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
     public double occupiedResource(NetworkResourceType type) {
         ownerCheck.run();
-        return allocated.getDouble(type);
+        long stamp = lock.readLock();
+        try {
+            var balance = balances.get(type);
+            return balance == null ? 0 : balance.allocated;
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
     public boolean hasLease(UUID machineId) {
-        ownerCheck.run();
-        return leasedMachines.contains(machineId);
+        checkAccess();
+        long stamp = lock.readLock();
+        try {
+            return leasedMachines.contains(machineId);
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
     public boolean canRequestLease(UUID machineId) {
-        ownerCheck.run();
-        return active && (leasedMachines.contains(machineId) || leasedMachines.size() < concurrencyCapacity);
+        checkAccess();
+        long stamp = lock.readLock();
+        try {
+            return active && (leasedMachines.contains(machineId) || leasedMachines.size() < concurrencyCapacity);
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
     public boolean canRequestNetworkLease(UUID machineId) {
-        ownerCheck.run();
-        return active && (leasedMachines.contains(machineId) || concurrencyCapacity > networkLeases.size());
+        checkAccess();
+        long stamp = lock.readLock();
+        try {
+            return active && (leasedMachines.contains(machineId) || concurrencyCapacity > networkLeases.size());
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
     public long availableConcurrency(long currentSupply) {
         ownerCheck.run();
-        return Math.max(0, currentSupply - networkLeases.size());
+        long stamp = lock.readLock();
+        try {
+            return Math.max(0, currentSupply - networkLeases.size());
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
+    /** Exclusive refresh boundary, before any permit for this publication is issued. */
     public void retainNetworkLeases(Predicate<UUID> current) {
         ownerCheck.run();
         for (var iterator = networkLeases.iterator(); iterator.hasNext(); ) {
@@ -114,7 +176,16 @@ public final class NetworkTeamBudget implements AutoCloseable {
      * Infrastructure reclaims ordinary leases in stable UUID order without a temporary sorted list.
      */
     public LeaseStatus requestNetworkLease(UUID machineId) {
-        ownerCheck.run();
+        checkAccess();
+        long stamp = lock.writeLock();
+        try {
+            return requestNetworkLeaseLocked(machineId);
+        } finally {
+            lock.unlockWrite(stamp);
+        }
+    }
+
+    private LeaseStatus requestNetworkLeaseLocked(UUID machineId) {
         if (!active) return LeaseStatus.EXPIRED;
         if (leasedMachines.contains(machineId)) {
             networkLeases.add(machineId);
@@ -134,7 +205,16 @@ public final class NetworkTeamBudget implements AutoCloseable {
     }
 
     public LeaseStatus requestLease(UUID machineId) {
-        ownerCheck.run();
+        checkAccess();
+        long stamp = lock.writeLock();
+        try {
+            return requestLeaseLocked(machineId);
+        } finally {
+            lock.unlockWrite(stamp);
+        }
+    }
+
+    private LeaseStatus requestLeaseLocked(UUID machineId) {
         if (!active) return LeaseStatus.EXPIRED;
         if (leasedMachines.contains(machineId)) return LeaseStatus.ALREADY_GRANTED;
         if (leasedMachines.size() >= concurrencyCapacity) return LeaseStatus.INSUFFICIENT_CAPACITY;
@@ -143,8 +223,13 @@ public final class NetworkTeamBudget implements AutoCloseable {
     }
 
     public void releaseLease(UUID machineId) {
-        ownerCheck.run();
-        if (!networkLeases.contains(machineId)) leasedMachines.remove(machineId);
+        checkAccess();
+        long stamp = lock.writeLock();
+        try {
+            if (!networkLeases.contains(machineId)) leasedMachines.remove(machineId);
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     /**
@@ -152,80 +237,161 @@ public final class NetworkTeamBudget implements AutoCloseable {
      */
     public void refreshCapacity(long concurrency, Reference2DoubleMap<NetworkResourceType> supply) {
         ownerCheck.run();
-        concurrencyCapacity = concurrency;
-        for (var type : supply.keySet()) available.putIfAbsent(type, 0);
-        for (var it = available.reference2DoubleEntrySet().fastIterator(); it.hasNext(); ) {
-            var entry = it.next();
-            entry.setValue(Math.max(0, supply.getDouble(entry.getKey()) - allocated.getDouble(entry.getKey())));
+        long stamp = lock.writeLock();
+        try {
+            concurrencyCapacity = concurrency;
+            for (var type : supply.keySet()) balances.computeIfAbsent(type, _ -> new Balance());
+            numericResources = supply;
+        } finally {
+            lock.unlockWrite(stamp);
         }
-        numericResources = supply;
+    }
+
+    private double available(NetworkResourceType type) {
+        var balance = balances.get(type);
+        return balance == null ? 0 : Math.max(0, numericResources.getDouble(type) - balance.allocated);
     }
 
     public boolean canReserve(Reference2DoubleMap<NetworkResourceType> required) {
-        ownerCheck.run();
-        return canReserveCurrent(required);
+        checkAccess();
+        long stamp = lock.writeLock();
+        try {
+            return active && fits(required);
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     public boolean canReserve(NetworkResourceType type, double amount) {
-        ownerCheck.run();
-        return canReserveCurrent(type, amount);
+        checkAccess();
+        long stamp = lock.readLock();
+        try {
+            return active && amount >= 0 && Double.isFinite(amount) && available(type) >= amount;
+        } finally {
+            lock.unlockRead(stamp);
+        }
     }
 
-    private boolean canReserveCurrent(NetworkResourceType type, double amount) {
-        return active && amount >= 0 && Double.isFinite(amount) && available.getDouble(type) >= amount;
-    }
-
-    private boolean canReserveCurrent(Reference2DoubleMap<NetworkResourceType> required) {
-        if (!active) return false;
+    private boolean fits(Reference2DoubleMap<NetworkResourceType> required) {
         for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
             var entry = it.next();
-            if (!(available.getDouble(entry.getKey()) >= entry.getDoubleValue())) return false;
+            double amount = entry.getDoubleValue();
+            if (!(amount >= 0 && Double.isFinite(amount) && available(entry.getKey()) >= amount)) return false;
         }
         return true;
     }
 
-    /**
-     * The requirement map must contain finite positive amounts and remain unchanged until the receipt reaches its final state.
-     * Admission prechecks the complete vector before any debit or operation-key consumption.
-     */
-    public @Nullable Reservation reserve(Operation operation, Reference2DoubleMap<NetworkResourceType> required, BooleanSupplier authorized) {
-        checkOperation(operation);
-        if (!canReserveCurrent(required) || !authorized.getAsBoolean()) return null;
-        var receipt = new Reservation(this, operation, required, null, 0, authorized);
-        operations.add(operation);
-        for (var it = Reference2DoubleMaps.fastIterator(required); it.hasNext(); ) {
-            var entry = it.next();
-            allocated.addTo(entry.getKey(), entry.getDoubleValue());
-            available.addTo(entry.getKey(), -entry.getDoubleValue());
+    /** The resource map must remain unchanged until the transaction has finished. */
+    public @Nullable Reservation reserve(Operation operation, Reference2DoubleMap<NetworkResourceType> required, BooleanSupplier authority) {
+        return reserve(operation, required, null, 0, authority);
+    }
+
+    public @Nullable Reservation reserve(Operation operation, NetworkResourceType type, double amount, BooleanSupplier authority) {
+        return reserve(operation, null, type, amount, authority);
+    }
+
+    private @Nullable Reservation reserve(Operation operation, @Nullable Reference2DoubleMap<NetworkResourceType> required,
+                                          @Nullable NetworkResourceType single, double amount, BooleanSupplier authority) {
+        checkAccess();
+        var permit = authority instanceof WorkAuthority work ? work : null;
+        if (!(permit == null ? authority.getAsBoolean() : permit.authorized())) return null;
+        var lease = permit == null ? Lease.NONE : permit.lease();
+        var id = operation.machineId();
+        long stamp = single == null ? lock.writeLock() : lock.readLock();
+        try {
+            if (single != null && lease != Lease.NONE && !(lease == Lease.SERVICE ? networkLeases : leasedMachines).contains(id)) {
+                lock.unlockRead(stamp);
+                stamp = lock.writeLock();
+            }
+            if (!active || permit != null && !permit.current()) return null;
+            synchronized (operations) {
+                if (!operations.add(operation))
+                    throw new IllegalStateException("Duplicate network operation at tick " + tick + ": " + operation);
+            }
+            boolean accepted = false;
+            try {
+                if (single == null) {
+                    if (!fits(required)) return null;
+                } else if (!(amount >= 0 && Double.isFinite(amount) && available(single) >= amount)) return null;
+                if (lease != Lease.NONE && StampedLock.isWriteLockStamp(stamp)) {
+                    var status = lease == Lease.SERVICE ? requestNetworkLeaseLocked(id) : requestLeaseLocked(id);
+                    if (status == LeaseStatus.INSUFFICIENT_CAPACITY) return null;
+                }
+                if (single == null) {
+                    changeVector(required, 1);
+                } else if (amount > 0 && !balances.get(single).debit(numericResources.getDouble(single), amount)) return null;
+                accepted = true;
+                return new Reservation(this, operation, required, single, amount, authority);
+            } finally {
+                if (!accepted) synchronized (operations) {
+                    operations.remove(operation);
+                }
+            }
+        } finally {
+            lock.unlock(stamp);
         }
-        return receipt;
     }
 
-    public @Nullable Reservation reserve(Operation operation, NetworkResourceType type, double amount, BooleanSupplier authorized) {
-        checkOperation(operation);
-        if (!canReserveCurrent(type, amount) || !authorized.getAsBoolean()) return null;
-        var receipt = new Reservation(this, operation, null, type, amount, authorized);
-        operations.add(operation);
-        allocated.addTo(type, amount);
-        available.addTo(type, -amount);
-        return receipt;
+    private void changeVector(Reference2DoubleMap<NetworkResourceType> resources, int sign) {
+        for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
+            var entry = it.next();
+            if (entry.getDoubleValue() != 0) balances.get(entry.getKey()).allocated += sign * entry.getDoubleValue();
+        }
     }
 
-    private void checkOperation(Operation operation) {
-        ownerCheck.run();
-        if (operations.contains(operation))
-            throw new IllegalStateException("Duplicate network operation at tick " + tick + ": " + operation);
+    private void refund(Reservation receipt) {
+        if (receipt.resources == null) {
+            if (receipt.amount == 0) return;
+            long stamp = lock.readLock();
+            try {
+                ALLOCATED.getAndAdd(balances.get(receipt.single), -receipt.amount);
+            } finally {
+                lock.unlockRead(stamp);
+            }
+        } else {
+            long stamp = lock.writeLock();
+            try {
+                changeVector(receipt.resources, -1);
+            } finally {
+                lock.unlockWrite(stamp);
+            }
+        }
     }
 
-    private void refund(NetworkResourceType type, double amount) {
-        allocated.addTo(type, -amount);
-        available.put(type, Math.max(0, numericResources.getDouble(type) - allocated.getDouble(type)));
+    private static final class Balance {
+        private volatile double allocated;
+
+        private boolean debit(double supply, double amount) {
+            double previous = allocated;
+            while (supply - previous >= amount) {
+                double observed = (double) ALLOCATED.compareAndExchange(this, previous, previous + amount);
+                if (Double.doubleToRawLongBits(observed) == Double.doubleToRawLongBits(previous)) return true;
+                previous = observed;
+            }
+            return false;
+        }
     }
+
+    /** Only current() runs under the team lock. It must read published state without calling the owner or taking locks. */
+    public interface WorkAuthority extends BooleanSupplier {
+        boolean current();
+
+        boolean authorized();
+
+        Lease lease();
+    }
+
+    public enum Lease {NONE, MACHINE, SERVICE}
 
     @Override
     public void close() {
         ownerCheck.run();
-        active = false;
+        long stamp = lock.writeLock();
+        try {
+            active = false;
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     public enum LeaseStatus {GRANTED, ALREADY_GRANTED, INSUFFICIENT_CAPACITY, EXPIRED, NOT_REQUIRED}
@@ -243,7 +409,7 @@ public final class NetworkTeamBudget implements AutoCloseable {
         private final @Nullable NetworkResourceType single;
         private final double amount;
         private final BooleanSupplier authorized;
-        private State state = State.RESERVED;
+        private volatile State state = State.RESERVED;
 
         private Reservation(NetworkTeamBudget issuingBook, Operation operation, @Nullable Reference2DoubleMap<NetworkResourceType> resources,
                             @Nullable NetworkResourceType single, double amount, BooleanSupplier authorized) {
@@ -272,28 +438,23 @@ public final class NetworkTeamBudget implements AutoCloseable {
         }
 
         public State state() {
-            issuingBook.ownerCheck.run();
+            issuingBook.checkAccess();
             return state;
         }
 
         public boolean commit() {
-            issuingBook.ownerCheck.run();
+            issuingBook.checkAccess();
             if (state != State.RESERVED)
                 throw new IllegalStateException("Network operation cannot commit from " + state);
             if (!issuingBook.active || !authorized.getAsBoolean()) return false;
-            state = State.COMMITTED;
+            if (!STATE.compareAndSet(this, State.RESERVED, State.COMMITTED))
+                throw new IllegalStateException("Network operation cannot commit from " + state);
             return true;
         }
 
         public void rollback() {
-            issuingBook.ownerCheck.run();
-            if (state == State.ROLLED_BACK) return;
-            if (resources == null) issuingBook.refund(single, amount);
-            else for (var it = Reference2DoubleMaps.fastIterator(resources); it.hasNext(); ) {
-                var entry = it.next();
-                issuingBook.refund(entry.getKey(), entry.getDoubleValue());
-            }
-            state = State.ROLLED_BACK;
+            issuingBook.checkAccess();
+            if (STATE.getAndSet(this, State.ROLLED_BACK) != State.ROLLED_BACK) issuingBook.refund(this);
         }
 
         public enum State {RESERVED, COMMITTED, ROLLED_BACK}

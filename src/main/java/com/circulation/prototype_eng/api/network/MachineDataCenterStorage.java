@@ -76,7 +76,7 @@ public final class MachineDataCenterStorage implements ResearchDiskStorage, Mach
     private final ComponentType<MachineInstance, MachineDataCenterStorage> boundType;
     private final DataCenterTransferInventory transfers;
     @Nullable
-    private ResearchDataCenter state;
+    private volatile ResearchDataCenter state;
 
     private MachineDataCenterStorage(MachineInstance owner, ComponentType<MachineInstance, MachineDataCenterStorage> boundType,
                                      ComponentType<MachineInstance, MachineOwnership> ownership,
@@ -268,7 +268,13 @@ public final class MachineDataCenterStorage implements ResearchDiskStorage, Mach
         var captured = capture();
         var snapshot = new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.DATA_CENTER, level, formed,
             identity.loadOrder(), resources, modifier, capacity, captured.snapshot().storedResearch().size(), captured.snapshot());
-        return new NetworkRuntime.Capture(snapshot, captured.current());
+        return new NetworkRuntime.Capture(snapshot, publishedProof(captured.snapshot()));
+    }
+
+    @SuppressWarnings("DataFlowIssue")
+    NetworkRuntime.ConcurrentProof publishedProof(DataCenterResearchSnapshot snapshot) {
+        var backend = state;
+        return () -> state == backend && backend.current(snapshot) && owner.lifecycle().schedulingAllowed();
     }
 
     @SuppressWarnings("DataFlowIssue")

@@ -66,6 +66,12 @@ public RequirementThreading threading(MyInput payload, RecipeStage stage) {
 
 `Step` 是 `RequirementThreading` 的内部枚举。若物理存储本身必须在主线程访问，创建时使用 `new StorageContext(onChanged, true)`。调度器在获取物理锁之前选择线程，同一存储域的检查、应用、完成与回滚在同一线程处理。生命源质和恶魔意志按实际输入、每刻转移或输出选择主线程预留，存储结算也在主线程进行。普通资源、能量和同组其他需求可继续异步。
 
+网络需求在配方工作线程读取已发布的研究快照、检查并发名额并预留资源。试运行不占名额、不扣资源。正式运行时，同一机器的多个工位共享一个名额，分别结算各自的资源用量。单资源扣减采用原子更新，多资源预留按队伍整笔检查和扣减。网络重新发布后旧授权失效，撤销只退回原 tick 的预算。
+
+`NetworkRuntime.Capture` 和 `NetworkComputerComponent.Capture` 的 `current` 默认在服务端主线程执行。可并发读取的版本检查可声明为 `NetworkRuntime.ConcurrentProof`，例如 `(NetworkRuntime.ConcurrentProof) () -> revision == capturedRevision`。`revision` 必须对工作线程可见。禁止在该回调中读世界、访问方块实体或获取其他存储锁。供给在整个注册期内固定时可用 `NetworkRuntime.ConcurrentProof.FIXED`。外部网络参与者仍在主线程校验。
+
+星能仓在结构检查时绑定当前缓冲区。星能输入、输出和回滚可在工作线程执行；星座、天空和聚焦光束的判断仍在主线程进行。仓室卸载后旧绑定失效，必须重新检查结构才能使用新缓冲区。
+
 ## ZS 回调线程
 
 ZS 必须在下表所列回调前指定一个 `async as bool` 参数。`true` 沿用当前阶段的执行线程，扫描阶段由 `scanAsync()` 决定，正式工作由 `workAsync()` 决定。`false` 要求使用服务端主线程。

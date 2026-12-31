@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -392,6 +393,68 @@ class MachineLifecycleDispatchTest {
             }
         }
         assertEquals(List.of("load:listener", "form:listener:true", "form:listener:false", "unload:listener:CHUNK_UNLOAD"), log);
+    }
+
+    @Test
+    void nestedWorkerClaimsRejectCancellationAfterStartAndCanBeReclaimedAfterFailure() throws Exception {
+        var fixture = new Fixture();
+        fixture.lifecycle.load(MachineLifecycleEvent.LoadBoundary.FRESH);
+        var callbacks = new ObjectArrayList<Thread>();
+        installTick(fixture.machine, _ -> callbacks.add(Thread.currentThread()));
+        var execution = fixture.lifecycle.beginScheduled();
+        assertNotNull(execution);
+        var dispatch = fixture.machine.components().captureDispatch(fixture.machine);
+        dispatch.begin();
+
+        var cancelledDispatch = dispatch.delegateWorker(dispatch::advance);
+        var cancelledAction = execution.delegateWorker(cancelledDispatch);
+        execution.finishWorker(cancelledAction);
+        cancelledDispatch.reclaim();
+
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var failure = new AssertionError("worker failed");
+        var dispatchWorker = dispatch.delegateWorker(() -> {
+            assertTrue(dispatch.advance());
+            entered.countDown();
+            try {
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+            throw failure;
+        });
+        var workerAction = execution.delegateWorker(dispatchWorker);
+        assertThrows(IllegalStateException.class, cancelledAction::run);
+        assertThrows(IllegalStateException.class, cancelledDispatch::run);
+        assertThrows(IllegalStateException.class, cancelledDispatch::reclaim);
+        assertThrows(IllegalArgumentException.class, () -> execution.finishWorker(cancelledAction));
+
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var completed = worker.submit(() -> assertSame(failure, assertThrows(AssertionError.class, workerAction::run)));
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                assertThrows(IllegalStateException.class, workerAction::run);
+                assertThrows(IllegalStateException.class, dispatchWorker::run);
+                assertThrows(IllegalStateException.class, () -> execution.finishWorker(workerAction));
+                assertThrows(IllegalStateException.class, dispatchWorker::reclaim);
+            } finally {
+                release.countDown();
+            }
+            completed.get(5, TimeUnit.SECONDS);
+        }
+
+        assertThrows(IllegalStateException.class, workerAction::run);
+        assertThrows(IllegalStateException.class, dispatchWorker::run);
+        execution.finishWorker(workerAction);
+        dispatchWorker.reclaim();
+        assertSame(failure, execution.failure());
+        assertFalse(dispatch.advance());
+        dispatch.finish();
+        assertTrue(execution.tryFinish());
+        assertEquals(1, callbacks.size());
+        assertNotSame(Thread.currentThread(), callbacks.getFirst());
     }
 
     private static final class Fixture {

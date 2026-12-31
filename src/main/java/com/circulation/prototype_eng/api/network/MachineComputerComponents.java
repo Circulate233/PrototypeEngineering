@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.network.resource.NetworkComputerCompone
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
+import com.circulation.prototype_eng.storage.BufferedComputationHatch;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
@@ -19,6 +20,8 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -30,16 +33,26 @@ import java.util.function.Function;
  */
 @SuppressWarnings("DataFlowIssue")
 public final class MachineComputerComponents implements MachineLifecycleListener {
+    private static final VarHandle SUPPLY_REVISION;
+
+    static {
+        try {
+            SUPPLY_REVISION = MethodHandles.lookup().findVarHandle(MachineComputerComponents.class, "supplyRevision", long.class);
+        } catch (ReflectiveOperationException failure) {
+            throw new ExceptionInInitializerError(failure);
+        }
+    }
+
     private final MachineInstance owner;
     private final NetworkComputerComponentRegistry registry;
     @Nullable
     private final Function<MachineInstance, Sources> source;
     private final ObjectArrayList<ComputationHatch> observed = new ObjectArrayList<>();
-    private final Runnable changed = () -> dirty = true;
-    private volatile boolean dirty = true;
+    private final Runnable changed = this::invalidateSupply;
+    @SuppressWarnings("unused") // Accessed through SUPPLY_REVISION.
+    private long supplyRevision;
     private MachineHatches bindings;
-    private NetworkComputerComponentInventory cached;
-    private long compositionVersion;
+    private volatile @Nullable CapturedComposition cached;
 
     private MachineComputerComponents(MachineInstance owner,
                                       NetworkComputerComponentRegistry registry,
@@ -82,27 +95,50 @@ public final class MachineComputerComponents implements MachineLifecycleListener
     }
 
     public long compositionVersion() {
-        return compositionVersion;
+        var captured = cached;
+        return captured == null ? 0 : captured.version();
     }
 
     /**
      * Safe for permission proofs; resource input holds do not change installed item composition.
      */
     public boolean compositionCurrent(long version) {
-        if (dirty || version != compositionVersion || cached == null) return false;
-        for (int index3 = 0; index3 < observed.size(); index3++) {
-            var hatch = observed.get(index3);
+        var captured = cached;
+        if (captured == null || version != captured.version() || captured.revision() != supplyRevision()) return false;
+        for (int index = 0; index < observed.size(); index++) {
+            if (!observed.get(index).isValid()) return false;
+        }
+        return captured.inventory().providersCurrent() && captured.revision() == supplyRevision();
+    }
+
+    public BooleanSupplier compositionProof(long version) {
+        var captured = cached;
+        if (captured != null && captured.concurrentHatches() != null) {
+            return (NetworkRuntime.ConcurrentProof) () -> concurrentCompositionCurrent(version);
+        }
+        return () -> compositionCurrent(version);
+    }
+
+    private boolean concurrentCompositionCurrent(long version) {
+        var captured = cached;
+        if (captured == null || version != captured.version() || captured.revision() != supplyRevision()) return false;
+        var hatches = captured.concurrentHatches();
+        if (hatches == null) return false;
+        for (var hatch : hatches) {
             if (!hatch.isValid()) return false;
         }
-        return cached.providersCurrent();
+        return captured.inventory().providersCurrent() && captured.revision() == supplyRevision();
     }
 
     /**
      * An item implementation may signal a changed definition at the same owner boundary as its state change.
      */
-    @SuppressWarnings("unused") // Component item implementations signal changes to their own dynamic definitions.
     public void invalidateSupply() {
-        dirty = true;
+        SUPPLY_REVISION.getAndAdd(this, 1L);
+    }
+
+    private long supplyRevision() {
+        return (long) SUPPLY_REVISION.getVolatile(this);
     }
 
     public NetworkComputerComponentInventory installed() {
@@ -122,20 +158,35 @@ public final class MachineComputerComponents implements MachineLifecycleListener
                 }
             }
             bindings = next;
-            dirty = true;
         }
-        if (dirty) {
-            dirty = false;
+        var current = cached;
+        long revision = supplyRevision();
+        if (current == null || current.revision() != revision) {
             var storages = new ObjectArrayList<SlottedResourceStorage>(observed.size());
             for (int index2 = 0; index2 < observed.size(); index2++) {
                 var hatch = observed.get(index2);
                 storages.add(hatch.inventory());
             }
             var captured = NetworkComputerComponentInventory.capture(registry, owner, storages);
-            if (cached == null || !sameComposition(cached, captured)) compositionVersion++;
-            cached = captured;
+            long version = current == null ? 1 : current.version();
+            if (current != null && !sameComposition(current.inventory(), captured)) version++;
+            current = new CapturedComposition(revision, version, captured, concurrentHatches(captured));
+            cached = current;
         }
-        return cached;
+        return current.inventory();
+    }
+
+    private @Nullable BufferedComputationHatch[] concurrentHatches(NetworkComputerComponentInventory inventory) {
+        var components = inventory.components();
+        for (int index = 0; index < components.size(); index++) {
+            if (!(components.get(index).definition().current() instanceof NetworkRuntime.ConcurrentProof)) return null;
+        }
+        var hatches = new BufferedComputationHatch[observed.size()];
+        for (int index = 0; index < hatches.length; index++) {
+            if (!(observed.get(index) instanceof BufferedComputationHatch hatch)) return null;
+            hatches[index] = hatch;
+        }
+        return hatches;
     }
 
     @Override
@@ -149,13 +200,13 @@ public final class MachineComputerComponents implements MachineLifecycleListener
     }
 
     private void unbind() {
+        invalidateSupply();
         for (int index = 0; index < observed.size(); index++) {
             var hatch = observed.get(index);
             hatch.removeListener(changed);
         }
         observed.clear();
         bindings = null;
-        dirty = true;
     }
 
     /**
@@ -168,8 +219,7 @@ public final class MachineComputerComponents implements MachineLifecycleListener
         BooleanSupplier current;
         if (source == null) {
             installed = installed();
-            long version = compositionVersion;
-            current = () -> compositionCurrent(version);
+            current = compositionProof(compositionVersion());
         } else {
             var sources = source.apply(owner);
             installed = NetworkComputerComponentInventory.capture(registry, owner, sources.storages());
@@ -183,18 +233,23 @@ public final class MachineComputerComponents implements MachineLifecycleListener
         }
         var snapshot = new NetworkDeviceSnapshot(identity.identity(), NetworkDeviceRole.COMPUTER, level, formed,
             identity.loadOrder(), installed.concurrencyPerTick(), combined, modifier, 0, 0);
+        var lifecycle = owner.lifecycle();
+        if (current instanceof NetworkRuntime.ConcurrentProof proof) {
+            return new NetworkRuntime.Capture(snapshot, (NetworkRuntime.ConcurrentProof) () ->
+                lifecycle.schedulingAllowed() && lifecycle.formed() == formed && proof.getAsBoolean());
+        }
         return new NetworkRuntime.Capture(snapshot, () -> {
             requireThread();
-            return live() && owner.lifecycle().formed() == formed && current.getAsBoolean();
+            return lifecycle.schedulingAllowed() && lifecycle.formed() == formed && current.getAsBoolean();
         });
-    }
-
-    private boolean live() {
-        return owner.lifecycle().schedulingAllowed();
     }
 
     private void requireThread() {
         owner.lifecycle().host().requireServerThread();
+    }
+
+    private record CapturedComposition(long revision, long version, NetworkComputerComponentInventory inventory,
+                                       @Nullable BufferedComputationHatch[] concurrentHatches) {
     }
 
     /**

@@ -236,6 +236,10 @@ public final class NetworkParticipants {
             observed = new Reference2ObjectLinkedOpenHashMap<>(count);
         }
 
+        boolean hasObservers() {
+            return !observed.isEmpty();
+        }
+
         void bindOwners(NetworkPlanner.Inputs inputs) {
             for (int i = 0; i < contributions.size(); i++) {
                 var owner = contributions.get(i).ownerId();
