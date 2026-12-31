@@ -1485,6 +1485,8 @@ public final class RecipeScanner {
             creation = saved.creation;
             process = saved.process;
             probe = saved.probe;
+            // Only a released, obligation-free probe can cross ticks and change worker lanes.
+            if (probe != null) probe.resumePureProgress();
             creationProof = saved.creationProof;
             exhaustionValidation = saved.exhaustionValidation;
             exhaustionChecked = saved.exhaustionChecked;

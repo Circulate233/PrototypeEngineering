@@ -30,7 +30,7 @@ public final class StarlightRequirements {
     public static RecipeCondition constellation(String name) {
         String key = constellationKey(name);
         var blocked = blocked("constellation", new TextComponentTranslation(key));
-        return (process, _) -> {
+        return RecipeCondition.onOwner((process, _) -> {
             var lifecycle = process.owner().lifecycle();
             if (lifecycle == null || !Loader.isModLoaded("astralsorcery")) return blocked;
             var host = lifecycle.host();
@@ -41,19 +41,19 @@ public final class StarlightRequirements {
             var constellation = ConstellationRegistry.getConstellationByName(key);
             return constellation != null && sky != null && sky.isActive(constellation)
                 && handler.isNight(world) && MiscUtils.canSeeSky(world, host.identity().controllerPos().up(), false, false) ? ProcessResult.SUCCESS : blocked;
-        };
+        });
     }
 
     public static RecipeCondition focus(String name) {
         String key = constellationKey(name);
         var unavailable = blocked("focus", new TextComponentTranslation(key));
-        return (process, _) -> {
+        return RecipeCondition.onOwner((process, _) -> {
             var bindings = ports(process);
             for (int i = 0; i < bindings.size(); i++) {
                 if (bindings.get(i).entry().component().hasFocus(key)) return ProcessResult.SUCCESS;
             }
             return unavailable;
-        };
+        });
     }
 
     private static String constellationKey(String name) {

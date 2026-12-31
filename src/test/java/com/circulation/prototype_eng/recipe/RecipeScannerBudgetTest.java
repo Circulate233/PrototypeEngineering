@@ -15,6 +15,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementTyp
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
+import com.circulation.prototype_eng.api.recipe.scanning.RecipeParallelismConstraint;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -259,6 +261,37 @@ class RecipeScannerBudgetTest {
         assertEquals(1, initialized.get());
         assertEquals(1, undone.get());
         assertTrue(host.activeProcesses().isEmpty());
+    }
+
+    @Test
+    void aReleasedPureConstraintResumesOnAnotherWorkerWithoutRecreatingTheCandidate() throws Exception {
+        var host = new MachineWorkSlots(new MachineInstance(), List.of(new WorkSlotDefinition("worker")));
+        var checks = new AtomicInteger();
+        var creations = new AtomicInteger();
+        var constraint = new RecipeParallelismConstraint() {
+            @Override
+            public Check beginCheck(RecipeProcess process) {
+                checks.incrementAndGet();
+                return RecipeParallelismConstraint.super.beginCheck(process);
+            }
+        };
+        var scanner = new RecipeScanner(host, catalog(List.of(new MachineRecipe(id("resume"), 1, List.of()))),
+            (owner, recipe, seed, tuning) -> {
+                creations.incrementAndGet();
+                return new RecipeProcess(owner, recipe, seed, tuning);
+            }, List.of(constraint), List.of(), _ -> false, () -> 17);
+        var limits = new ScanLimits(1, 1);
+        var first = scanner.beginScan(limits);
+        while (!first.finished() && checks.get() == 0) first.advance(new RecipeWorkBudget(1), () -> true);
+        assertEquals(1, checks.get());
+        assertFalse(first.hasObligations());
+        first.releasePureYield();
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var result = worker.submit(() -> scanner.beginScan(limits).advance(new RecipeWorkBudget(1000), () -> true)).get();
+            assertEquals(RecipeScanner.Status.ADMITTED, result.status());
+        }
+        assertEquals(1, creations.get());
+        assertEquals(1, checks.get());
     }
 
     @Test

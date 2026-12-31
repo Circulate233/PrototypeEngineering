@@ -1837,7 +1837,7 @@ public final class RecipeProcess {
         }
 
         private void requireThread() {
-            if (Thread.currentThread() != ownerThread || process.activeSession != this || process.host != host) {
+            if (!RecipeOwnerCalls.represents(ownerThread) || process.activeSession != this || process.host != host) {
                 throw new IllegalStateException("Stale recipe tick session or incorrect owner");
             }
             if (host != null) {
@@ -2439,9 +2439,6 @@ public final class RecipeProcess {
             }
         }
 
-        /**
-         * Preserves ResourceTransactions' all-domain lock and terminal notification semantics.
-         */
         public ProcessResult settleSynchronously() {
             requireSynchronousStart();
             session.executing = true;

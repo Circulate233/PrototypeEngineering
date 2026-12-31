@@ -9,7 +9,7 @@ import java.util.List;
 @FunctionalInterface
 public interface RecipeResultEvent {
     default CallbackThread thread() {
-        return CallbackThread.OWNER;
+        return CallbackThread.ASYNC;
     }
 
     /**

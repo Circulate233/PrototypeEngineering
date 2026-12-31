@@ -37,7 +37,7 @@ final class OreRecipe {
 
 ### 环境条件
 
-Java 的 `com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions` 和 ZenScript 的 `mods.prototype_eng.recipe.Requirement` 提供以下工厂。每个工厂返回一项普通配方需求，可直接放进配方的需求列表。作为顶层需求时，扫描准入和开工都会在服务端所属线程读取控制器环境，未满足时返回可重试的提示。配方开工后可正常跨过时间、天气和月相变化。所有工厂均可直接使用，无需搭建检测仓。
+Java 的 `com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions` 和 ZenScript 的 `mods.prototype_eng.recipe.Requirement` 提供以下工厂。每个工厂返回一项普通配方需求，可直接放进配方的需求列表。扫描准入和开工分别在服务端主线程采集控制器的环境快照，再按各自阶段的线程策略判断条件。条件未满足时返回可重试的提示，配方开工后可正常跨过时间、天气和月相变化。所有工厂均可直接使用，无需搭建检测仓。
 
 | 条件 | 工厂 | 判定 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ ZS 机器声明的 `onEvent(kind, async, callback)` 接受 `loaded/unloaded/form
 
 ZS 必须在支持线程选择的回调前指定一个布尔参数。例如 `builder.onRecipePreTick(true, handler)` 允许异步，`builder.onRecipePreTick(false, handler)` 指定主线程。见[各入口的参数](recipe-execution-policy.md#zs-回调线程)和[向主线程提交任务](recipe-execution-policy.md#向主线程提交任务)。
 
-Java 的 MachineType.Builder、RecipeBuilder 和 RecipeConfiguration.Builder 均使用 onEvent(EventClass.class, handler)。配方池使用 withEvent(EventClass.class, handler)。注册按声明顺序执行，机器处理器先于配方处理器；控制事件拒绝当前阶段后停止后续同次事件处理器。配方复制、配置合并和池冻结保留具体回调。存在可改写开始行为的事件时，库存索引保留候选并交由实际准入检查。
+Java 的 `MachineType.Builder`、`RecipeBuilder` 和 `RecipeConfiguration.Builder` 均使用 `onEvent(EventClass.class, handler)`。配方池使用 `withEvent(EventClass.class, handler)`。配方事件默认沿用当前阶段的执行线程，可在事件类型和处理器之间传入 `CallbackThread.OWNER` 指定主线程。注册按声明顺序执行，机器处理器先于配方处理器。控制事件拒绝当前阶段后停止后续同次事件处理器。配方复制、配置合并和池冻结保留具体回调。存在可改写开始行为的事件时，库存索引保留候选并交由实际准入检查。
 
 | Java 事件类 | 调用位置 | ZS 直接方法 |
 | --- | --- | --- |

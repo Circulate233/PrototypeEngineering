@@ -1,9 +1,6 @@
 package com.circulation.prototype_eng.api.scheduler;
 
-/**
- * Explicit controller threading choice. Admission and world ownership still return to the scheduler owner.
- * Addon authors choose which of their scan and work callbacks can safely run on a worker.
- */
+/** Scanning includes candidate discovery, parallelism probes and slot admission. */
 public enum ControllerExecutionPolicy {
     FULL_ASYNC(true, true),
     ASYNC_SCAN(true, false),

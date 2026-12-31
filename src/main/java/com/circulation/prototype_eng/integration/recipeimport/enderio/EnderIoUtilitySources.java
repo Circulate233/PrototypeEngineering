@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeParallelismSelection;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import com.circulation.prototype_eng.integration.recipeimport.RegisteredRecipeImports;
 import com.enderio.core.common.util.NNList;
@@ -60,9 +61,14 @@ public final class EnderIoUtilitySources {
             EnderIoImports.resources(recipe, List.of(RecipeImportSupport.fluid(new FluidStack(fluid, amount))), List.of(rocket), List.of());
             recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "weather"),
                 (process, _) -> {
-                    var lifecycle = process.owner().lifecycle();
-                    return lifecycle != null && !WeatherTask.worldIsState(task, lifecycle.host().world()) ? ProcessResult.SUCCESS
-                        : ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.enderio.weather"));
+                    var environment = process.environment();
+                    if (environment != null) {
+                        var current = environment.raining()
+                            ? (environment.thundering() ? WeatherTask.STORM : WeatherTask.RAIN)
+                            : WeatherTask.CLEAR;
+                        if (current != task) return ProcessResult.SUCCESS;
+                    }
+                    return ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.enderio.weather"));
                 }));
             recipe.onEvent(RecipeFinishEvent.class, event -> {
                 var host = Objects.requireNonNull(event.machine().lifecycle(), "Weather recipe needs a machine world").host();
@@ -78,11 +84,13 @@ public final class EnderIoUtilitySources {
 
                     @Override
                     public void complete() {
-                        var world = host.world();
-                        var pos = host.identity().controllerPos();
-                        var entity = new EntityWeatherRocket(world, task);
-                        entity.setPosition(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-                        if (!world.spawnEntity(entity)) PrototypeEngineering.LOGGER.error("Ender IO weather rocket could not spawn at {}", pos);
+                        RecipeOwnerCalls.run(() -> {
+                            var world = host.world();
+                            var pos = host.identity().controllerPos();
+                            var entity = new EntityWeatherRocket(world, task);
+                            entity.setPosition(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+                            if (!world.spawnEntity(entity)) PrototypeEngineering.LOGGER.error("Ender IO weather rocket could not spawn at {}", pos);
+                        });
                     }
 
                     @Override

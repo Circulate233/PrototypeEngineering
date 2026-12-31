@@ -3,6 +3,8 @@ package com.circulation.prototype_eng.api.recipe.requirement;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 
+import java.util.Objects;
+
 @FunctionalInterface
 public interface RecipeCondition {
     /**
@@ -10,8 +12,22 @@ public interface RecipeCondition {
      */
     ProcessResult check(RecipeProcess process, int parallelism);
 
-    /** Arbitrary callbacks may access live game state. Override only for side-effect-free worker reads. */
     default boolean requiresOwnerThread() {
-        return true;
+        return false;
+    }
+
+    static RecipeCondition onOwner(RecipeCondition condition) {
+        Objects.requireNonNull(condition);
+        return new RecipeCondition() {
+            @Override
+            public boolean requiresOwnerThread() {
+                return true;
+            }
+
+            @Override
+            public ProcessResult check(RecipeProcess process, int parallelism) {
+                return condition.check(process, parallelism);
+            }
+        };
     }
 }

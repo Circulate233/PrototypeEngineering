@@ -86,7 +86,7 @@ final class MachineRecipeExecutionFactory implements TaskScheduler.PlannedFactor
                     && machine(candidate.task()) == machine
                     && machine.lifecycle() == lifecycle && machine.executionMode() == machineMode
                     && machine.executionPolicy() == policy, policy,
-                policy != null && policy.workAsync()
+                policy != null && (policy.workAsync() || policy.scanAsync())
                     ? candidate.task().affinityKeys() : Set.of()));
         }
         if (captured.isEmpty()) {

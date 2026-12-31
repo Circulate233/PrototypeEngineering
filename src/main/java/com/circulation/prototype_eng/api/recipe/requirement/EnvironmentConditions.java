@@ -122,11 +122,6 @@ public final class EnvironmentConditions {
             return description;
         }
 
-        @Override
-        public boolean requiresOwnerThread() {
-            return false;
-        }
-
         public ProcessResult check(EnvironmentSnapshot snapshot) {
             return matches.test(snapshot) ? ProcessResult.SUCCESS : description.reason();
         }

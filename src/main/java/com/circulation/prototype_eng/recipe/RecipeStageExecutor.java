@@ -12,6 +12,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementAlternati
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementPreparation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceBatch;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
@@ -743,7 +744,8 @@ public final class RecipeStageExecutor {
             var sources = batch.sources();
             for (int index = 0; index < sources.size(); index++) {
                 var source = sources.get(index);
-                if (source.state() == ResourceBatch.SourceState.RESERVED && !source.apply()) return false;
+                if (source.state() == ResourceBatch.SourceState.RESERVED
+                    && !(source.context().requiresOwnerThread() ? RecipeOwnerCalls.call(source::apply) : source.apply())) return false;
             }
             return true;
         }
@@ -1440,7 +1442,7 @@ public final class RecipeStageExecutor {
             if (acquisitionFailed || !inventoryComplete) {
                 throw new IllegalStateException("Cannot commit a failed acquisition");
             }
-            if (sequential) {
+            if (sequential || RecipeOwnerCalls.onWorker() && !reservations.isEmpty()) {
                 return settleSequentially(false);
             }
             if (result != ProcessResult.SUCCESS) {
@@ -1465,9 +1467,11 @@ public final class RecipeStageExecutor {
             if (synchronousStarted || decision != Settlement.NONE) {
                 throw new IllegalStateException("Cannot replay sequential settlement");
             }
-            synchronousBatch = ResourceBatch.tryAcquireSequential(process.declaredStorageContexts(), reservations, transactions);
+            synchronousBatch = sequential
+                ? ResourceBatch.tryAcquireSequential(process.declaredStorageContexts(), reservations, transactions)
+                : ResourceBatch.tryAcquire(reservations, transactions);
             if (synchronousBatch == null) {
-                rollbackSynchronously();
+                rollbackUnclaimed(null);
                 return RecipeText.StorageChanged.blocked();
             }
             var batch = synchronousBatch;
@@ -1484,7 +1488,7 @@ public final class RecipeStageExecutor {
                         var elements = batch.sources();
                         for (int index2 = 0; index2 < elements.size(); index2++) {
                             var source = elements.get(index2);
-                            source.resolve();
+                            resolveSource(source);
                         }
 
                         if (!finishAlternativeRollback(batch)) {
@@ -1525,6 +1529,11 @@ public final class RecipeStageExecutor {
                 return result;
             }
             return accepted ? ProcessResult.SUCCESS : RecipeText.StorageChanged.blocked();
+        }
+
+        private static void resolveSource(ResourceBatch.Source source) {
+            if (source.context().requiresOwnerThread()) RecipeOwnerCalls.run(source::resolve);
+            else source.resolve();
         }
 
         private void acquireSequentialStep(ResourceBatch batch) {
@@ -1587,7 +1596,7 @@ public final class RecipeStageExecutor {
                         continue;
                     }
                     try {
-                        entry.resolve();
+                        resolveSource(entry);
                     } catch (RuntimeException | Error cleanup) {
                         primary = accumulate(primary, cleanup);
                     }
@@ -1614,6 +1623,8 @@ public final class RecipeStageExecutor {
             if (decision == Settlement.COMPLETE) {
                 throw new IllegalStateException("Completed stage cannot roll back");
             }
+            if (synchronousBatch == null && RecipeOwnerCalls.onWorker() && !reservations.isEmpty() && inventoryComplete)
+                synchronousBatch = ResourceBatch.tryAcquire(originalTokens(), transactions);
             if (synchronousBatch != null) {
                 executing = true;
                 try {
@@ -1623,9 +1634,15 @@ public final class RecipeStageExecutor {
                 }
                 return;
             }
+            rollbackUnclaimed(primary);
+        }
+
+        private void rollbackUnclaimed(@Nullable Throwable primary) {
             executing = true;
             try {
-                ResourceTransactions.rollback(synchronousSources, () -> settleBusiness(Settlement.ROLLBACK, primary));
+                if (RecipeOwnerCalls.onWorker() && !synchronousSources.isEmpty())
+                    RecipeOwnerCalls.run(() -> ResourceTransactions.rollback(synchronousSources, () -> settleBusiness(Settlement.ROLLBACK, primary)));
+                else ResourceTransactions.rollback(synchronousSources, () -> settleBusiness(Settlement.ROLLBACK, primary));
             } catch (RuntimeException | Error cleanup) {
                 remember(cleanup);
                 throw cleanup;

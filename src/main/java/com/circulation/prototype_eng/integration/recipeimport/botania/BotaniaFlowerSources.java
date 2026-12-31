@@ -14,6 +14,7 @@ import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
@@ -83,13 +84,13 @@ public final class BotaniaFlowerSources {
             var error = ProcessResult.blocked(new TextComponentTranslation(RecipeText.EnvironmentDimension.getTranslationKey(),
                 new TextComponentTranslation("advancements.nether.root.title")));
             recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "nether"),
-                (process, _) -> {
+                RecipeCondition.onOwner((process, _) -> {
                     var lifecycle = process.owner().lifecycle();
                     if (lifecycle == null) return RecipeText.EnvironmentUnavailable.blocked();
                     var host = lifecycle.host();
                     host.requireServerThread();
                     return host.world().provider.isNether() ? ProcessResult.SUCCESS : error;
-                }));
+                })));
         }
         if (callback != null) {
             var metadata = new NBTTagCompound();

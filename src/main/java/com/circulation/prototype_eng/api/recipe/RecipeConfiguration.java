@@ -244,7 +244,7 @@ public final class RecipeConfiguration {
 
         public <E extends RecipeEvent> Builder onEvent(
             Class<E> type, RecipeCallback<E> handler) {
-            return onEvent(type, CallbackThread.OWNER, handler);
+            return onEvent(type, CallbackThread.ASYNC, handler);
         }
 
         public <E extends RecipeEvent> Builder onEvent(
@@ -255,7 +255,7 @@ public final class RecipeConfiguration {
 
         public Builder onEvent(Class<RecipeOutputEvent> type,
                                Consumer<RecipeOutputEvent> handler) {
-            return onEvent(type, CallbackThread.OWNER, handler);
+            return onEvent(type, CallbackThread.ASYNC, handler);
         }
 
         public Builder onEvent(Class<RecipeOutputEvent> type,

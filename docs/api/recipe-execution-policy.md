@@ -4,27 +4,27 @@
 
 ## 选择执行策略
 
-`ControllerExecutionPolicy` 把候选发现和机器工作分开选择；新建 `MultithreadController`/`CrossRecipeController` 默认 `FULL_ASYNC`。
+新建 `MultithreadController` 和 `CrossRecipeController` 默认使用 `FULL_ASYNC`。自定义机器声明工作槽组件、机器 tick 监听器或计算机纯输入配方时，未显式指定执行模式或策略也使用 `FULL_ASYNC`。`scanAsync()` 控制候选查找、进程实例创建、试运行和扫描准入。`workAsync()` 控制机器 tick 和正式配方工作。指定主线程的操作仍在服务端主线程执行。
 
-| 策略 | 候选发现 | 普通机器回调与配方工作 |
-|---|---|---|
-| `FULL_ASYNC`（默认） | worker | 尽可能在 worker |
-| `ASYNC_SCAN`（半异步1） | worker | 主线程 |
-| `ASYNC_WORK`（半异步2） | 主线程 | 尽可能在 worker |
+| 策略 | 扫描 `scanAsync()` | 机器与配方工作 `workAsync()` |
+| --- | --- | --- |
+| `FULL_ASYNC`（默认） | 工作线程 | 工作线程 |
+| `ASYNC_SCAN` | 工作线程 | 主线程 |
+| `ASYNC_WORK` | 主线程 | 工作线程 |
 | `SYNCHRONOUS` | 主线程 | 主线程 |
 
 Java 使用 `MachineType.Builder.executionPolicy(ControllerExecutionPolicy.ASYNC_SCAN)`，ZenScript 使用 `.executionPolicy("ASYNC_SCAN")`。其他策略使用表中的枚举名。
 
 ## 需求与事件的线程选择
 
-生命周期、GUI 信息和结构更新事件在各自的调用位置执行。只注册这些事件不改变配方工作线程。机器 tick、配方执行通知、配方检查、开始、运行、完成、失败和产物回调按监听器选择线程。注册父事件类型会匹配对应子类。
+生命周期、GUI 信息和结构更新事件在各自的调用位置执行。机器 tick、配方执行通知、配方检查、开始、运行、完成、失败和产物回调支持单独指定线程。注册父事件类型会匹配对应子类。
 
-Java 的 `MachineType.Builder.onEvent`、`RecipeBuilder.onEvent`、`RecipeConfiguration.Builder.onEvent` 和 `RecipePool.withEvent` 在事件类和回调之间接受 `CallbackThread` 参数。`RecipeBuilder.onResults` 的第一个参数也可以填写该枚举。省略线程声明的 Java 监听器在主线程调用。直接实现 `RecipeResultEvent` 可以覆盖 `thread()`。使用 `CallbackThread.ASYNC` 必须保证回调只读取线程安全的数据或操作当前独占的配方状态。该选项沿用调用方的执行策略，同步策略和主线程准入不会额外派发任务。
+Java 的 `MachineType.Builder.onEvent`、`RecipeBuilder.onEvent`、`RecipeConfiguration.Builder.onEvent` 和 `RecipePool.withEvent` 在事件类和回调之间接受 `CallbackThread` 参数。`RecipeBuilder.onResults` 的第一个参数也可以填写该枚举，直接实现 `RecipeResultEvent` 可以覆盖 `thread()`。省略线程声明时使用 `CallbackThread.ASYNC`，由当前阶段的策略决定在哪个线程执行。允许异步的回调只可读取线程安全的数据或操作当前独占的配方状态。需要访问主线程专属对象时，显式使用 `CallbackThread.OWNER`，或通过 `Sync.runSync`、`Sync.callSync` 执行局部操作。
 
 ```java
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 
-builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, event -> {
+builder.onEvent(RecipeStartEvent.class, event -> {
     var snapshot = event.process().environment();
     return checkStart(snapshot, event.parallelism());
 });
@@ -35,7 +35,7 @@ builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
 
 监听器按注册顺序执行，先机器再配方。主线程回调结束后，后续异步监听器回到原工作线程。可拒绝的事件返回失败时停止后续监听器。`event.addTransaction(transaction)` 沿用添加事务时的执行线程，也可用 `event.addTransaction(CallbackThread.OWNER, transaction)` 单独指定。提交按添加顺序执行，回滚按相反顺序执行。`RecipeEventHandler` 可通过 `threading()` 单独指定各步骤，默认随控制器策略执行。
 
-`new InventoryInputRequirement(checkThread, check, consumptionThread, consumption)` 分别指定可用性检查和消耗选择的线程。`new SelectiveModifierDescriptor(id, thread, modifier)` 指定选择器或催化剂的单个修改器线程。两个构造器省略线程参数时，自定义回调默认在主线程执行。库存汇总、资源检查、催化剂匹配和内置速度修改器可在工作线程执行。
+`new InventoryInputRequirement(checkThread, check, consumptionThread, consumption)` 分别指定可用性检查和消耗选择的线程。`new SelectiveModifierDescriptor(id, thread, modifier)` 指定选择器或催化剂的单个修改器线程。两个构造器省略线程参数时使用 `CallbackThread.ASYNC`，需要在主线程运行时显式传入 `CallbackThread.OWNER`。
 
 `RecipeRequirementSystem.threading(payload, stage)` 分别为 `START`、`TICK`、`END` 声明线程。声明在创建需求定义时计算，运行时覆盖数量和属性沿用定义的声明。选择 `RequirementThreading.ASYNC` 允许调度器使用工作线程，`OWNER` 要求全部步骤在主线程，`OWNER_EFFECTS` 允许纯计算在工作线程。未覆盖 `threading` 的需求采用 `ASYNC`。同步策略不会因为需求允许异步而启动工作线程。
 
@@ -68,7 +68,7 @@ public RequirementThreading threading(MyInput payload, RecipeStage stage) {
 
 ## ZS 回调线程
 
-ZS 必须在下表所列回调前指定一个 `async as bool` 参数。`true` 允许在当前工作线程执行，`false` 要求使用服务端主线程。它遵循控制器的执行策略。扫描时的最终准入、试运行和显式同步策略仍可能在主线程调用允许异步的回调。
+ZS 必须在下表所列回调前指定一个 `async as bool` 参数。`true` 沿用当前阶段的执行线程，扫描阶段由 `scanAsync()` 决定，正式工作由 `workAsync()` 决定。`false` 要求使用服务端主线程。
 
 | 注册位置 | 用法 |
 | --- | --- |
@@ -131,7 +131,7 @@ if (light > 0) {
 
 `EnvironmentSnapshot.capture(host)` 在主线程读取控制器坐标、维度、群系注册名、世界时间、昼夜、月相、降雨和雷暴。记录中不持有世界或方块实体。工作线程可直接读取该记录，也可用 `EnvironmentConditions.Declared.check(snapshot)` 求值。配方回调可以调用 `process.environment()`，未绑定生命周期时返回 null。扫描试运行与正式执行分别按需捕获，各自复用快照。正式开始时重新读取，避免沿用扫描时已经过期的天气或时间。
 
-普通 `RecipeCondition` 默认使用主线程。仅使用不可变数据或环境快照的自定义条件可以覆盖 `RecipeCondition.requiresOwnerThread()` 返回 false。Java 和 ZS 内置环境预设自动使用快照。
+自定义 `RecipeCondition` 默认随当前阶段执行。条件可能多次求值，必须无副作用。需要读取仅能在主线程访问的数据时，使用 `RecipeCondition.onOwner(condition)` 包装该条件，或覆盖 `requiresOwnerThread()` 返回 `true`。Java 和 ZS 的内置环境预设自动使用快照。
 
 多个控制器可以根据同一份库存各自选择并行数。实际执行时若共享资源不足，对应进程等待，不推进进度。
 

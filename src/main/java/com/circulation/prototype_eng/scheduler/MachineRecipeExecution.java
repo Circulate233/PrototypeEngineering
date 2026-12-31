@@ -63,7 +63,7 @@ final class MachineRecipeExecution implements PlannedExecution {
         for (int index = 0; index < candidates.size(); index++) {
             var candidate = candidates.get(index);
             entries.add(new Entry(candidate));
-            if (candidate.policy == null || !candidate.policy.workAsync() || candidate.affinities.isEmpty()) continue;
+            if (candidate.affinities.isEmpty()) continue;
             if (owners == null) {
                 owners = new Object2IntOpenHashMap<>(candidates.size());
                 owners.defaultReturnValue(-1);
@@ -80,7 +80,7 @@ final class MachineRecipeExecution implements PlannedExecution {
         var tails = union == null ? null : new Entry[entries.size()];
         for (int index = 0; index < entries.size(); index++) {
             var entry = entries.get(index);
-            if (entry.candidate.policy == null || !entry.candidate.policy.workAsync()) continue;
+            if (entry.candidate.policy == null || entry.candidate.policy == ControllerExecutionPolicy.SYNCHRONOUS) continue;
             int root = union == null ? index : union.find(index);
             var previous = tails == null ? null : tails[root];
             if (previous == null) {
@@ -443,50 +443,98 @@ final class MachineRecipeExecution implements PlannedExecution {
         return complete;
     }
 
-    /**
-     * No successor normal/work-slot callback runs while any exact scan handle still owns work.
-     */
+    @SuppressWarnings("DataFlowIssue")
     private boolean settleScans(PlannedDeadline cleanupDeadline) {
         ObjectArrayList<ScanWork> discoveries = null;
         ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> jobs = null;
         while (true) {
+            ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>> scans = null;
+            RecipeOwnerCalls calls = null;
+            boolean pending = false;
+            try {
+                for (int i = 0; i < entries.size(); i++) {
+                    var entry = entries.get(i);
+                    var handle = entry.handle;
+                    if (handle == null || handle.finished()) continue;
+                    var request = handle.deferredRecipeScan();
+                    if (request == null) continue;
+                    if (entry.scan == null) {
+                        var policy = entry.candidate.policy;
+                        if ((policy == null || !policy.scanAsync()) && !forwardAllowed()) {
+                            handle.finishDeferredRecipeScan(request);
+                            continue;
+                        }
+                        if (policy != null && !policy.scanAsync()) {
+                            handle.run(() -> request.scanner().scan(request.limits()));
+                            handle.finishDeferredRecipeScan(request);
+                            continue;
+                        }
+                        entry.scan = new ScanWork(request, policy != null);
+                    }
+                    pending = true;
+                    var scan = entry.scan;
+                    if (!scan.async) {
+                        if (scan.attempt == null) handle.run(scan::begin);
+                        scan.done = scan.attempt == null || advanceScan(entry, cleanupDeadline);
+                        continue;
+                    }
+                    if (scans == null) {
+                        scans = new ObjectArrayList<>();
+                        calls = new RecipeOwnerCalls();
+                    }
+                    // A suspended probe and its compensation must return to the same serial lane.
+                    workerClaims.add(entry);
+                    var action = handle.delegateWorker(() -> {
+                        if (scan.attempt == null) {
+                            if (!workerAllowed(entry) || !tickCurrent.getAsBoolean()) {
+                                scan.done = true;
+                                return;
+                            }
+                            scan.begin();
+                        }
+                        scan.done = advanceScan(entry, cleanupDeadline);
+                    });
+                    entry.worker = action;
+                    var batchCalls = calls;
+                    scans.add(new PlannedTaskExecutor.SourceJob<>(entry.affinity, new PlannedTaskExecutor.Job<>(null, () -> {
+                        batchCalls.runLane(action);
+                        return scan.done;
+                    })));
+                }
+                if (!pending) return true;
+                if (scans != null) {
+                    if (forwardAllowed()) {
+                        refresh.run();
+                        forwardAllowed();
+                    }
+                    tasks.runOnSourceLanes(scans, cleanupDeadline, batch -> workerBatch = batch, calls);
+                }
+            } finally {
+                if (!workerClaims.isEmpty()) {
+                    var failure = reclaimWorkers(workerClaims, null);
+                    if (failure != null) record(failure);
+                }
+            }
             boolean settled = true;
-            for (int index20 = 0; index20 < entries.size(); index20++) {
-                var entry = entries.get(index20);
-                var handle = entry.handle;
-                if (handle == null || handle.finished()) continue;
-                var request = handle.deferredRecipeScan();
-                if (request == null) continue;
-                if (entry.scan == null) {
-                    if (!forwardAllowed()) {
-                        handle.finishDeferredRecipeScan(request);
-                        continue;
+            for (int i = 0; i < entries.size(); i++) {
+                var entry = entries.get(i);
+                var scan = entry.scan;
+                if (scan == null) continue;
+                if (scan.done) {
+                    entry.handle.finishDeferredRecipeScan(scan.request);
+                    entry.scan = null;
+                } else if (scan.discovery != null && scan.barrier == null) {
+                    if (jobs == null) {
+                        discoveries = new ObjectArrayList<>();
+                        jobs = new ObjectArrayList<>();
                     }
-                    var policy = entry.candidate.policy;
-                    if (policy != null && !policy.scanAsync()) {
-                        handle.run(() -> request.scanner().scan(request.limits()));
-                        handle.finishDeferredRecipeScan(request);
-                        continue;
-                    }
-                    entry.scan = new ScanWork(request);
-                    // Capture before any callback can throw. The consumed onTick is never replayed.
-                    var originalScan = entry.scan;
-                    handle.run(() -> originalScan.attempt = request.scanner().beginScan(request.limits(), policy != null && policy.scanAsync()));
-                    if (entry.scan.attempt == null) {
-                        handle.finishDeferredRecipeScan(request);
-                        entry.scan = null;
-                        continue;
-                    }
-                }
-                if (jobs == null) {
-                    discoveries = new ObjectArrayList<>();
-                    jobs = new ObjectArrayList<>();
-                }
-                if (!advanceScan(entry, cleanupDeadline, discoveries, jobs)) settled = false;
+                    discoveries.add(scan);
+                    jobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> scan.discovery.advance(scan.slices.getLast())));
+                } else settled = false;
             }
             if (jobs == null || jobs.isEmpty()) return settled;
+            var submitted = discoveries;
             try {
-                var submitted = discoveries;
                 tasks.runPrepare(jobs, forwardDeadline, barrier -> {
                     for (int index = 0; index < submitted.size(); index++) {
                         var scan = submitted.get(index);
@@ -497,18 +545,29 @@ final class MachineRecipeExecution implements PlannedExecution {
             } catch (RuntimeException | Error failure) {
                 record(failure);
             }
+            var barrier = submitted.getFirst().barrier;
+            if (barrier != null) {
+                barrier.awaitQuiescence();
+                var results = barrier.results();
+                for (int i = 0; i < submitted.size(); i++) {
+                    var outcome = results.get(i);
+                    if (outcome instanceof PlannedTaskExecutor.Failure<Boolean>(var failure)) record(failure);
+                    else if (outcome instanceof PlannedTaskExecutor.Stopped<Boolean> stopped) cancellation.cancel(stopped.reason());
+                }
+            }
             discoveries.clear();
             jobs.clear();
         }
     }
 
     @SuppressWarnings("DataFlowIssue")
-    private boolean advanceScan(Entry entry, PlannedDeadline cleanupDeadline, ObjectArrayList<ScanWork> discoveries,
-                                ObjectArrayList<PlannedTaskExecutor.Job<Boolean>> discoveryJobs) {
+    private boolean advanceScan(Entry entry, PlannedDeadline cleanupDeadline) {
         var scan = entry.scan;
         var handle = entry.handle;
         var attempt = scan.attempt;
-        if (scan.barrier == null && !forwardAllowed()) scan.work = new RecipeWorkBudget(SCAN_WORK_PER_ADVANCE);
+        var runner = scan.async ? tasks.synchronous() : tasks;
+        BooleanSupplier allowed = scan.async ? () -> workerAllowed(entry) && tickCurrent.getAsBoolean() : this::forwardAllowed;
+        if (scan.barrier == null && !allowed.getAsBoolean()) scan.work = new RecipeWorkBudget(SCAN_WORK_PER_ADVANCE);
         while (true) {
             if (scan.barrier != null) {
                 // A terminal result may precede physical worker exit. Join the original batch
@@ -521,7 +580,10 @@ final class MachineRecipeExecution implements PlannedExecution {
                     var outcome = scan.barrier.results().get(index);
                     try {
                         if (outcome instanceof PlannedTaskExecutor.Failure<Boolean>(var failure)) {
-                            record(failure);
+                            if (scan.discovery == null) {
+                                if (scan.async) rethrow(failure);
+                                record(failure);
+                            }
                         } else if (outcome instanceof PlannedTaskExecutor.Stopped<Boolean> stopped) {
                             cancellation.cancel(stopped.reason());
                         } else if (outcome instanceof PlannedTaskExecutor.Success<Boolean>(var completed)) {
@@ -561,55 +623,47 @@ final class MachineRecipeExecution implements PlannedExecution {
                 }
             }
             if (scan.work.remaining() == 0) scan.work = new RecipeWorkBudget(SCAN_WORK_PER_ADVANCE);
-            boolean allowed = forwardAllowed();
-            if (allowed) {
-                refresh.run();
-                allowed = forwardAllowed(); // The 2A refresh/current proof remains mandatory.
-            }
-            boolean forward = allowed;
             long ownerAllowance = scan.work.remaining();
-            Runnable step = () -> attempt.advance(scan.work, () -> forward && forwardAllowed());
-            try {
-                if (!forward || !handle.run(step)) handle.cleanup(() -> attempt.advance(scan.work, () -> false));
-            } catch (RuntimeException | Error failure) {
-                record(failure);
+            if (scan.async) {
+                attempt.advance(scan.work, allowed);
+            } else {
+                if (forwardAllowed()) refresh.run();
+                try {
+                    if (!forwardAllowed() || !handle.run(() -> attempt.advance(scan.work, allowed)))
+                        handle.cleanup(() -> attempt.advance(scan.work, () -> false));
+                } catch (RuntimeException | Error failure) {
+                    record(failure);
+                }
             }
-            if (attempt.finished()) {
-                handle.finishDeferredRecipeScan(scan.request);
-                entry.scan = null;
-                return true;
-            }
+            if (attempt.finished()) return true;
             var discovery = attempt.discoveryWork();
-            if (discovery != null && forwardAllowed() && scan.work.remaining() > 1) {
+            if (discovery != null && allowed.getAsBoolean() && scan.work.remaining() > 1) {
                 var slice = scan.work.allocate(scan.work.remaining() - 1);
                 scan.slices.add(slice);
                 scan.discovery = discovery;
-                discoveries.add(scan);
-                discoveryJobs.add(new PlannedTaskExecutor.Job<>(cancellation, () -> discovery.advance(slice)));
                 return false;
             }
-            if (discovery == null && !attempt.hasObligations() && (scan.work.remaining() != 0 || !forwardAllowed())) {
+            if (discovery == null && !attempt.hasObligations() && (scan.work.remaining() != 0 || !allowed.getAsBoolean())) {
                 attempt.releasePureYield();
-                handle.finishDeferredRecipeScan(scan.request);
-                entry.scan = null;
                 return true;
             }
             var computation = attempt.computation();
-            if (computation != null && forwardAllowed() && scan.work.remaining() > 1) {
+            if (computation != null && allowed.getAsBoolean() && scan.work.remaining() > 1) {
                 var slice = scan.work.allocate(scan.work.remaining() - 1);
                 scan.slices.add(slice);
                 scan.computation = computation;
                 try {
-                    tasks.runPrepare(List.of(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice), null, computation.requiresOwnerThread())),
+                    runner.runPrepare(List.of(new PlannedTaskExecutor.Job<>(cancellation, () -> computation.advance(slice), null, computation.requiresOwnerThread())),
                         forwardDeadline, barrier -> scan.barrier = barrier);
                 } catch (RuntimeException | Error failure) {
+                    if (scan.async) throw failure;
                     record(failure);
                 }
                 continue;
             }
             var sources = attempt.sources();
             boolean resolving = attempt.resolvingSources();
-            if (!sources.isEmpty() && (resolving || forwardAllowed()) && scan.work.remaining() > 1) {
+            if (!sources.isEmpty() && (resolving || allowed.getAsBoolean()) && scan.work.remaining() > 1) {
                 var deadline = resolving ? cleanupDeadline : forwardDeadline;
                 if (deadline.expired(System.nanoTime())) return false;
                 var jobs = new ObjectArrayList<PlannedTaskExecutor.SourceJob<Boolean>>();
@@ -628,18 +682,19 @@ final class MachineRecipeExecution implements PlannedExecution {
                 }
                 if (!jobs.isEmpty()) {
                     try {
-                        tasks.runOnSourceLanes(jobs, deadline, barrier -> scan.barrier = barrier);
+                        runner.runOnSourceLanes(jobs, deadline, barrier -> scan.barrier = barrier);
                     } catch (RuntimeException | Error failure) {
+                        if (scan.async) throw failure;
                         record(failure);
                     }
                     continue;
                 }
             }
-            if (scan.work.remaining() <= 1 && forwardAllowed()) {
+            if (scan.work.remaining() <= 1 && allowed.getAsBoolean()) {
                 scan.work = new RecipeWorkBudget(SCAN_WORK_PER_ADVANCE);
                 continue;
             }
-            if (forwardAllowed() && scan.work.remaining() < ownerAllowance) continue;
+            if (allowed.getAsBoolean() && scan.work.remaining() < ownerAllowance) continue;
             return false; // UNKNOWN or old-tick cleanup retains the exact original handle.
         }
     }
@@ -876,8 +931,16 @@ final class MachineRecipeExecution implements PlannedExecution {
         private int receiptCursor = -1;
         private boolean sourceUnknown;
 
-        private ScanWork(MachineLifecycle.ScheduledExecution.DeferredScan request) {
+        private final boolean async;
+        private boolean done;
+
+        private ScanWork(MachineLifecycle.ScheduledExecution.DeferredScan request, boolean async) {
             this.request = request;
+            this.async = async;
+        }
+
+        private void begin() {
+            attempt = request.scanner().beginScan(request.limits(), async);
         }
     }
 

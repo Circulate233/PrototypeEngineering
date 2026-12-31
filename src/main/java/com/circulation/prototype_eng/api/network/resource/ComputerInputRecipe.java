@@ -1,6 +1,5 @@
 package com.circulation.prototype_eng.api.network.resource;
 
-import com.circulation.prototype_eng.api.recipe.requirement.RequirementThreading;
 import com.circulation.prototype_eng.api.machine.ComputerController;
 import com.circulation.prototype_eng.api.network.ComputerInputWork;
 import com.circulation.prototype_eng.api.network.ComputerRecipeEvent;
@@ -16,6 +15,7 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.util.ResourceLocation;
 
@@ -43,15 +43,8 @@ public final class ComputerInputRecipe {
             requirement.payload().cancel(process);
         }
     });
-    private static final RequirementThreading EVENT_THREADS = RequirementThreading.onOwner(
-        RequirementThreading.Step.ACQUIRE, RequirementThreading.Step.COMMIT, RequirementThreading.Step.ROLLBACK);
     private static final RecipeRequirementType<Consumer<ComputerRecipeEvent>> EVENTS = new RecipeRequirementType<>(
         new ResourceLocation("prototype_eng", "computer_recipe_event"), new RecipeRequirementSystem<>() {
-        @Override
-        public RequirementThreading threading(Consumer<ComputerRecipeEvent> payload, RecipeStage stage) {
-            return EVENT_THREADS;
-        }
-
         @Override
         public RequirementTransaction start(RecipeProcess process, RecipeRequirement<Consumer<ComputerRecipeEvent>> requirement) {
             return event(process, requirement, RecipeStage.START);
@@ -73,12 +66,22 @@ public final class ComputerInputRecipe {
 
     public ComputerInputRecipe(ResourceLocation id, String revision, int duration, List<RecipeRequirement<?>> inputs,
                                Consumer<ComputerRecipeEvent> callback) {
-        this(id, revision, duration, inputs, callback, _ -> {
+        this(id, revision, duration, inputs, CallbackThread.ASYNC, callback);
+    }
+
+    public ComputerInputRecipe(ResourceLocation id, String revision, int duration, List<RecipeRequirement<?>> inputs,
+                               CallbackThread thread, Consumer<ComputerRecipeEvent> callback) {
+        this(id, revision, duration, inputs, thread, callback, _ -> {
         });
     }
 
     public ComputerInputRecipe(ResourceLocation id, String revision, int duration, List<RecipeRequirement<?>> inputs,
                                Consumer<ComputerRecipeEvent> callback, Consumer<RecipeProcessNbt.Builder> codecs) {
+        this(id, revision, duration, inputs, CallbackThread.ASYNC, callback, codecs);
+    }
+
+    public ComputerInputRecipe(ResourceLocation id, String revision, int duration, List<RecipeRequirement<?>> inputs,
+                               CallbackThread thread, Consumer<ComputerRecipeEvent> callback, Consumer<RecipeProcessNbt.Builder> codecs) {
         var requirements = new ObjectArrayList<RecipeRequirement<?>>(inputs.size() + 1);
         inputDefinition = new MachineRecipe(id, duration, inputs);
         for (int index1 = 0; index1 < inputs.size(); index1++) {
@@ -86,7 +89,8 @@ public final class ComputerInputRecipe {
             validateInput(input);
             requirements.add(input);
         }
-        requirements.add(EVENTS.requirement(new ResourceLocation(id.getNamespace(), id.getPath() + "/event"), callback));
+        requirements.add(EVENTS.requirement(new ResourceLocation(id.getNamespace(), id.getPath() + "/event"),
+            thread == CallbackThread.ASYNC ? callback : event -> thread.accept(callback, event)));
         recipe = new MachineRecipe(id, duration, requirements);
         var builder = RecipeProcessNbt.builder(recipe, revision);
         codecs.accept(builder);

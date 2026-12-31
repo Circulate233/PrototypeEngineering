@@ -385,19 +385,23 @@ class NetworkRecipeExecutionTest {
 
     @Test
     void anOriginalScanLosingItsTickDuringSourceUndoCannotAdmitOrRunSuccessorCallbacks() {
-        try (var fixture = new Fixture(1, 20, 3)) {
-            var worker = fixture.worker(true, 1, ExecutionMode.CONCURRENT, Layout.ORDINARY);
-            worker.onProbeRollback = () -> fixture.tickGate.set(false);
-            fixture.tick();
-            assertEquals(1, worker.probeRollbacks.get());
-            assertNotSame(fixture.owner, worker.probeRollbackThread.get());
-            assertTrue(worker.slots.activeProcesses().isEmpty());
-            assertEquals(100, worker.energy.savedEnergy());
-            assertEquals(List.of("pre", "before"), worker.events);
-            assertEquals(0, worker.processPre.get());
-            assertEquals(0, worker.processPost.get());
-            assertTrue(worker.processes.getFirst().persistenceReady());
-            worker.slots.requireQuiescent();
+        for (boolean async : new boolean[]{false, true}) {
+            try (var fixture = new Fixture(1, 20, 3)) {
+                var worker = async
+                    ? fixture.worker(true, 1, null, Layout.ORDINARY, MachineInstance::new, false, null)
+                    : fixture.worker(true, 1, ExecutionMode.CONCURRENT, Layout.ORDINARY);
+                worker.onProbeRollback = () -> fixture.tickGate.set(false);
+                fixture.tick();
+                assertEquals(1, worker.probeRollbacks.get());
+                assertNotSame(fixture.owner, worker.probeRollbackThread.get());
+                assertTrue(worker.slots.activeProcesses().isEmpty());
+                assertEquals(100, worker.energy.savedEnergy());
+                assertEquals(List.of("pre", "before"), worker.events);
+                assertEquals(0, worker.processPre.get());
+                assertEquals(0, worker.processPost.get());
+                assertTrue(worker.processes.getFirst().persistenceReady());
+                worker.slots.requireQuiescent();
+            }
         }
     }
 
@@ -802,8 +806,11 @@ class NetworkRecipeExecutionTest {
 
                 @Override
                 public RequirementTransaction start(RecipeProcess process, RecipeRequirement<String> requirement) {
-                    if (process.probing()) requireOwner();
-                    else requireWorkThread(process.owner());
+                    if (process.probing()) {
+                        var policy = process.owner().executionPolicy();
+                        if (policy != null && policy.scanAsync()) assertNotSame(owner, Thread.currentThread());
+                        else requireOwner();
+                    } else requireWorkThread(process.owner());
                     var worker = Objects.requireNonNull(workers.get(process.owner()));
                     var token = Objects.requireNonNull(worker.energy.reserveExtractEnergy(worker.energy.energySnapshot(), 10).reservation());
                     if (!process.probing()) {

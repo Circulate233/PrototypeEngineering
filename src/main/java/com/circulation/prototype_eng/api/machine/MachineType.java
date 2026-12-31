@@ -10,6 +10,7 @@ import com.circulation.prototype_eng.api.machine.event.ControllerInventoryEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
+import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
 import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
@@ -108,7 +109,10 @@ public final class MachineType {
         explicitExecutionMode = builder.explicitExecutionMode;
         requiresNetwork = builder.requiresNetwork;
         idleRecipeScanTicks = builder.idleRecipeScanTicks;
-        executionPolicy = builder.executionPolicy;
+        executionPolicy = builder.executionPolicy == null && !explicitExecutionMode
+            && (builder.components.containsKey(MachineWorkSlots.TYPE.id()) || !computerInputRecipes.isEmpty()
+            || handles(MachineTickEvent.Pre.class) || handles(MachineTickEvent.Normal.class) || handles(MachineTickEvent.Post.class))
+            ? ControllerExecutionPolicy.FULL_ASYNC : builder.executionPolicy;
         controllerModel = builder.controllerModel;
         controllerInventorySlots = builder.controllerInventorySlots;
         controllerInventorySize = builder.controllerInventorySize;
@@ -334,7 +338,7 @@ public final class MachineType {
         @SuppressWarnings("UnusedReturnValue")
         public <E extends RecipeEvent> Builder onEvent(
             Class<E> type, RecipeCallback<E> callback) {
-            return onEvent(type, CallbackThread.OWNER, callback);
+            return onEvent(type, CallbackThread.ASYNC, callback);
         }
 
         @SuppressWarnings("UnusedReturnValue")
@@ -345,7 +349,7 @@ public final class MachineType {
 
         @SuppressWarnings("UnusedReturnValue")
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, Consumer<E> handler) {
-            return onEvent(eventType, CallbackThread.OWNER, handler);
+            return onEvent(eventType, CallbackThread.ASYNC, handler);
         }
 
         @SuppressWarnings("UnusedReturnValue")

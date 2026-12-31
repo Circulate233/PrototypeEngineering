@@ -196,18 +196,18 @@ var recipe = new MachineRecipe(
 
 多线程控制器的各工位独立工作。配方完成后，该工位优先重新尝试刚完成的配方，失败后继续扫描。跨配方控制器把兼容配方组成一批，批次时长按 `ceil(Σ(原时长 × 最终并行数) / Σ最终并行数)` 计算，统一完成。只有单位并行的逐 tick 输入和输出都相同，配方才能合批；FE 按原总量分摊到共同批次时间。
 
-新逻辑控制器默认使用 `FULL_ASYNC`。四种执行策略的区别如下：
+新建逻辑控制器默认使用 `FULL_ASYNC`。`scanAsync()` 决定配方扫描的线程，覆盖候选查找、进程实例创建、试运行与准入。`workAsync()` 决定机器 tick 和正式配方工作的线程。
 
-| 策略          | 候选扫描 | 允许异步的配方工作 |
-| ------------- | -------- | ------------------ |
-| `FULL_ASYNC`  | 工作线程 | 工作线程           |
-| `ASYNC_SCAN`  | 工作线程 | 主线程             |
-| `ASYNC_WORK`  | 主线程   | 工作线程           |
-| `SYNCHRONOUS` | 主线程   | 主线程             |
+| 策略 | 扫描 `scanAsync()` | 机器与配方工作 `workAsync()` |
+| --- | --- | --- |
+| `FULL_ASYNC` | 工作线程 | 工作线程 |
+| `ASYNC_SCAN` | 工作线程 | 主线程 |
+| `ASYNC_WORK` | 主线程 | 工作线程 |
+| `SYNCHRONOUS` | 主线程 | 主线程 |
 
-这里的主线程为服务器主线程。机器 tick、配方事件和结果事件可按监听器指定 `CallbackThread.OWNER` 或 `CallbackThread.ASYNC`，详见[回调声明与局部主线程调用](docs/api/recipe-execution-policy.md#需求与事件的线程选择)。世界读取、最终准入、授权与保存仍在主线程处理；自定义需求可用 [threading(payload, stage)](docs/api/recipe-execution-policy.md#需求与事件的线程选择) 分别指定准备、计算、预留、提交和清理线程。`executionMode(...)` 配置的是机器调度方式，普通配方机器可保留默认值，通过 `executionPolicy(...)` 选择上表策略。
+这里的主线程指服务端主线程。Java 机器 tick、配方事件、产物回调、自定义条件、动态库存回调和选择型修改器默认随所在阶段的策略执行。必须在主线程执行的回调应显式声明线程。生命周期、GUI 和结构事件仍在各自的调用位置执行。自定义需求可用 `threading(payload, stage)` 为各步骤指定线程。详见[回调与需求的线程声明](docs/api/recipe-execution-policy.md#需求与事件的线程选择)。通过 `executionPolicy(...)` 选择上表策略，`executionMode(...)` 单独配置机器调度方式。
 
-ZS 使用[布尔参数](docs/api/recipe-execution-policy.md#zs-回调线程)选择线程。Java 和 ZS 都可通过 [Sync](docs/api/recipe-execution-policy.md#向主线程提交任务) 排队提交主线程任务，或在异步回调内等待一段主线程操作完成并取回结果。
+ZS 必须在支持线程选择的回调前传入[布尔参数](docs/api/recipe-execution-policy.md#zs-回调线程)。Java 和 ZS 都可通过 [Sync](docs/api/recipe-execution-policy.md#向主线程提交任务) 排队提交主线程任务，或在异步回调内等待一段主线程操作完成并取回结果。
 
 ### 模板、子结构与可变长度结构
 
@@ -371,7 +371,7 @@ public final class ResearchStationRegistration {
 
 默认 `ComputerController.DEVICE` 自动使用计算机专用的概览和组件GUI，无需Java或ZS另行注册。自定义显示继续使用 `MachineGuiRegistry` 和 `MachineScreenRegistry`。`NetworkComputer` 接口只暴露并发和外部资源；默认控制器的 `installedInventory()`、`supplyState()`、`availableForComponents(resource)` 供所属线程边界读取，返回的列表与资源Map必须保持只读。
 
-`NetworkComputer` 只暴露独立整数 `providedConcurrency()` 和R2D资源表 `providedResources()`。默认可继承 `ComputerController` 组合现有组件、材料事务和网络发布，无普通配方工位，本体不耗FE；声明纯输入配方时在所属线程执行普通配方进程。
+`NetworkComputer` 只暴露独立整数 `providedConcurrency()` 和 R2D 资源表 `providedResources()`。可继承 `ComputerController` 组合现有组件、材料事务和网络发布，无普通配方工位，本体不耗 FE。纯输入配方默认异步执行，读取已安装的计算组件时局部调用主线程。
 
 只从 `ComputationHatch` 读取安装组件，组成变化由事件通知，稳定时复用缓存。四级 `computation_hatch_1..4` 分别为1/2/3/4槽；每槽物品1件，非物品原生容量1000/4000/16000/64000。物品的 Item 必须实现 `NetworkComputerComponent`，非物品类型不限。共享库存接受外部插入/抽取，没有自动IO。
 

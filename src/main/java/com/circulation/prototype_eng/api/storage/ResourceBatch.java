@@ -177,9 +177,6 @@ public final class ResourceBatch {
         return workYielded;
     }
 
-    /**
-     * Legacy owner callback retains the full physical base-lock contract.
-     */
     public void access(Runnable action) {
         requireOwnerBoundary();
         synchronized (lock) {
@@ -190,7 +187,7 @@ public final class ResourceBatch {
             ownerAction = true;
         }
         try {
-            fence.access(action);
+            accessBusiness(action);
         } finally {
             synchronized (lock) {
                 ownerAction = false;
@@ -233,7 +230,7 @@ public final class ResourceBatch {
             ownerAction = true;
         }
         try {
-            fence.access(acquisition);
+            accessBusiness(acquisition);
         } finally {
             synchronized (lock) {
                 ownerAction = false;
@@ -575,6 +572,13 @@ public final class ResourceBatch {
         captureMark = null;
     }
 
+    private void accessBusiness(Runnable action) {
+        // A worker may lend the exclusive batch scope to an owner callback, never a physical lock.
+        if (!RecipeOwnerCalls.onWorker()) fence.access(action);
+        else if (!fence.tryAccessWithinBudget(action))
+            throw new IllegalStateException("Business action overlaps active storage work");
+    }
+
     public boolean stage(BooleanSupplier authorization) {
         return commitBusiness(authorization, true, unlimited(), true);
     }
@@ -611,7 +615,7 @@ public final class ResourceBatch {
         try {
             var activeStage = stage;
             if (legacy) {
-                fence.access(() -> done[0] = activeStage.advance(authorization, budget));
+                accessBusiness(() -> done[0] = activeStage.advance(authorization, budget));
             } else if (!fence.tryAccessWithinBudget(() -> done[0] = activeStage.advance(authorization, budget))) {
                 workYielded = true;
                 return false;
@@ -694,7 +698,7 @@ public final class ResourceBatch {
         boolean[] done = {false};
         try {
             if (legacy) {
-                fence.access(() -> done[0] = settleBusiness(budget, true));
+                accessBusiness(() -> done[0] = settleBusiness(budget, true));
             } else if (!fence.tryAccessWithinBudget(() -> done[0] = settleBusiness(budget, false))) {
                 workYielded = true;
                 return false;

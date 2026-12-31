@@ -12,7 +12,7 @@ import java.util.Objects;
  */
 public record InventoryInputRequirement(CallbackThread checkThread, Check check, CallbackThread consumptionThread, Consumption consumption) {
     public InventoryInputRequirement(Check check, Consumption consumption) {
-        this(CallbackThread.OWNER, check, CallbackThread.OWNER, consumption);
+        this(CallbackThread.ASYNC, check, CallbackThread.ASYNC, consumption);
     }
 
     public InventoryInputRequirement {

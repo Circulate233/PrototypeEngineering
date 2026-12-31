@@ -403,7 +403,7 @@ public final class RecipeBuilder {
 
     public <E extends RecipeEvent> RecipeBuilder onEvent(
         Class<E> type, RecipeCallback<E> callback) {
-        return onEvent(type, CallbackThread.OWNER, callback);
+        return onEvent(type, CallbackThread.ASYNC, callback);
     }
 
     public <E extends RecipeEvent> RecipeBuilder onEvent(
@@ -414,7 +414,7 @@ public final class RecipeBuilder {
 
     public RecipeBuilder onEvent(Class<RecipeOutputEvent> type,
                                  Consumer<RecipeOutputEvent> callback) {
-        return onEvent(type, CallbackThread.OWNER, callback);
+        return onEvent(type, CallbackThread.ASYNC, callback);
     }
 
     public RecipeBuilder onEvent(Class<RecipeOutputEvent> type,

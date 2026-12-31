@@ -9,6 +9,6 @@ import net.minecraft.util.ResourceLocation;
  */
 public record SelectiveModifierDescriptor(ResourceLocation id, CallbackThread thread, SelectiveModifier modifier) {
     public SelectiveModifierDescriptor(ResourceLocation id, SelectiveModifier modifier) {
-        this(id, CallbackThread.OWNER, modifier);
+        this(id, CallbackThread.ASYNC, modifier);
     }
 }

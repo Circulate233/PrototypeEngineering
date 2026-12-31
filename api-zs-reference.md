@@ -91,7 +91,7 @@ MachineType.create("example:controller", "machine.example.controller", "example:
 
 机器 API 不会替调用者创建对应的配方池和结构；这些定义必须在其它阶段注册。`MachineComponent` 只接收 Java addon 已经创建的组件，脚本没有无 codec 地生成任意 Java 组件的入口。
 
-`MachineFactory.multithreaded()` 让控制器为不同工位分别扫描，工位完成配方后优先重试上次成功配方。`crossRecipe()` 允许把 IO 兼容的不同配方合成一批。它们影响控制器如何安排工作，`executionPolicy` 则决定哪些扫描和配方工作可以异步执行。
+`MachineFactory.multithreaded()` 让控制器为不同工位分别扫描，工位完成配方后优先重试上次成功配方。`crossRecipe()` 允许把 IO 兼容的不同配方合成一批。`executionPolicy` 分别选择扫描和正式工作的线程。扫描包含候选查找、进程实例创建、试运行和扫描准入，正式工作包含机器 tick 和配方执行。
 
 `workSlot` 的 `name` 在同一机器内唯一，`groups` 为空数组表示接受所选池内所有配方。`isCore` 保存工位的核心标记。`restartPolicy` 使用 `LOCKED_RETRY` 或 `RESCAN`：前者保留当前进程重试阻塞阶段，后者提出稍后重扫的请求，不会因此丢弃进程或产生固定冷却时间。通常没有额外调度需要时保留 `LOCKED_RETRY`。
 
@@ -119,7 +119,7 @@ MachineType.create("example:controller", "machine.example.controller", "example:
 
 `.requirements(Requirement[])` 追加全池公共需求，`.event(id, stage, async, callback)` 添加普通可逆阶段事件。`.durationTicks/.groups/.maxThreads/.parallelism` 设置全池配方字段。公共任意回调需求不能证明原输入数量稳定时，匹配保留完整组兼容候选。`Builder.create(id, ticks)` 和 `Builder.from(recipe)` 使用相同需求与事件入口，`build(revision)` 创建配方。该阶段事件 callback 接收 `EventContext` 并返回 `EventTransaction`；具体事务及 probe 规则见[配方池公共配置](docs/api/recipe-imports.md#通用阶段事件)。
 
-配方事件的注册方法在处理器前接收 `async`，例如 `builder.onRecipeStart(true, handler)`。`true` 允许异步执行，`false` 指定服务器主线程。详见[回调线程与主线程任务](docs/api/recipe-execution-policy.md#zs-回调线程)。
+配方事件的注册方法必须在处理器前传入 `async`，例如 `builder.onRecipeStart(true, handler)`。`true` 沿用 `executionPolicy` 为当前阶段选择的线程，`false` 指定服务端主线程。详见[回调线程与主线程任务](docs/api/recipe-execution-policy.md#zs-回调线程)。
 
 Builder、Pool 和 MachineType 还提供 onRecipeCheck、onRecipeStart、onRecipeTick、onRecipeFinish、onRecipeFailure、onRecipeOutputs，以及明确的 pre/post check 和 tick 方法。控制回调直接返回 mods.prototype_eng.recipe.Result.success()、blocked(message) 或 failure(destructRecipe, message)。Text 和 Style 包装提供 Minecraft 原生文本、本地化参数、颜色及悬停和点击事件。材料视图、回滚与失败结果规则见[类型化配方事件](docs/api/recipes.md#类型化配方事件与原生消息)。
 
@@ -386,7 +386,7 @@ Java 自定义资源实现 `NetworkResourceType`，包含 `id()`、`internal()`�
 | `MachineType.computer(id, translationKey, structureId, concurrencyLimit, resourceLimits, recipes)` | 非负 long 总并发上限、`ComputingResources` 资源上限及 `ComputerRecipe[]` 换算定义；未列资源没有额外控制器上限。 |
 | `MachineType.dataCenter(id, translationKey, structureId, level, capacity)` | 非负整数等级、正整数容量；容量按不同研究条目数计数，内容及回执由持久存储组件保存。 |
 
-中心还提供 `(id, translationKey, structureId, level)` 和 `(id, translationKey, structureId, level, energyPerTick)` 两个重载，省略的并发为 0，省略的 FE 为 0。这些工厂不需要 `processing` 或普通配方工作槽。计算机只在声明纯输入配方时执行所属线程 tick，本体不收 FE；组件决定其工作 FE。
+中心还提供 `(id, translationKey, structureId, level)` 和 `(id, translationKey, structureId, level, energyPerTick)` 两个重载，省略的并发为 0，省略的 FE 为 0。这些工厂不需要 `processing` 或普通配方工作槽。计算机只在声明纯输入配方时执行 tick，默认异步，本体不收 FE；组件决定其工作 FE。
 
 中心不占并发。计算机启动前必须由中心或其他已获准设备先提供 1 份并发，不能用自己的待生效供给启动。活动数据库占 1 份；计算机和数据库优先于普通设备。研究站在普通设备后使用剩余并发，实际工作时每站占 1 份。条件相同时使用持久 UUID，准入不依赖加载顺序。
 
@@ -406,7 +406,7 @@ Java 自定义资源实现 `NetworkResourceType`，包含 `id()`、`internal()`�
 
 材料不足时尽量支付已有完整份数；一份多输入必须全部满足，不足一份不消耗、不按比例产出。换算仅供本机组件使用，即使定义的资源类型为网络资源，换算余量也不向网络提供、不跨 tick 累计。对外资源由满足消耗的组件提供。定义清单同时自动进入计算机 JEI 分类，材料和资源按“每份”展示。
 
-`ComputerInputRecipe.create(id, revision, int duration, Requirement[] inputs, callback)` 定义普通时长的纯输入配方，再用 `.computerInputRecipe(recipe)` 加入计算机声明。它使用普通 START/TICK/END、等待及保存机制，每个定义独立运行一个进程，共用计算机已取得的 1 份并发。输入需求禁止物料和 FE 输出；普通静态、模糊、动态输入及来源分配可继续使用。
+`ComputerInputRecipe.create(id, revision, int duration, Requirement[] inputs, callback)` 定义普通时长的纯输入配方，再用 `.computerInputRecipe(recipe)` 加入计算机声明。回调默认随工作阶段执行，也可在 `callback` 前传入 `async as bool`，传 `false` 只将此回调切换到主线程。它使用普通 START/TICK/END、等待及保存机制，每个定义独立运行一个进程，共用计算机已取得的 1 份并发。输入需求禁止物料和 FE 输出；普通静态、模糊、动态输入及来源分配可继续使用。
 
 结束时的一次输入使用 `ComputerInputRecipe.endInput(requirement)` 包装只声明 START 输入的需求，例如 `endInput(Requirement.resources(id, inputs, []))`。回调没有固定输出参数，通过 `event.values` 修改资源、并发、需求或能耗倍率。成功阶段的修改用于下一服务器 tick 的供给结算；失败撤回该阶段修改，已成功支付的 START 不重付，未继续工作时不延用旧效果。组件停供不会取消纯输入进程。输入定义和阶段状态自动保存，修改定义、顺序、输入或回调时必须更新装配及配方 revision。
 

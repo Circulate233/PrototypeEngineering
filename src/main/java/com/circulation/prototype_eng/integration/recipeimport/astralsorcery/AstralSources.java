@@ -20,9 +20,11 @@ import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.integration.astralsorcery.StarlightPort;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
@@ -250,11 +252,11 @@ public final class AstralSources {
             recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus));
         if (source instanceof INighttimeRecipe) {
             recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "night"),
-                (process, _) -> {
+                RecipeCondition.onOwner((process, _) -> {
                     var lifecycle = process.owner().lifecycle();
                     return lifecycle != null && ConstellationSkyHandler.getInstance().isNight(lifecycle.host().world())
                         ? ProcessResult.SUCCESS : ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.starlight.night"));
-                }));
+                })));
         }
         ItemStack output;
         if (source instanceof IAltarUpgradeRecipe upgrade) {
@@ -271,12 +273,12 @@ public final class AstralSources {
             var center = Objects.requireNonNull(source.getNativeRecipe().getExpectedStackHandle(slot), "Missing dynamic altar input");
             var preview = RecipeImportSupport.item(output);
             recipe.onResults((process, inputs, outputs) -> {
-                var altar = new TileAltar(source.getNeededLevel()) {
+                // TileEntity construction dispatches Forge's AttachCapabilitiesEvent.
+                var altar = RecipeOwnerCalls.call(() -> new TileAltar(source.getNeededLevel()) {
                     @Override
                     public void markForUpdate() {
-                        // The altar supplies inventory data to getOutput without joining a world.
                     }
-                };
+                });
                 var shape = new ShapeMap();
                 replaceItemResults(process, inputs, outputs, preview,
                     stack -> center.matchCrafting(stack) && (source.getClass() != SextantUpgradeRecipe.class || !ItemSextant.isAdvanced(stack)),
@@ -305,7 +307,7 @@ public final class AstralSources {
         materials.finish(preview);
         if (source.getClass() == InfusionRecipeChargeTool.class) {
             recipe.onResults((process, inputs, outputs) -> {
-                var infuser = new TileStarlightInfuser();
+                var infuser = RecipeOwnerCalls.call(TileStarlightInfuser::new);
                 replaceItemResults(process, inputs, outputs, RecipeImportSupport.item(preview), source.getInput()::matchCrafting, (_, stack) -> {
                     infuser.setStack(stack);
                     return source.getOutput(infuser);
@@ -383,7 +385,8 @@ public final class AstralSources {
             var tuning = process.probabilityTuning();
             long activeTicks = 0;
             for (var input : inputs) {
-                if (!matcher.matches(input.what(), null)) continue;
+                // Lightwell matching reads the mutable Astral Sorcery recipe registry.
+                if (!RecipeOwnerCalls.call(() -> matcher.matches(input.what(), null))) continue;
                 int used = (int) Math.min(unmatched, input.amount());
                 int remaining = used;
                 for (int tick = 0; tick < LIGHTWELL_TICKS && remaining > 0; tick++) {

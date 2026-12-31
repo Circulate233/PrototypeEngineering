@@ -9,6 +9,7 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleListe
 import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ResourceLocation;
@@ -101,7 +102,7 @@ public final class ComputerInputWork implements MachineLifecycleListener {
         var data = owner.networkDevice().networkData();
         if (lastTick == data.tick()) return;
         lastTick = data.tick();
-        var installed = ((ComputerController) owner).installedInventory();
+        var installed = RecipeOwnerCalls.call(((ComputerController) owner)::installedInventory);
         effects = new NetworkResourceState(installed.resourcesPerTick(), installed.requiredResources(), installed.concurrencyPerTick());
         for (int index = 0; index < recipes.size(); index++) {
             var process = processes[index];

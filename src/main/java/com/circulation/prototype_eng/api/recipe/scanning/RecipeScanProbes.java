@@ -135,7 +135,7 @@ public final class RecipeScanProbes {
      * Input lists are frozen by the scanner; external callbacks remain cooperative.
      */
     public static final class Session {
-        private final Thread owner = Thread.currentThread();
+        private Thread owner = Thread.currentThread();
         private final RecipeProcess process;
         private final List<RecipeScanPreparation> preparations;
         private final List<RecipeParallelismConstraint> constraints;
@@ -180,6 +180,10 @@ public final class RecipeScanProbes {
 
         public RecipeProcess process() {
             return process;
+        }
+
+        void resumePureProgress() {
+            owner = Thread.currentThread();
         }
 
         public boolean advance(RecipeWorkBudget budget, BooleanSupplier forwardAllowed) {

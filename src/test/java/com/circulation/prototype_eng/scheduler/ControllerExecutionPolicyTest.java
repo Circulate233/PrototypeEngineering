@@ -4,7 +4,9 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuat
 import com.circulation.prototype_eng.api.recipe.requirement.InventoryInputRequirement;
 import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeStartEvent;
+import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.RecipeBuilder;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
@@ -155,7 +157,7 @@ class ControllerExecutionPolicyTest {
     }
 
     @Test
-    void idleMachinesDiscoverConcurrentlyBeforeEitherOwnerAdmissionRuns() {
+    void idleMachinesDiscoverConcurrentlyBeforeEitherAdmissionRuns() {
         var entered = new CountDownLatch(2);
         try (var scheduler = new TaskScheduler(Thread.currentThread(), 2, 2)) {
             var first = new Fixture(scheduler, ControllerExecutionPolicy.FULL_ASYNC, false);
@@ -278,7 +280,7 @@ class ControllerExecutionPolicyTest {
     }
 
     @Test
-    void guiAndStructureListenersDoNotPinRecipesAndExecutionEventsSeeTheOwner() {
+    void guiAndStructureListenersDoNotPinDefaultRecipeCallbacks() {
         var owner = Thread.currentThread();
         try (var scheduler = new TaskScheduler(owner, 2, 2)) {
             for (boolean execution : new boolean[]{false, true}) {
@@ -288,11 +290,11 @@ class ControllerExecutionPolicyTest {
                     builder.onEvent(MachineStructureUpdateEvent.class, _ -> assertSame(owner, Thread.currentThread()));
                     builder.onEvent(MachineLifecycleEvent.Loaded.class, _ -> assertSame(owner, Thread.currentThread()));
                     if (execution) builder.onEvent(RecipeOutputEvent.class, _ -> {
-                        assertSame(owner, Thread.currentThread());
+                        assertNotSame(owner, Thread.currentThread());
                         events.add("outputs");
                     });
                     if (execution) builder.onEvent(RecipeExecutionEvent.class, event -> {
-                        assertSame(owner, Thread.currentThread());
+                        assertNotSame(owner, Thread.currentThread());
                         if (event.kind() == RecipeExecutionEvent.Kind.FINISHED) events.add("finished");
                     });
                 });
@@ -300,6 +302,42 @@ class ControllerExecutionPolicyTest {
                     scheduler.tick();
                     fixture.assertCompleted();
                     if (execution) assertEquals(List.of("outputs", "finished"), events);
+                } finally {
+                    fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
+                }
+            }
+        }
+    }
+
+    @Test
+    void checksFollowScanAndWorkPoliciesAndReturnFromOwnerCallbacks() {
+        var owner = Thread.currentThread();
+        try (var scheduler = new TaskScheduler(owner, 2, 2)) {
+            for (var policy : ControllerExecutionPolicy.VALUES) {
+                var trace = new ArrayList<String>();
+                RecipeCondition condition = (process, _) -> {
+                    boolean async = process.probing() ? policy.scanAsync() : policy.workAsync();
+                    assertEquals(async, Thread.currentThread() != owner);
+                    trace.add(process.probing() ? "probe" : "start");
+                    return ProcessResult.SUCCESS;
+                };
+                var fixture = new Fixture(scheduler, policy, false, false, List.of(
+                    RecipeRequirements.CONDITION.requirement(id("owner_check"), RecipeCondition.onOwner((_, _) -> {
+                        assertSame(owner, Thread.currentThread());
+                        return ProcessResult.SUCCESS;
+                    })), RecipeRequirements.CONDITION.requirement(id("check"), condition)), machine ->
+                    machine.onEvent(RecipeCheckEvent.class, CallbackThread.OWNER, event -> {
+                        assertSame(owner, Thread.currentThread());
+                        return ProcessResult.SUCCESS;
+                    }), recipe -> recipe.onEvent(RecipeCheckEvent.class, event -> {
+                        assertEquals(event.probing() ? policy.scanAsync() : policy.workAsync(), Thread.currentThread() != owner);
+                        trace.add(event.phase().name());
+                        return ProcessResult.SUCCESS;
+                    }));
+                try {
+                    scheduler.tick();
+                    fixture.assertCompleted();
+                    assertEquals(List.of("PRE", "probe", "POST", "PRE", "start", "POST"), trace);
                 } finally {
                     fixture.controller.unload(MachineLifecycleEvent.UnloadReason.CHUNK_UNLOAD);
                 }
@@ -317,34 +355,35 @@ class ControllerExecutionPolicyTest {
                     assertSame(owner, Thread.currentThread());
                     return ProcessResult.SUCCESS;
                 }, CallbackThread.ASYNC, (_, _, _) -> {
-                    if (Thread.currentThread() != owner) events.add("select");
+                    assertNotSame(owner, Thread.currentThread());
+                    events.add("select");
                 });
                 var fixture = new Fixture(scheduler, ControllerExecutionPolicy.FULL_ASYNC, false, false,
                     List.of(RecipeRequirements.INVENTORY_INPUT.requirement(id("inventory"), inventory)), builder -> {
-                        builder.onEvent(MachineTickEvent.Pre.class, _ -> {
+                        builder.onEvent(MachineTickEvent.Pre.class, CallbackThread.OWNER, _ -> {
                             assertSame(owner, Thread.currentThread());
                             events.add("pre");
                         });
-                        builder.onEvent(MachineTickEvent.Pre.class, CallbackThread.ASYNC, _ -> {
+                        builder.onEvent(MachineTickEvent.Pre.class, _ -> {
                             assertNotSame(owner, Thread.currentThread());
                             events.add("worker-pre");
                         });
-                        builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, event -> {
+                        builder.onEvent(RecipeStartEvent.class, event -> {
                             assertNotSame(owner, Thread.currentThread());
                             events.add("worker-start");
                             event.addTransaction(effect("worker", events));
                             return ProcessResult.SUCCESS;
                         });
                     }, builder -> {
-                        builder.onResults(CallbackThread.ASYNC, (_, _, _) -> {
+                        builder.onResults((_, _, _) -> {
                             assertNotSame(owner, Thread.currentThread());
                             events.add("results");
                         });
-                        builder.onEvent(RecipeOutputEvent.class, _ -> {
+                        builder.onEvent(RecipeOutputEvent.class, CallbackThread.OWNER, _ -> {
                             assertSame(owner, Thread.currentThread());
                             events.add("output");
                         });
-                        builder.onEvent(RecipeStartEvent.class, event -> {
+                        builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
                             assertSame(owner, Thread.currentThread());
                             events.add("owner-start");
                             event.addTransaction(effect("owner", events));
@@ -358,7 +397,7 @@ class ControllerExecutionPolicyTest {
                     });
                 try {
                     scheduler.tick();
-                    var expected = new ArrayList<>(List.of("pre", "worker-pre", "select", "worker-start", "owner-start"));
+                    var expected = new ArrayList<>(List.of("pre", "worker-pre", "select", "select", "worker-start", "owner-start"));
                     if (reject) {
                         expected.addAll(List.of("owner-rollback", "worker-rollback"));
                         assertEquals(6, Objects.requireNonNull(fixture.resources.input()).amount(fixture.raw));
@@ -680,8 +719,9 @@ class ControllerExecutionPolicyTest {
                 }
             }));
             var builder = MachineType.builder(id(policy.name().toLowerCase(Locale.ROOT) + (cross ? "_cross" : "_thread")), RecipeText.Cancelled, id("shape"))
-                                  .executionPolicy(policy).recipePool(pool.id()).component(phases).component(MachineWorkSlots.TYPE).component(scanning)
+                                  .recipePool(pool.id()).component(phases).component(MachineWorkSlots.TYPE).component(scanning)
                                   .attribute(StandardMachineAttributes.PROCESS_PARALLELISM, 1).attribute(StandardMachineAttributes.MAX_CONCURRENT_PROCESSES, 1);
+            if (policy != ControllerExecutionPolicy.FULL_ASYNC) builder.executionPolicy(policy);
             configure.accept(builder);
             var type = builder.build();
             var assembly = MachineAssembly.builder(type, "policy-v1").recreated(phases, scanning)
@@ -715,8 +755,8 @@ class ControllerExecutionPolicyTest {
                 var matches = observations.stream().filter(value -> value.operation.equals(operation)).toList();
                 assertFalse(matches.isEmpty(), "Missing actual callback " + operation + " under " + policy);
                 boolean asynchronous = switch (operation) {
-                    case "scan-begin", "scan-lookup" -> policy.scanAsync();
-                    case "factory", "select", "probe" -> false;
+                    case "scan-begin", "scan-lookup", "factory", "select" -> policy.scanAsync();
+                    case "probe" -> policy.scanAsync() && !ownerRequired;
                     case "START", "TICK", "END" -> policy.workAsync() && !ownerRequired;
                     default -> policy.workAsync();
                 };

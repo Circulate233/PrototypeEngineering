@@ -41,11 +41,13 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.research.DataCenterResearchSnapshot;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamType;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.GuiText;
+import com.circulation.prototype_eng.scheduler.TaskScheduler;
 import com.circulation.prototype_eng.storage.SlottedResourceBuffer;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -66,6 +68,8 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ComputerControllerTest {
@@ -271,13 +275,15 @@ class ComputerControllerTest {
 
     @Test
     void inputRecipeRetainsStartAcrossReloadAndWaitsForEndInput() {
+        var owner = Thread.currentThread();
         var input = RecipeRequirements.RESOURCES.requirement(id("input"), new ResourceRequirement(
             List.of(new GenericStack(WATER, 10)), List.of(new GenericStack(WATER, 2)), List.of(), List.of(), false));
         var end = ComputerInputRecipe.endInput(RecipeRequirements.RESOURCES.requirement(id("end"),
             new ResourceRequirement(List.of(new GenericStack(WATER, 5)), List.of())));
-        var recipe = new ComputerInputRecipe(id("input_recipe"), "v1", 2, List.of(input, end), event ->
-            event.values().resources.addTo(ComputingResourceFixtures.COMPUTE, event.stage() == RecipeStage.END ? 100 : 10),
-            builder -> builder.resources(new ResourceKeyNbt(_ -> WATER.getType())));
+        var recipe = new ComputerInputRecipe(id("input_recipe"), "v1", 2, List.of(input, end), event -> {
+            assertNotSame(owner, Thread.currentThread());
+            event.values().resources.addTo(ComputingResourceFixtures.COMPUTE, event.stage() == RecipeStage.END ? 100 : 10);
+        }, builder -> builder.resources(new ResourceKeyNbt(_ -> WATER.getType())));
         try (var fixture = new Fixture(2, List.of(), List.of(recipe), _ -> {
         })) {
             assertTrue(fixture.network.refresh());
@@ -308,6 +314,26 @@ class ComputerControllerTest {
             assertEquals(0, fixture.hatch.buffer.amount(WATER));
             assertEquals(RecipeProcess.Lifecycle.COMPLETED, work.process(0).state().lifecycle());
             assertEquals(100, work.effects().resources.getDouble(ComputingResourceFixtures.COMPUTE));
+        }
+    }
+
+    @Test
+    void onlyTheRequestedComputerCallbackRunsOnTheOwner() {
+        var owner = Thread.currentThread();
+        var callbacks = new ObjectArrayList<RecipeStage>();
+        var first = new ComputerInputRecipe(id("owner"), "v1", 1, List.of(), CallbackThread.OWNER, event -> {
+            assertSame(owner, Thread.currentThread());
+            callbacks.add(event.stage());
+        });
+        var second = new ComputerInputRecipe(id("async"), "v1", 1, List.of(), event -> {
+            assertNotSame(owner, Thread.currentThread());
+            callbacks.add(event.stage());
+        });
+        try (var fixture = new Fixture(2, List.of(), List.of(first, second), _ -> {})) {
+            assertTrue(fixture.network.refresh());
+            fixture.runInputRecipes();
+            assertEquals(List.of(RecipeStage.START, RecipeStage.TICK, RecipeStage.END,
+                RecipeStage.START, RecipeStage.TICK, RecipeStage.END), callbacks);
         }
     }
 
@@ -415,7 +441,10 @@ class ComputerControllerTest {
         }
 
         private void runInputRecipes() {
-            computer.components().tick(computer);
+            try (var scheduler = new TaskScheduler(Thread.currentThread(), 2, 2)) {
+                scheduler.register(computer);
+                scheduler.tick();
+            }
         }
 
         private void reload() {

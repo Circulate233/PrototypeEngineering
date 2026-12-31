@@ -19,7 +19,6 @@ import com.circulation.prototype_eng.api.network.resource.NetworkComputerCompone
 import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentRegistry;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
-import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.api.transaction.ReversibleTransaction;
@@ -129,11 +128,6 @@ public class ComputerController extends MachineInstance implements NetworkComput
     @Override
     public boolean requiresTick() {
         return !type().computerInputRecipes().isEmpty();
-    }
-
-    @Override
-    public ExecutionMode executionMode() {
-        return requiresTick() ? ExecutionMode.MAIN_THREAD : super.executionMode();
     }
 
     public long energyRequired() {

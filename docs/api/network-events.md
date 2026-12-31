@@ -33,7 +33,9 @@ NetworkDeviceEvents.register(event -> {
 
 注册时机为机器定义阶段。默认实现没有提供固定的节能设备或默认资源。
 
-纯输入配方的 `ComputerRecipeEvent` 另含 `computer`、`process`、`stage`，同样提供 `network` 和 `values`。它直接修改计算机候选资源，输入仍由普通配方事务支付。每个工作tick重建基础值，START、TICK、END成功阶段依次修改；失败只撤回本阶段修改。结果供下一服务器tick结算使用，不保存为永久加成，不提供默认产出方法。需要连续效果时在TICK回调修改，开始或完成效果在对应阶段修改。
+纯输入配方的 `ComputerRecipeEvent` 另含 `computer`、`process`、`stage`，同样提供 `network` 和 `values`。回调默认随计算机工作阶段异步执行。需要主线程时，Java 在 `ComputerInputRecipe` 的回调前传入 `CallbackThread.OWNER`，ZS 在 `create` 的回调前传入 `false`。线程选择只对该回调生效。
+
+回调直接修改计算机候选资源，输入由普通配方事务支付。每个工作 tick 重建基础值，START、TICK、END 成功阶段依次修改；失败只撤回本阶段修改。结果供下一服务器 tick 结算使用，不保存为永久加成。需要连续效果时在 TICK 回调修改，开始或完成效果在对应阶段修改。
 
 ```java
 var input = RecipeRequirements.RESOURCES.requirement(id("water"),
