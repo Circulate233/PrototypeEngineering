@@ -5,9 +5,11 @@ import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.MachineHatches;
 import com.circulation.prototype_eng.api.machine.event.MachineStructureUpdateEvent;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.RecipeScanSource;
 import com.circulation.prototype_eng.api.structure.StructureAssembly;
 import com.circulation.prototype_eng.api.structure.StructureCheckPolicy;
@@ -15,6 +17,7 @@ import com.circulation.prototype_eng.api.structure.StructureComponents;
 import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.localization.RecipeText;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
@@ -22,15 +25,13 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
- * Server-side machine boundaries migrated from PM. Attach once, after world attachment and before
- * scheduling. Restore all component NBT before load(RESTORED); register scheduling only after load
- * succeeds. The scheduler must join its workers before changing structure, unloading or saving.
- * The shared gate rejects overlap and publishes ownership transfers; it does not join workers,
- * validate PN permissions, provide world snapshots or perform planned compensation.
+ * Restore component NBT before load(RESTORED) and schedule only after load succeeds.
+ * The scheduler must join its workers before changing structure, unloading or saving.
  */
 public final class MachineLifecycle {
     private static final int IDLE = 0;
@@ -155,6 +156,36 @@ public final class MachineLifecycle {
 
     public MachineLifecycleHost host() {
         return host;
+    }
+
+    public MachineIdentity identity() {
+        return identity;
+    }
+
+    /** Total world time, shared by all recipe callbacks in this machine dispatch. */
+    public long recipeWorldTick() {
+        var execution = scheduledExecution;
+        if (execution != null && execution.worldTick != Long.MIN_VALUE) return execution.worldTick;
+        long tick = RecipeOwnerCalls.call(() -> {
+            host.requireServerThread();
+            return host.world().getTotalWorldTime();
+        });
+        if (execution != null) execution.worldTick = tick;
+        return tick;
+    }
+
+    public <T> T recipeSnapshot(EnvironmentSnapshot.Source<T> source, boolean probing) {
+        var execution = scheduledExecution;
+        if (execution != null) {
+            var value = execution.sample(source, probing);
+            if (value != null) return value;
+        }
+        var captured = RecipeOwnerCalls.call(() -> {
+            host.requireServerThread();
+            return Objects.requireNonNull(source.capture(this), "Missing recipe snapshot");
+        });
+        if (execution != null) execution.remember(source, captured, probing);
+        return captured;
     }
 
     public State state() {
@@ -804,6 +835,11 @@ public final class MachineLifecycle {
         private final ReferenceOpenHashSet<MachineWorkSlots> observedSlotIdentities = new ReferenceOpenHashSet<>();
         private final ReferenceOpenHashSet<MachineWorkSlots> completedDeferred = new ReferenceOpenHashSet<>();
         private final ReferenceOpenHashSet<RecipeScanner> dispatchedScanners = new ReferenceOpenHashSet<>();
+        private long worldTick;
+        private EnvironmentSnapshot.Source<?> sampleSource;
+        private Object sampleValue;
+        private boolean samplingProbe;
+        private Reference2ObjectOpenHashMap<EnvironmentSnapshot.Source<?>, Object> extraSamples;
         private boolean executing;
         private boolean finished;
         private boolean componentScope;
@@ -820,7 +856,28 @@ public final class MachineLifecycle {
 
         private ScheduledExecution(MachineLifecycle lifecycle, List<MachineWorkSlots> capturedSlots) {
             this.lifecycle = lifecycle;
+            worldTick = lifecycle.host.sampledWorldTick();
             observe(capturedSlots);
+        }
+
+        // A machine has one exclusive execution lane. Most machines request at most one snapshot type.
+        @SuppressWarnings("unchecked")
+        private <T> @Nullable T sample(EnvironmentSnapshot.Source<T> source, boolean probing) {
+            if (samplingProbe != probing) return null;
+            if (sampleSource == source) return (T) sampleValue;
+            return extraSamples == null ? null : (T) extraSamples.get(source);
+        }
+
+        private <T> void remember(EnvironmentSnapshot.Source<T> source, T value, boolean probing) {
+            if (sampleSource == null || samplingProbe != probing) {
+                if (extraSamples != null) extraSamples.clear();
+                samplingProbe = probing;
+                sampleSource = source;
+                sampleValue = value;
+            } else {
+                if (extraSamples == null) extraSamples = new Reference2ObjectOpenHashMap<>(2);
+                extraSamples.put(source, value);
+            }
         }
 
         private void observe(List<MachineWorkSlots> slots) {

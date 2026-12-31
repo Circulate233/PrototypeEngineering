@@ -84,33 +84,35 @@ public final class StorageFence {
     }
 
     // Transfer only the logical batch capability. Physical locks stay on their acquiring thread.
-    static <T> Supplier<T> borrowRecipeAccess(Supplier<T> action) {
+    static @Nullable Access captureRecipeAccess() {
         requireOutsideSourceWork();
         StorageContext.requireNoLocks();
         var access = CURRENT_ACCESS.get();
-        if (access == null) return action;
-        if (!access.budgetOwner) throw new IllegalStateException("Cannot transfer a physically locked storage scope");
-        return () -> {
-            requireOutsideAccess();
-            CURRENT_ACCESS.set(access);
-            Throwable primary = null;
-            try {
-                return action.get();
-            } catch (RuntimeException | Error failure) {
-                primary = failure;
-                throw failure;
-            } finally {
-                CURRENT_ACCESS.remove();
-                var locks = access.explicitLocks;
-                if (locks != null && !locks.isEmpty()) {
-                    for (var context : locks) context.finishExplicitAccess();
-                    locks.clear();
-                    var leak = new IllegalStateException("Recipe callback leaked a physical storage lock");
-                    if (primary == null) throw leak;
-                    primary.addSuppressed(leak);
-                }
+        if (access != null && !access.budgetOwner) throw new IllegalStateException("Cannot transfer a physically locked storage scope");
+        return access;
+    }
+
+    static <T> T withRecipeAccess(@Nullable Access access, Supplier<T> action) {
+        if (access == null) return action.get();
+        requireOutsideAccess();
+        CURRENT_ACCESS.set(access);
+        Throwable primary = null;
+        try {
+            return action.get();
+        } catch (RuntimeException | Error failure) {
+            primary = failure;
+            throw failure;
+        } finally {
+            CURRENT_ACCESS.remove();
+            var locks = access.explicitLocks;
+            if (locks != null && !locks.isEmpty()) {
+                for (var context : locks) context.finishExplicitAccess();
+                locks.clear();
+                var leak = new IllegalStateException("Recipe callback leaked a physical storage lock");
+                if (primary == null) throw leak;
+                primary.addSuppressed(leak);
             }
-        };
+        }
     }
 
     static boolean budgetOwnerAccess() {
@@ -585,9 +587,28 @@ public final class StorageFence {
             }
             return cancelled ? null : fence;
         }
+
+        /** A rejected claim has released its prefix. Only rollback may wait for the already reserved domains. */
+        StorageFence claimForRollback() {
+            fence.requireOwnerBoundary();
+            if (!done || !cancelled || !sorted) throw new IllegalStateException("Rollback requires a rejected storage claim");
+            var contexts = fence.contexts;
+            var replacement = new StorageFence(contexts.size());
+            replacement.contexts.addAll(contexts);
+            replacement.membership.addAll(contexts);
+            StorageContext.lockAll(contexts);
+            try {
+                for (int i = 0; i < contexts.size(); i++) contexts.get(i).setFence(replacement);
+                replacement.claimed = contexts.size();
+                PHASE.setRelease(replacement, ACTIVE);
+            } finally {
+                for (int i = contexts.size() - 1; i >= 0; i--) contexts.get(i).unlockDeferred();
+            }
+            return replacement;
+        }
     }
 
-    private static final class Access {
+    static final class Access {
         private final StorageFence fence;
         private final @Nullable StorageContext context;
         private final boolean budgetOwner;

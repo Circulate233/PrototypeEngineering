@@ -237,7 +237,6 @@ public final class NetworkRuntime implements AutoCloseable {
             boolean checkedPower = false;
             while (true) {
                 inputs = NetworkPlanner.capture(epoch, devices, contributions, teams);
-                external.bindOwners(inputs);
                 plan = NetworkPlanner.plan(inputs);
                 Registration unavailable = null;
                 for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
@@ -284,6 +283,7 @@ public final class NetworkRuntime implements AutoCloseable {
             }
             var admission = admitServices(inputs, plan, devices, captures, contributions, computerWork);
             plan = admission.plan();
+            external.bindOwners(inputs);
             for (var it = captures.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
                 var entry = it.next();
                 if (!entry.getKey().identity.unique() || !entry.getValue().current().getAsBoolean()) {
@@ -609,13 +609,26 @@ public final class NetworkRuntime implements AutoCloseable {
         if (!worker) ownerCheck.run();
         if (published != publication || publication.revision != identities.revision()) return false;
         try {
+            for (int i = 0; i < publication.splitChecks.size(); i++) {
+                if (!publication.splitChecks.get(i).getAsBoolean()) {
+                    PUBLISHED.compareAndSet(this, publication, null);
+                    return false;
+                }
+            }
+            boolean ownerValid = worker
+                ? !publication.needsOwner || RecipeOwnerCalls.call(() -> ownerProofs(publication, false))
+                : ownerProofs(publication, true);
+            if (!ownerValid) {
+                PUBLISHED.compareAndSet(this, publication, null);
+                return false;
+            }
             for (int i = 0; i < publication.concurrentCount; i++) {
                 if (!publication.proofs[i].getAsBoolean()) {
                     PUBLISHED.compareAndSet(this, publication, null);
                     return false;
                 }
             }
-            if (publication.needsOwner && !(worker ? RecipeOwnerCalls.call(() -> ownerProofs(publication)) : ownerProofs(publication))) {
+            if (worker && !participants.concurrentCurrent(publication.participants)) {
                 PUBLISHED.compareAndSet(this, publication, null);
                 return false;
             }
@@ -626,13 +639,12 @@ public final class NetworkRuntime implements AutoCloseable {
         return published == publication && publication.revision == identities.revision();
     }
 
-    private boolean ownerProofs(Publication publication) {
-        ownerCheck.run();
+    private boolean ownerProofs(Publication publication, boolean all) {
         if (published != publication) return false;
         for (int i = publication.proofs.length - 1; i >= publication.ownerStart; i--) {
             if (!publication.proofs[i].getAsBoolean() || published != publication) return false;
         }
-        return participants.current(publication.participants);
+        return participants.ownerCurrent(publication.participants, all);
     }
 
     /** Read-only version check. It may run concurrently, including while a recipe owns a storage fence. */
@@ -985,6 +997,7 @@ public final class NetworkRuntime implements AutoCloseable {
         final NetworkParticipants.CaptureSet participants;
         final ConcurrentHashMap<Registration, WorkPermit> permits = new ConcurrentHashMap<>();
         final BooleanSupplier[] proofs;
+        final List<ConcurrentProof> splitChecks;
         final int concurrentCount;
         final int ownerStart;
         final boolean needsOwner;
@@ -997,17 +1010,24 @@ public final class NetworkRuntime implements AutoCloseable {
             this.captures = captures;
             this.participants = participants;
             proofs = new BooleanSupplier[captures.size()];
+            List<ConcurrentProof> splitChecks = List.of();
             int front = 0, back = proofs.length;
             for (var capture : captures.values()) {
                 var proof = capture.current();
                 if (proof instanceof MachineNetworkDevice.AttachmentProof attached) proof = attached.supply();
+                if (proof instanceof MachineNetworkDevice.SplitProof split) {
+                    if (splitChecks.isEmpty()) splitChecks = new ObjectArrayList<>(2);
+                    splitChecks.add(split.concurrent());
+                    proof = split.owner();
+                }
                 if (proof == ConcurrentProof.FIXED) continue;
                 if (proof instanceof ConcurrentProof) proofs[front++] = proof;
                 else proofs[--back] = proof;
             }
+            this.splitChecks = splitChecks;
             concurrentCount = front;
             ownerStart = back;
-            needsOwner = back != proofs.length || participants.hasObservers();
+            needsOwner = back != proofs.length || participants.needsOwner();
         }
 
         @Override

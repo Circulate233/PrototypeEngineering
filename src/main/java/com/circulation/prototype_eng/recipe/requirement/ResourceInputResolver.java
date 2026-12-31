@@ -1,5 +1,6 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
+import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import ae2.api.stacks.GenericStack;
@@ -17,12 +18,14 @@ import com.circulation.prototype_eng.api.storage.StorageContext;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * PM's first satisfiable candidate selection, accounting for fixed and earlier group demands.
@@ -44,7 +47,8 @@ final class ResourceInputResolver {
         if (seen.isEmpty()) {
             return selected.reject(RecipeText.NoResourceInput.blocked(id));
         }
-        for (var fixed : planned.object2LongEntrySet()) {
+        for (var entries = Object2LongMaps.fastIterator(planned); entries.hasNext(); ) {
+            var fixed = entries.next();
             long missing = fixed.getLongValue() - available.getLong(fixed.getKey());
             if (missing > 0) {
                 return selected.reject(RecipeText.ResourcesMissing.blocked(id, Long.toString(missing)));
@@ -76,8 +80,13 @@ final class ResourceInputResolver {
 
     static void collectAvailable(List<? extends ResourceHatch> hatches, ReferenceOpenHashSet<StorageContext> seen,
                                  AEKey2LongMap available) {
-        for (int index2 = 0; index2 < hatches.size(); index2++) {
-            var hatch = hatches.get(index2);
+        collectAvailable(hatches, seen, available, null);
+    }
+
+    static void collectAvailable(List<? extends ResourceHatch> hatches, ReferenceOpenHashSet<StorageContext> seen,
+                                 AEKey2LongMap available, @Nullable Predicate<AEItemKey> itemFilter) {
+        for (int index = 0; index < hatches.size(); index++) {
+            var hatch = hatches.get(index);
             if (!hatch.isValid()) {
                 continue;
             }
@@ -85,12 +94,13 @@ final class ResourceInputResolver {
             if (storage == null || !storage.isValid() || !seen.add(storage.context())) {
                 continue;
             }
-            for (var entry : storage.snapshot().available().object2LongEntrySet()) {
+            for (var entries = Object2LongMaps.fastIterator(storage.snapshot().available()); entries.hasNext(); ) {
+                var entry = entries.next();
                 long amount = entry.getLongValue();
                 if (amount < 0) {
                     throw new IllegalStateException("Negative available resource balance");
                 }
-                if (amount == 0) {
+                if (amount == 0 || itemFilter != null && (!(entry.getKey() instanceof AEItemKey item) || !itemFilter.test(item))) {
                     continue;
                 }
                 long previous = available.getLong(entry.getKey());

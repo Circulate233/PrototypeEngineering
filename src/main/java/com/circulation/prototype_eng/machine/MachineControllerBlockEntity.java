@@ -118,6 +118,7 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
     private boolean changingState;
     private boolean controllerDestroyed;
     private boolean updated;
+    private boolean tickQueued;
     private long lastTick;
     private long displayGeneration;
     private long displaySequence;
@@ -312,6 +313,7 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         updated = true;
         lastTick = now;
         ServerTaskSchedulers.queueControllerDataDirty(world.getMinecraftServer(), this);
+        tickQueued = true;
         var machine = machine();
         if (controller == null || machine != null && machine.lifecycle().retired()) {
             if (!queuedLoad) {
@@ -331,11 +333,13 @@ public class MachineControllerBlockEntity extends AEBaseTile implements MachineC
         // The queued native save mark follows this tick's actual scheduler worker join.
     }
 
-    /**
-     * Native save eligibility only; this neither reads active components nor consumes their sync revisions.
-     */
+    long sampledWorldTick() {
+        return tickQueued && updated ? lastTick : Long.MIN_VALUE;
+    }
+
     public void markControllerDataDirty(boolean afterTick) {
         requireServer();
+        if (afterTick) tickQueued = false;
         if (afterTick && (!wantsLoad || !updated || lastTick != world.getTotalWorldTime())) return;
         if (isAttached()) markDirty();
     }

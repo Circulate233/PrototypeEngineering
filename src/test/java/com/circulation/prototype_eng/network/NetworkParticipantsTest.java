@@ -13,8 +13,10 @@ import com.circulation.prototype_eng.api.network.resource.ComputingResourceFixtu
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceModifier;
 import com.circulation.prototype_eng.api.network.resource.NetworkResourceType;
 import com.circulation.prototype_eng.api.network.resource.NetworkTeamBudget;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
+import com.circulation.prototype_eng.api.team.OwnerTeamResolver;
 import com.circulation.prototype_eng.api.team.OwnerTeamType;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
@@ -46,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -407,11 +410,80 @@ class NetworkParticipantsTest {
     }
 
 
-    private static final class Participant implements NetworkParticipant {
+    @Test
+    void participantAndTeamValidationOptIntoWorkerAccessIndependently() throws Exception {
+        for (boolean concurrentParticipant : new boolean[]{true, false}) {
+            for (boolean concurrentTeams : new boolean[]{true, false}) {
+                try (var fixture = new Fixture(concurrentParticipant, concurrentTeams)) {
+                    fixture.start(0);
+                    var permit = fixture.otherPermit();
+                    var worker = fixture.validateOnLane(permit, true);
+                    assertNotSame(fixture.ownerThread, worker);
+                    assertSame(concurrentParticipant ? worker : fixture.ownerThread, fixture.participant.stateThread);
+                    assertSame(concurrentParticipant ? worker : fixture.ownerThread, fixture.participant.proofThread);
+                    assertSame(concurrentTeams ? worker : fixture.ownerThread, fixture.resolverThread);
+                    fixture.otherTeam = true;
+                    fixture.validateOnLane(permit, false);
+                    assertNull(fixture.runtime.plan());
+                }
+            }
+        }
+    }
+
+    @Test
+    void mixedProofsKeepTheirOwnThreadAndResolveTheSharedOwnerOnlyOnce() throws Exception {
+        try (var fixture = new Fixture(true, false)) {
+            Participant ordinary = new Participant() {
+                private final UUID id = UUID.randomUUID();
+
+                @Override public UUID participantId() { return id; }
+            };
+            try (var registration = fixture.runtime.participants().register(ordinary)) {
+                fixture.start(0);
+                var permit = fixture.otherPermit();
+                fixture.teamQueries = 0;
+                var worker = fixture.validateOnLane(permit, true);
+                assertSame(fixture.ownerThread, ordinary.proofThread);
+                assertSame(worker, fixture.participant.proofThread);
+                assertEquals(1, fixture.teamQueries);
+                ordinary.proof = false;
+                fixture.validateOnLane(permit, false);
+                assertNull(fixture.runtime.plan());
+            }
+        }
+    }
+
+    @Test
+    void invalidConcurrentProofRevokesThePublicationAndInactiveParticipantsStillInvalidateOnActivation() throws Exception {
+        try (var fixture = new Fixture(true, true)) {
+            fixture.start(0);
+            var permit = fixture.otherPermit();
+            var reservation = Objects.requireNonNull(permit.reserve(WORK, ComputingResourceFixtures.COMPUTE, 2));
+            fixture.participant.proof = false;
+            fixture.validateOnLane(permit, false);
+            assertNull(fixture.runtime.plan());
+            reservation.rollback();
+            reservation.rollback();
+            assertEquals(10, permit.availableResources().getDouble(ComputingResourceFixtures.COMPUTE));
+            fixture.participant.state = NetworkParticipant.State.INACTIVE;
+            assertTrue(fixture.runtime.refresh());
+            var inactive = fixture.otherPermit();
+            fixture.participant.state = NetworkParticipant.State.ACTIVE;
+            fixture.validateOnLane(inactive, false);
+            assertNull(fixture.runtime.plan());
+        }
+    }
+
+    private static final class ConcurrentParticipant extends Participant implements NetworkParticipant.Concurrent {
+    }
+
+    private static class Participant implements NetworkParticipant {
         private final ObjectOpenHashSet<UUID> applied = new ObjectOpenHashSet<>();
-        private State state = State.ACTIVE;
+        private volatile State state = State.ACTIVE;
+        private volatile Thread stateThread;
+        private volatile Thread proofThread;
         private long version;
-        private boolean proof = true;
+        private volatile boolean proof = true;
         private Reference2DoubleMap<NetworkResourceType> cost = amounts(3, 1);
         private Cancellation cancellation = CANCELLED;
         private Cancellation resolution = UNKNOWN;
@@ -443,15 +515,17 @@ class NetworkParticipantsTest {
 
         @Override
         public State state() {
+            stateThread = Thread.currentThread();
             return state;
         }
 
         @Override
         public Capture capture(long tick, long epoch) {
             version++;
-            var snapshot = new Snapshot(EXTERNAL, EXTERNAL_OWNER, kind(), tick, epoch, version, amounts(8, 4),
+            var snapshot = new Snapshot(participantId(), ownerId(), kind(), tick, epoch, version, amounts(8, 4),
                 List.of(new WorkType(WORK, cost)), List.of(new MaterialSource(SOURCE, "external-source")));
             return new Capture(snapshot, () -> {
+                proofThread = Thread.currentThread();
                 if (proofFailure != null) throw proofFailure;
                 return proof;
             });
@@ -498,20 +572,30 @@ class NetworkParticipantsTest {
         private final NetworkRuntime runtime;
         private final NetworkRuntime.Registration center;
         private final NetworkRuntime.Registration other;
-        private Participant participant = new Participant();
+        private Participant participant;
         private NetworkParticipants.Registration registration;
         private NetworkResourceModifier modifier = NetworkResourceModifier.EMPTY;
-        private boolean otherTeam;
+        private volatile boolean otherTeam;
+        private volatile Thread resolverThread;
+        private int teamQueries;
         private RuntimeException ownerFailure;
 
         private Fixture() {
-            runtime = new NetworkRuntime(identities, this::resolve, this::requireOwner);
+            this(false, false);
+        }
+
+        private Fixture(boolean concurrentParticipant, boolean concurrentTeams) {
+            participant = concurrentParticipant ? new ConcurrentParticipant() : new Participant();
+            OwnerTeamResolver resolver = concurrentTeams ? (OwnerTeamResolver.Concurrent) this::resolve : this::resolve;
+            runtime = new NetworkRuntime(identities, resolver, this::requireOwner);
             center = device(1, NetworkDeviceRole.NETWORK_CENTER);
             other = device(2, NetworkDeviceRole.DEVICE);
             registration = runtime.participants().register(participant);
         }
 
         private OwnerTeamResolution resolve(UUID owner) {
+            resolverThread = Thread.currentThread();
+            if (owner.equals(EXTERNAL_OWNER)) teamQueries++;
             if (owner.equals(EXTERNAL_OWNER) && ownerFailure != null) throw ownerFailure;
             if (otherTeam && owner.equals(EXTERNAL_OWNER)) {
                 return OwnerTeamResolution.resolved(owner, "other", OwnerTeamType.SERVER, ObjectSet.of(owner), null);
@@ -533,8 +617,21 @@ class NetworkParticipantsTest {
                     supply.put(ComputingResourceFixtures.QUBIT, 2);
                 }
                 return new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(), role, 1, true,
-                    identity.loadOrder(), role == NetworkDeviceRole.NETWORK_CENTER ? 1 : 0, supply, modifier, 0, 0), () -> true);
+                    identity.loadOrder(), role == NetworkDeviceRole.NETWORK_CENTER ? 1 : 0, supply, modifier, 0, 0), NetworkRuntime.ConcurrentProof.FIXED);
             });
+        }
+
+        private Thread validateOnLane(NetworkRuntime.WorkPermit permit, boolean expected) throws Exception {
+            var calls = new RecipeOwnerCalls();
+            var task = new FutureTask<Void>(() -> {
+                calls.runLane(() -> assertEquals(expected, permit.authorized()));
+                return null;
+            });
+            var worker = Thread.ofVirtual().start(task);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+            task.get(1, TimeUnit.SECONDS);
+            return worker;
         }
 
         private void start(long tick) {

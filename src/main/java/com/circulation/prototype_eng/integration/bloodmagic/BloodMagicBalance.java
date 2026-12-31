@@ -17,7 +17,7 @@ final class BloodMagicBalance {
 
     @SuppressWarnings("ReturnOfInnerClass") // Settlement needs the token tied to this balance's shared holdings.
     @Nullable ResourceReservation reserve(Access access, double taken, double supplied, double floor, double ceiling) {
-        context.lock();
+        if (!context.tryRecipeLock()) return null;
         try {
             if (!access.valid() || !allowsChange(access.read(), taken, supplied, floor, ceiling, null)) return null;
             var token = new Token(access, taken, supplied, floor, ceiling);

@@ -3,10 +3,16 @@ package com.circulation.prototype_eng.integration.astralsorcery;
 import ae2.api.config.Actionable;
 import ae2.block.AEBaseBlockItem;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import com.circulation.prototype_eng.api.structure.StructureComponents;
@@ -48,7 +54,9 @@ import java.io.File;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,6 +74,72 @@ class StarlightHatchTest {
     private static StructureComponents.Binding<?> binding(MultithreadController machine, StarlightPort port, int x) {
         var scope = new StructureComponentProvider.Context(machine, new BlockPos(x, 0, 0), 1);
         return new StructureComponents.Binding<>(scope, port.createStructureComponents(scope).iterator().next());
+    }
+
+    @Test
+    void focusSharesTheWorldClockAndExpiresWithTheBinding(@TempDir Path save) throws Exception {
+        var owner = Thread.currentThread();
+        var world = new NetworkWorld(save);
+        var machine = new MultithreadController();
+        var id = new ResourceLocation("astral_test", "focus");
+        record Host(NetworkWorld world, MachineIdentity identity, Thread owner) implements MachineLifecycleHost {
+            @Override
+            public void requireServerThread() {
+                assertSame(owner, Thread.currentThread());
+            }
+
+            @Override
+            public long sampledWorldTick() {
+                requireServerThread();
+                return world.sampledTick;
+            }
+        }
+        var lifecycle = new MachineLifecycle(machine, new Host(world, new MachineIdentity(id, 0, BlockPos.ORIGIN), owner),
+            new MachineLifecycleRegistry());
+        lifecycle.load(MachineLifecycleEvent.LoadBoundary.FRESH);
+        var tile = new StarlightHatchTile.Input();
+        tile.setWorld(world);
+        var port = tile.starlightPort();
+        var key = "astralsorcery.constellation.aevitas";
+        var focus = StarlightRequirements.focus("aevitas");
+        var other = StarlightRequirements.focus("evorsio");
+        var process = new RecipeProcess(machine, new MachineRecipe(id, 1, List.of()), 1);
+        machine.components().put(StructureComponents.TYPE, new StructureComponents(List.of(binding(machine, port, 1))));
+        port.observeBeam(key);
+        world.setTotalWorldTime(20);
+        port.observeBeam("astralsorcery.constellation.evorsio");
+        int previousReads = world.clockReads;
+        var execution = Objects.requireNonNull(lifecycle.beginScheduled());
+        var calls = new RecipeOwnerCalls();
+        var scan = execution.delegateWorker(() -> {
+            assertSame(ProcessResult.SUCCESS, focus.check(process, 1));
+            assertSame(ProcessResult.SUCCESS, other.check(process, 1));
+        });
+        var task = CompletableFuture.runAsync(() -> calls.runLane(scan));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+        task.get(1, TimeUnit.SECONDS);
+        execution.finishWorker(scan);
+        assertEquals(previousReads + 1, world.clockReads);
+        assertTrue(execution.tryFinish());
+        world.setTotalWorldTime(21);
+        world.sampledTick = world.getTotalWorldTime();
+        previousReads = world.clockReads;
+        var next = Objects.requireNonNull(lifecycle.beginScheduled());
+        var check = next.delegateWorker(() -> {
+            assertInstanceOf(ProcessResult.Blocked.class, focus.check(process, 1));
+            assertSame(ProcessResult.SUCCESS, other.check(process, 1));
+        });
+        CompletableFuture.runAsync(() -> calls.runLane(check)).get(5, TimeUnit.SECONDS);
+        next.finishWorker(check);
+        assertTrue(next.tryFinish());
+        assertEquals(previousReads, world.clockReads);
+        port.unload();
+        port.load();
+        port.observeBeam(key);
+        assertInstanceOf(ProcessResult.Blocked.class, focus.check(process, 1));
+        machine.components().put(StructureComponents.TYPE, new StructureComponents(List.of(binding(machine, port, 1))));
+        assertSame(ProcessResult.SUCCESS, focus.check(process, 1));
     }
 
     @Test
@@ -265,6 +339,15 @@ class StarlightHatchTest {
     }
 
     private static final class NetworkWorld extends World {
+        private int clockReads;
+        private long sampledTick = Long.MIN_VALUE;
+
+        @Override
+        public long getTotalWorldTime() {
+            clockReads++;
+            return super.getTotalWorldTime();
+        }
+
         private NetworkWorld(Path save) {
             super(new SaveHandlerMP() {
                 @Override public @NotNull File getWorldDirectory() { return save.toFile(); }

@@ -5,17 +5,18 @@ import com.circulation.prototype_eng.Tags;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.component.AffinityKeyProvider;
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.StorageContext;
 import com.circulation.prototype_eng.api.structure.StructureComponentProvider;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
-import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
-import org.jetbrains.annotations.Nullable;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -41,7 +42,6 @@ public final class StarlightPort implements StructureComponentProvider {
     private final boolean output;
     @SuppressWarnings("unused") // Worker notifications and server ticks use DIRTY.
     private boolean dirty;
-    private @Nullable Object2LongOpenHashMap<String> beams;
     private volatile RecipePort storage;
     private String constellation = "";
 
@@ -78,7 +78,7 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     public String constellation() {
-        return output || hasFocus(constellation) ? constellation : "";
+        return output || !tile.isInvalid() && storage.focusedNow(constellation) ? constellation : "";
     }
 
     EnergyBuffer buffer() {
@@ -109,15 +109,8 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     void observeBeam(String name) {
-        if (beams == null) beams = new Object2LongOpenHashMap<>(1);
-        beams.put(name, tile.getWorld().getTotalWorldTime());
+        storage.observeBeam(name, tile.getWorld().getTotalWorldTime());
         recordConstellation(name);
-    }
-
-    boolean hasFocus(String name) {
-        if (output || beams == null || tile.isInvalid()) return false;
-        long received = beams.getOrDefault(name, Long.MIN_VALUE);
-        return received != Long.MIN_VALUE && tile.getWorld().getTotalWorldTime() - received <= 20;
     }
 
     void read(NBTTagCompound tag) {
@@ -129,7 +122,6 @@ public final class StarlightPort implements StructureComponentProvider {
     }
 
     void unload() {
-        beams = null;
         buffer().invalidate();
         flushChanges();
     }
@@ -150,11 +142,13 @@ public final class StarlightPort implements StructureComponentProvider {
 
     // A published structure binding keeps the same storage context until the next discovery.
     static final class RecipePort implements AffinityKeyProvider {
+        private static final Beam[] NO_BEAMS = {};
         private final StarlightPort port;
         private final EnergyBuffer buffer;
         private final Set<StorageContext> affinity;
         private final List<Entry<?>> entries = List.of(new Entry<>(TYPE, "starlight", this));
         private volatile long blockedRevision = -1;
+        private volatile Beam[] beams = NO_BEAMS;
 
         private RecipePort(StarlightPort port) {
             this.port = port;
@@ -175,8 +169,48 @@ public final class StarlightPort implements StructureComponentProvider {
             return port.output();
         }
 
-        boolean hasFocus(String name) {
-            return buffer.isValid() && port.hasFocus(name);
+        private void observeBeam(String name, long tick) {
+            var current = beams;
+            for (var beam : current) {
+                if (beam.name.equals(name)) {
+                    beam.received = tick;
+                    return;
+                }
+            }
+            var expanded = Arrays.copyOf(current, current.length + 1);
+            expanded[current.length] = new Beam(name, tick);
+            beams = expanded;
+        }
+
+        private boolean focusedNow(String name) {
+            for (var beam : beams) {
+                if (beam.name.equals(name)) return buffer.isValid() && beam.active(port.tile.getWorld().getTotalWorldTime());
+            }
+            return false;
+        }
+
+        boolean hasFocus(RecipeProcess process, String name) {
+            for (var beam : beams) {
+                if (!beam.name.equals(name) || !buffer.isValid()) continue;
+                var lifecycle = process.owner().lifecycle();
+                if (lifecycle == null) return RecipeOwnerCalls.call(() -> !port.tile.isInvalid() && focusedNow(name));
+                return beam.active(lifecycle.recipeWorldTick()) && buffer.isValid();
+            }
+            return false;
+        }
+
+        private static final class Beam {
+            private final String name;
+            private volatile long received;
+
+            private Beam(String name, long received) {
+                this.name = name;
+                this.received = received;
+            }
+
+            private boolean active(long now) {
+                return now - received <= 20;
+            }
         }
 
         private boolean transferBlocked() {

@@ -561,10 +561,15 @@ public final class RecipeProcess {
         if (probeEnvironment != null) return probeEnvironment;
         var lifecycle = owner.lifecycle();
         if (lifecycle == null) return null;
-        var captured = RecipeOwnerCalls.call(() -> EnvironmentSnapshot.capture(lifecycle.host()));
+        var captured = lifecycle.recipeSnapshot(EnvironmentSnapshot.WORLD, probing || activeProbe != null);
         if (session != null) session.environment = captured;
         else if (activeProbe != null) probeEnvironment = captured;
         return captured;
+    }
+
+    public <T> @Nullable T environment(EnvironmentSnapshot.Source<T> source) {
+        var lifecycle = owner.lifecycle();
+        return lifecycle == null ? null : lifecycle.recipeSnapshot(source, probing || activeProbe != null);
     }
 
     /**

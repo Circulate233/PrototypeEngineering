@@ -116,15 +116,18 @@ public final class RecipeRequirement<C> {
 
     private @Nullable RequirementPreparation capture(RecipeProcess process, RecipeStage stage) {
         var policy = threading(stage);
-        var binding = policy.requiresOwner(Step.PREPARE)
-            ? RecipeOwnerCalls.call(() -> type.system().prepare(process, this, stage))
-            : type.system().prepare(process, this, stage);
+        return policy.requiresOwner(Step.PREPARE) && RecipeOwnerCalls.onWorker()
+            ? RecipeOwnerCalls.call(() -> prepare(process, stage, policy)) : prepare(process, stage, policy);
+    }
+
+    private @Nullable RequirementPreparation prepare(RecipeProcess process, RecipeStage stage, RequirementThreading policy) {
+        var binding = type.system().prepare(process, this, stage);
         if (binding == null || policy == RequirementThreading.ASYNC) return binding;
         return new RequirementPreparation() {
             private final @Nullable RecipePureComputation computation = captureComputation();
 
             private @Nullable RecipePureComputation captureComputation() {
-                var kernel = policy.requiresOwner(Step.PREPARE) ? RecipeOwnerCalls.call(binding::computation) : binding.computation();
+                var kernel = binding.computation();
                 return kernel != null && policy.requiresOwner(Step.COMPUTE) ? new RecipePureComputation.OnOwner(kernel) : kernel;
             }
 

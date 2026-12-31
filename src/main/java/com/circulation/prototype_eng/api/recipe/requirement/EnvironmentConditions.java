@@ -6,10 +6,12 @@ import com.circulation.prototype_eng.localization.RecipeText;
 import it.unimi.dsi.fastutil.ints.IntImmutableList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 /**
@@ -33,11 +35,8 @@ public final class EnvironmentConditions {
 
     public static RecipeRequirement<RecipeCondition> height(ResourceLocation id, int minY, int maxY) {
         if (minY > maxY) throw new IllegalArgumentException("Minimum controller height exceeds maximum");
-        return condition(id, Kind.HEIGHT, reason(RecipeText.EnvironmentHeight, Integer.toString(minY), Integer.toString(maxY)),
-            snapshot -> {
-                int y = snapshot.position().getY();
-                return y >= minY && y <= maxY;
-            });
+        return location(id, Kind.HEIGHT, reason(RecipeText.EnvironmentHeight, Integer.toString(minY), Integer.toString(maxY)),
+            y -> y >= minY && y <= maxY);
     }
 
     /**
@@ -64,8 +63,7 @@ public final class EnvironmentConditions {
     public static RecipeRequirement<RecipeCondition> dimension(ResourceLocation id, int... dimensions) {
         requireChoices(dimensions.length, "dimension");
         var accepted = new IntOpenHashSet(dimensions);
-        return condition(id, Kind.DIMENSION, reason(RecipeText.EnvironmentDimension, Arrays.toString(dimensions)),
-            snapshot -> accepted.contains(snapshot.dimension()));
+        return location(id, Kind.DIMENSION, reason(RecipeText.EnvironmentDimension, Arrays.toString(dimensions)), accepted::contains);
     }
 
     public static RecipeRequirement<RecipeCondition> moonPhase(ResourceLocation id, int... phases) {
@@ -102,6 +100,12 @@ public final class EnvironmentConditions {
         return RecipeRequirements.CONDITION.requirement(id, new Declared(new Description(kind, reason, IntImmutableList.of()), matches));
     }
 
+    private static RecipeRequirement<RecipeCondition> location(ResourceLocation id, Kind kind, ProcessResult.Blocked reason,
+                                                              IntPredicate matches) {
+        return RecipeRequirements.CONDITION.requirement(id, new Declared(new Description(kind, reason, IntImmutableList.of()),
+            snapshot -> matches.test(kind == Kind.HEIGHT ? snapshot.position().getY() : snapshot.dimension()), matches));
+    }
+
     public enum Kind {BIOME, HEIGHT, TIME, DIMENSION, MOON_PHASE, CLEAR, RAIN, THUNDER}
 
     public enum Weather {CLEAR, RAIN, THUNDER}
@@ -112,10 +116,16 @@ public final class EnvironmentConditions {
     public static final class Declared implements RecipeCondition {
         private final Description description;
         private final Predicate<EnvironmentSnapshot> matches;
+        private final @Nullable IntPredicate location;
 
         private Declared(Description description, Predicate<EnvironmentSnapshot> matches) {
+            this(description, matches, null);
+        }
+
+        private Declared(Description description, Predicate<EnvironmentSnapshot> matches, @Nullable IntPredicate location) {
             this.description = description;
             this.matches = matches;
+            this.location = location;
         }
 
         public Description description() {
@@ -128,6 +138,13 @@ public final class EnvironmentConditions {
 
         @Override
         public ProcessResult check(RecipeProcess process, int parallelism) {
+            if (location != null) {
+                var lifecycle = process.owner().lifecycle();
+                if (lifecycle == null) return UNAVAILABLE;
+                var identity = lifecycle.identity();
+                int value = description.kind() == Kind.HEIGHT ? identity.controllerPos().getY() : identity.dimension();
+                return location.test(value) ? ProcessResult.SUCCESS : description.reason();
+            }
             var snapshot = process.environment();
             return snapshot == null ? UNAVAILABLE : check(snapshot);
         }

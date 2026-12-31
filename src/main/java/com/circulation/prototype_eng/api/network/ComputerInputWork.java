@@ -8,6 +8,7 @@ import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleListener;
 import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
 import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
+import com.circulation.prototype_eng.api.network.resource.NetworkComputerComponentInventory;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import net.minecraft.nbt.NBTTagCompound;
@@ -97,12 +98,20 @@ public final class ComputerInputWork implements MachineLifecycleListener {
         return processes[index];
     }
 
+    static NetworkComputerComponentInventory installedInventory(ComputerController computer) {
+        if (RecipeOwnerCalls.onWorker()) {
+            var published = computer.concurrentInstalledInventory();
+            if (published != null) return published;
+        }
+        return RecipeOwnerCalls.call(computer::installedInventory);
+    }
+
     private void tick() {
         if (!owner.canProcessRecipes()) return;
         var data = owner.networkDevice().networkData();
         if (lastTick == data.tick()) return;
         lastTick = data.tick();
-        var installed = RecipeOwnerCalls.call(((ComputerController) owner)::installedInventory);
+        var installed = installedInventory((ComputerController) owner);
         effects = new NetworkResourceState(installed.resourcesPerTick(), installed.requiredResources(), installed.concurrencyPerTick());
         for (int index = 0; index < recipes.size(); index++) {
             var process = processes[index];

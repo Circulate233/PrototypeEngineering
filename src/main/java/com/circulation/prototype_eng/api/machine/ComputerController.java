@@ -27,6 +27,7 @@ import it.unimi.dsi.fastutil.objects.Reference2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleOpenHashMap;
 import net.minecraft.util.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -97,6 +98,15 @@ public class ComputerController extends MachineInstance implements NetworkComput
 
     public NetworkComputerComponentInventory installedInventory() {
         return computerComponents().installed();
+    }
+
+    /**
+     * Called on the exclusive recipe lane. A subclass with a custom inventory may supply a current
+     * immutable snapshot here; null requests a fresh installedInventory() on the server thread.
+     */
+    public @Nullable NetworkComputerComponentInventory concurrentInstalledInventory() {
+        if (getClass() != ComputerController.class) return null;
+        return computerComponents().installedConcurrent();
     }
 
     public long concurrencyLimit() {

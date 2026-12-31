@@ -33,6 +33,11 @@ public interface MachineLifecycleHost {
 
     World world();
 
+    /** Called on the server at dispatch. Return the current tick's total world time or Long.MIN_VALUE if not sampled. */
+    default long sampledWorldTick() {
+        return Long.MIN_VALUE;
+    }
+
     /**
      * Stable world-object identity for registries; custom non-Forge hosts provide an equivalent token.
      */

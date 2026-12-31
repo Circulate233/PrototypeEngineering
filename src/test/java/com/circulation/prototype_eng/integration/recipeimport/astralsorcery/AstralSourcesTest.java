@@ -1,29 +1,54 @@
 package com.circulation.prototype_eng.integration.recipeimport.astralsorcery;
 
+import ae2.api.stacks.AEFluidKey;
 import ae2.api.stacks.AEItemKey;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.machine.MultithreadController;
+import com.circulation.prototype_eng.api.recipe.MachineRecipe;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import hellfirepvp.astralsorcery.common.base.LightOreTransmutations;
 import hellfirepvp.astralsorcery.common.base.WellLiquefaction;
+import hellfirepvp.astralsorcery.common.block.network.BlockCollectorCrystalBase.CollectorCrystalType;
+import hellfirepvp.astralsorcery.common.constellation.ConstellationBase;
+import hellfirepvp.astralsorcery.common.constellation.ConstellationRegistry;
 import hellfirepvp.astralsorcery.common.crafting.ItemHandle;
+import hellfirepvp.astralsorcery.common.crafting.altar.recipes.CapeAttunementRecipe;
 import hellfirepvp.astralsorcery.common.crafting.altar.recipes.CrystalToolRecipe;
 import hellfirepvp.astralsorcery.common.crafting.altar.recipes.DiscoveryRecipe;
 import hellfirepvp.astralsorcery.common.crafting.grindstone.GrindstoneRecipe;
 import hellfirepvp.astralsorcery.common.crafting.helper.ShapeMap;
 import hellfirepvp.astralsorcery.common.crafting.helper.ShapedRecipe;
 import hellfirepvp.astralsorcery.common.crafting.helper.ShapedRecipeSlot;
+import hellfirepvp.astralsorcery.common.crafting.infusion.recipes.InfusionRecipeChargeTool;
+import hellfirepvp.astralsorcery.common.item.block.ItemCollectorCrystal;
 import hellfirepvp.astralsorcery.common.item.crystal.CrystalProperties;
+import hellfirepvp.astralsorcery.common.item.crystal.ItemTunedRockCrystal;
+import hellfirepvp.astralsorcery.common.item.crystal.ToolCrystalProperties;
+import hellfirepvp.astralsorcery.common.item.crystal.base.ItemTunedCrystalBase;
+import hellfirepvp.astralsorcery.common.item.tool.ChargedCrystalToolBase;
+import hellfirepvp.astralsorcery.common.item.tool.ItemChargedCrystalPickaxe;
+import hellfirepvp.astralsorcery.common.item.tool.ItemCrystalPickaxe;
+import hellfirepvp.astralsorcery.common.item.tool.ItemCrystalSword;
+import hellfirepvp.astralsorcery.common.item.tool.ItemCrystalToolBase;
+import hellfirepvp.astralsorcery.common.item.wearable.ItemCape;
+import hellfirepvp.astralsorcery.common.lib.ItemsAS;
+import hellfirepvp.astralsorcery.common.registry.RegistryItems;
 import hellfirepvp.astralsorcery.common.tile.TileAltar;
+import hellfirepvp.astralsorcery.common.tile.TileStarlightInfuser;
+import hellfirepvp.astralsorcery.common.util.nbt.NBTHelper;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.oredict.OreDictionary;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -32,11 +57,13 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -120,26 +147,181 @@ class AstralSourcesTest {
     }
 
     @Test
-    void lightwellUsesTheNativeCatalystAndConsumesItWhenShatterIsCertain() {
-        var catalyst = new ItemStack(Items.SNOWBALL);
-        var fluid = FluidRegistry.WATER;
-        WellLiquefaction.registerLiquefaction(catalyst, fluid, 2F, 0, Color.WHITE);
+    void workerChargingMatchesTheInfuserForOrdinaryAndPreviouslyChargedTools() {
+        var previous = RegistryItems.crystalToolMaterial;
+        try {
+            RegistryItems.crystalToolMaterial = Item.ToolMaterial.DIAMOND;
+            assertNativeCharging();
+        } finally {
+            RegistryItems.crystalToolMaterial = previous;
+        }
+    }
+
+    private static void assertNativeCharging() {
+        var inert = new ItemCrystalPickaxe();
+        var charged = new ItemChargedCrystalPickaxe() {
+            @Override public @NotNull Item getInertVariant() { return inert; }
+        };
+        var source = new InfusionRecipeChargeTool(charged);
+        var infuser = new TileStarlightInfuser();
+        var preview = source.getOutputForMatching();
+        var original = preview.copy();
+        var properties = new ToolCrystalProperties(350, 60, 45, 5, 800);
+        var pickaxe = new ItemStack(inert);
+        var sword = new ItemStack(new ItemCrystalSword());
+        var recharged = new ItemStack(charged);
+        ItemCrystalToolBase.setToolProperties(pickaxe, properties);
+        ItemCrystalSword.setToolProperties(sword, properties);
+        ChargedCrystalToolBase.applyToolProperties(recharged, properties);
+        NBTHelper.getPersistentData(recharged).setInteger("chCount", 77);
+        for (var input : List.of(pickaxe, sword, recharged)) {
+            input.setStackDisplayName("custom crystal tool");
+            infuser.setStack(input.copy());
+            var expected = source.getOutput(infuser);
+            var result = CompletableFuture.supplyAsync(() -> AstralSources.chargeTool(preview, input.copy())).join();
+            assertTrue(ItemStack.areItemStacksEqual(expected, result));
+        }
+        assertTrue(ItemStack.areItemStacksEqual(original, preview));
+    }
+
+    @Test
+    void lensesTransferCrystalPropertiesAndOnlyBasicLensesScaleWithSize() {
+        var small = new CrystalProperties(50, 25, 30, 0, 0);
+        var large = new CrystalProperties(240, 60, 75, 0, 0);
+        var smallCrystal = new ItemStack(Items.DIAMOND);
+        var largeCrystal = new ItemStack(Items.DIAMOND);
+        CrystalProperties.applyCrystalProperties(smallCrystal, small);
+        CrystalProperties.applyCrystalProperties(largeCrystal, large);
+
+        var smallLens = AstralSources.lensOutput(new ItemStack(Items.GLASS_BOTTLE), smallCrystal, true);
+        var largeLens = AstralSources.lensOutput(new ItemStack(Items.GLASS_BOTTLE), largeCrystal, true);
+        var prism = AstralSources.lensOutput(new ItemStack(Items.GLASS_BOTTLE), largeCrystal, false);
+
+        assertEquals(small, CrystalProperties.getCrystalProperties(smallLens));
+        assertEquals(large, CrystalProperties.getCrystalProperties(largeLens));
+        assertEquals(large, CrystalProperties.getCrystalProperties(prism));
+        assertEquals(smallLens.getCount(), prism.getCount());
+        assertTrue(largeLens.getCount() > prism.getCount());
+    }
+
+    @Test
+    void capeUsesTheNativeProductConstellationAndPreservesTheConsumedCape() throws ReflectiveOperationException {
+        var constellation = new ConstellationBase.Weak("pe_test_cape");
+        var weak = constellationList("weakConstellations");
+        var all = constellationList("generalConstellationList");
+        var previousMaterial = RegistryItems.imbuedLeatherMaterial;
+        var previousCape = ItemsAS.armorImbuedCape;
+        ConstellationRegistry.registerConstellation(constellation);
+        try {
+            RegistryItems.imbuedLeatherMaterial = ItemArmor.ArmorMaterial.LEATHER;
+            var cape = new ItemCape();
+            ItemsAS.armorImbuedCape = cape;
+            var shape = ShapedRecipe.Builder.newShapedRecipe("astral_test:cape", cape)
+                .addPart(cape, ShapedRecipeSlot.CENTER).unregisteredAccessibleShapedRecipe();
+            var source = new CapeAttunementRecipe(constellation, shape);
+            source.setRequiredConstellation(new ConstellationBase.Weak("pe_test_sky"));
+            var recipe = AstralSources.altarRecipe(ID, source, false).build();
+            var input = new ItemStack(cape).setStackDisplayName("Moonlight");
+            var outputs = new ArrayList<>(List.of(new GenericStack(item(source.getOutputForMatching()), 1)));
+            var process = new RecipeProcess(new MultithreadController(), recipe, 1);
+            CompletableFuture.runAsync(() -> recipe.resultEvents().getFirst().prepare(process,
+                List.of(new GenericStack(item(input), 1)), outputs)).join();
+            var product = assertInstanceOf(AEItemKey.class, outputs.getFirst().what()).toStack(1);
+            assertEquals(input.getDisplayName(), product.getDisplayName());
+            assertSame(constellation, ItemCape.getAttunedConstellation(product));
+        } finally {
+            ItemsAS.armorImbuedCape = previousCape;
+            RegistryItems.imbuedLeatherMaterial = previousMaterial;
+            weak.remove(constellation);
+            all.remove(constellation);
+        }
+    }
+
+    @Test
+    void collectorCrystalRequiresTuningAndCopiesTheConsumedCrystalsData() throws ReflectiveOperationException {
+        var constellation = new ConstellationBase.Weak("pe_test_collector");
+        var trait = new ConstellationBase.Minor("pe_test_collector_trait");
+        var weak = constellationList("weakConstellations");
+        var minor = constellationList("minorConstellations");
+        var all = constellationList("generalConstellationList");
+        ConstellationRegistry.registerConstellation(constellation);
+        ConstellationRegistry.registerConstellation(trait);
+        try {
+            var crystal = new ItemStack(new ItemTunedRockCrystal());
+            var properties = CrystalProperties.getMaxRockProperties();
+            CrystalProperties.applyCrystalProperties(crystal, properties);
+            var template = new ItemStack(Items.QUARTZ);
+            var type = CollectorCrystalType.CELESTIAL_CRYSTAL;
+            assertTrue(AstralSources.collectorOutput(template.copy(), crystal, type).isEmpty());
+
+            ItemTunedCrystalBase.applyMainConstellation(crystal, constellation);
+            ItemTunedCrystalBase.applyTrait(crystal, trait);
+            var result = AstralSources.collectorOutput(template.copy(), crystal, type);
+            assertSame(template.getItem(), result.getItem());
+            assertSame(constellation, ItemCollectorCrystal.getConstellation(result));
+            assertSame(trait, ItemCollectorCrystal.getTrait(result));
+            assertSame(type, ItemCollectorCrystal.getType(result));
+            assertEquals(properties, CrystalProperties.getCrystalProperties(result));
+        } finally {
+            weak.remove(constellation);
+            minor.remove(trait);
+            all.remove(constellation);
+            all.remove(trait);
+        }
+    }
+
+    private static List<?> constellationList(String name) throws ReflectiveOperationException {
+        var field = ConstellationRegistry.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return (List<?>) field.get(null);
+    }
+
+    @Test
+    void lightwellUsesTheEffectiveNativeEntryAndRetainsItsMatcherAfterAnotherImport() {
+        var catalyst = new ItemStack(Items.COAL, 1, 1);
+        var scriptedCatalyst = catalyst.copy();
+        var scripted = new WellLiquefaction.LiquefactionEntry(scriptedCatalyst, FluidRegistry.LAVA, 4F, 0, Color.WHITE);
+        WellLiquefaction.registerLiquefaction(catalyst, FluidRegistry.WATER, 2F, 0, Color.WHITE);
+        WellLiquefaction.mtLiquefactions.put(scriptedCatalyst, scripted);
         try {
             var entry = Objects.requireNonNull(WellLiquefaction.getLiquefactionEntry(catalyst));
-            var draft = AstralSources.lightwellRecipe(ID, entry);
-            var materials = assertInstanceOf(ResourceRequirement.class, draft.requirements().stream()
-                .filter(requirement -> requirement.type() == RecipeRequirements.RESOURCES).findFirst().orElseThrow().payload());
-            var input = item(catalyst);
-            assertTrue(materials.dynamicInputs().getFirst().matcher().matches(input, null));
-            assertFalse(materials.dynamicInputs().getFirst().matcher().matches(item(new ItemStack(Blocks.ICE)), null));
-            assertEquals(1, materials.outputs().size());
-            var recipe = draft.build();
-            var outputs = new ArrayList<>(materials.outputs());
-            recipe.resultEvents().getFirst().prepare(new RecipeProcess(new MultithreadController(), recipe, 1),
-                List.of(new GenericStack(input, 1)), outputs);
-            assertEquals(List.of(new GenericStack(materials.outputs().getFirst().what(), (long) entry.productionMultiplier)), outputs);
+            var firstSources = AstralSources.lightwellSources();
+            assertTrue(firstSources.contains(entry));
+            assertFalse(firstSources.contains(scripted));
+            var oldRecipe = AstralSources.lightwellRecipe(ID, entry).build();
+
+            assertSame(entry, WellLiquefaction.tryRemoveLiquefaction(catalyst, FluidRegistry.WATER));
+            assertSame(scripted, WellLiquefaction.getLiquefactionEntry(catalyst));
+            var nextSources = AstralSources.lightwellSources();
+            assertFalse(nextSources.contains(entry));
+            assertTrue(nextSources.contains(scripted));
+            var newRecipe = AstralSources.lightwellRecipe(ID, scripted).build();
+
+            var tagged = new ItemStack(Items.COAL, 8, 1);
+            tagged.setStackDisplayName("lightwell catalyst");
+            var input = item(tagged);
+            CompletableFuture.runAsync(() -> {
+                assertLightwellResult(oldRecipe, entry, input);
+                assertLightwellResult(newRecipe, scripted, input);
+            }).join();
         } finally {
-            WellLiquefaction.tryRemoveLiquefaction(catalyst, fluid);
+            WellLiquefaction.mtLiquefactions.remove(scriptedCatalyst);
+            WellLiquefaction.tryRemoveLiquefaction(catalyst, FluidRegistry.WATER);
         }
+    }
+
+    private static void assertLightwellResult(MachineRecipe recipe, WellLiquefaction.LiquefactionEntry source, AEItemKey input) {
+        var materials = assertInstanceOf(ResourceRequirement.class,
+            recipe.requirements().get(RecipeRequirements.RESOURCES).getFirst().payload());
+        var matcher = materials.dynamicInputs().getFirst().matcher();
+        assertTrue(matcher.matches(input, null));
+        assertFalse(matcher.matches(item(new ItemStack(Items.COAL, 1, 0)), null));
+        assertFalse(matcher.matches(item(new ItemStack(Items.COAL, 1, OreDictionary.WILDCARD_VALUE)), null));
+        assertFalse(matcher.matches(item(new ItemStack(Blocks.ICE, 1, 1)), null));
+        var outputs = new ArrayList<>(materials.outputs());
+        recipe.resultEvents().getFirst().prepare(new RecipeProcess(new MultithreadController(), recipe, 1),
+            List.of(new GenericStack(input, 1)), outputs);
+        var fluid = Objects.requireNonNull(AEFluidKey.of(new FluidStack(source.producing, 1)));
+        assertEquals(List.of(new GenericStack(fluid, (long) source.productionMultiplier)), outputs);
     }
 }

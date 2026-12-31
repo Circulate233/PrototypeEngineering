@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.api.structure;
 
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
+import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
@@ -16,6 +17,14 @@ public interface MachineStructureHost extends MachineLifecycleHost, StructureRea
      * Null when the exact controller/world is no longer loaded and present or permission is revoked.
      */
     @Nullable StructureConfiguration structureConfiguration();
+
+    /**
+     * Called on the server. The returned check may read only safely published data and must reject
+     * stale configurations, unloaded controllers and revoked permissions. Null keeps the live server check.
+     */
+    default NetworkRuntime.@Nullable ConcurrentProof networkStructureProof(StructureConfiguration captured) {
+        return null;
+    }
 
     /**
      * Current public contracts at a loaded position. Keep provider and capability object identities

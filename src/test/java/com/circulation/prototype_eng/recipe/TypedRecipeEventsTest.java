@@ -28,7 +28,9 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.storage.HatchMode;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.localization.RecipeText;
 import com.circulation.prototype_eng.storage.BufferedResourceHatch;
@@ -43,6 +45,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,6 +71,42 @@ class TypedRecipeEventsTest {
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation("typed_event", path);
+    }
+
+    @Test
+    void batchedRollbackRetainsEveryFailureAndResumesTheWorkerCleanup() throws Exception {
+        var owner = Thread.currentThread();
+        var calls = new RecipeOwnerCalls();
+        var process = new RecipeProcess(new MachineInstance(), new RecipeBuilder(id("rollback"), 1).build(), 0);
+        var event = new RecipeStartEvent(process, RecipeEvent.Phase.PRE);
+        var first = new IllegalStateException("first");
+        var second = new AssertionError("second");
+        var cleaned = new AtomicBoolean();
+        record Step(Runnable action) implements RequirementTransaction {
+            @Override public ProcessResult result() { return ProcessResult.SUCCESS; }
+            @Override public void commit() { throw new AssertionError("Unexpected commit"); }
+            @Override public void rollback() { action.run(); }
+        }
+        event.addTransaction(CallbackThread.ASYNC, new Step(() -> {
+            assertTrue(RecipeOwnerCalls.onWorkerFor(owner));
+            cleaned.set(true);
+        }));
+        event.addTransaction(CallbackThread.OWNER, new Step(() -> {
+            assertSame(owner, Thread.currentThread());
+            throw second;
+        }));
+        event.addTransaction(CallbackThread.OWNER, new Step(() -> {
+            assertSame(owner, Thread.currentThread());
+            throw first;
+        }));
+        var task = new FutureTask<>(() -> calls.runLane(() ->
+            assertSame(first, assertThrows(IllegalStateException.class, event::rollback))), null);
+        Thread.startVirtualThread(task);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+        task.get(5, TimeUnit.SECONDS);
+        assertTrue(cleaned.get());
+        assertEquals(List.of(second), List.of(first.getSuppressed()));
     }
 
     @Test

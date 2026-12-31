@@ -12,9 +12,9 @@ import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
 import com.circulation.prototype_eng.api.recipe.probability.WeightedSampling.Weighted;
 import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.recipe.requirement.FuzzyInputGroup;
 import com.circulation.prototype_eng.api.recipe.requirement.RandomOutputPool;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class BotaniaFlowerSources {
+    private static final EnvironmentSnapshot.Source<Boolean> NETHER = lifecycle -> lifecycle.host().world().provider.isNether();
     private static final int MARIMORPHOSIS_MANA = 12;
     private static final int MARIMORPHOSIS_TICKS = 2;
     private static final BiomeDictionary.Type[] STONE_BIOMES = {
@@ -84,13 +85,11 @@ public final class BotaniaFlowerSources {
             var error = ProcessResult.blocked(new TextComponentTranslation(RecipeText.EnvironmentDimension.getTranslationKey(),
                 new TextComponentTranslation("advancements.nether.root.title")));
             recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "nether"),
-                RecipeCondition.onOwner((process, _) -> {
-                    var lifecycle = process.owner().lifecycle();
-                    if (lifecycle == null) return RecipeText.EnvironmentUnavailable.blocked();
-                    var host = lifecycle.host();
-                    host.requireServerThread();
-                    return host.world().provider.isNether() ? ProcessResult.SUCCESS : error;
-                })));
+                (process, _) -> {
+                    var inNether = process.environment(NETHER);
+                    if (inNether == null) return RecipeText.EnvironmentUnavailable.blocked();
+                    return inNether ? ProcessResult.SUCCESS : error;
+                }));
         }
         if (callback != null) {
             var metadata = new NBTTagCompound();

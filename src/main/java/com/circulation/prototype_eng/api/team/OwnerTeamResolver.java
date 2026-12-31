@@ -10,6 +10,14 @@ import java.util.UUID;
 @FunctionalInterface
 public interface OwnerTeamResolver {
     /**
+     * Permits a worker to revalidate membership through resolve(). Read only atomically published
+     * immutable team data. Implementations that query the live server must not opt in.
+     */
+    @FunctionalInterface
+    interface Concurrent extends OwnerTeamResolver {
+    }
+
+    /**
      * Queries persistent player state, including owners who are currently offline.
      * A batch must cover every requested owner and return consistent completed membership sets.
      */

@@ -170,6 +170,20 @@ public final class StorageContext {
         if (StorageFence.hasAccess()) {
             return false;
         }
+        return tryUnfencedLock();
+    }
+
+    /** A recipe callback must not wait on a different lane's fence while that lane waits for the server. */
+    public boolean tryRecipeLock() {
+        if (!StorageFence.hasAccess()) return tryUnfencedLock();
+        StorageFence.checkAccess(this, fence());
+        if (!lock.tryLock()) return false;
+        HELD_LOCKS.get().count++;
+        StorageFence.acquiredExplicitLock(this);
+        return true;
+    }
+
+    private boolean tryUnfencedLock() {
         if (!lock.tryLock()) {
             return false;
         }

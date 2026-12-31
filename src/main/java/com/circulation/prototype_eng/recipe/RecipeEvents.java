@@ -1,9 +1,10 @@
 package com.circulation.prototype_eng.recipe;
 
-import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.PrototypeEngineering;
+import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCheckEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import com.circulation.prototype_eng.api.recipe.event.RecipeFailureEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeFinishEvent;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
@@ -40,10 +41,7 @@ public final class RecipeEvents {
         try {
             var type = event.machine().type();
             if (type != null) type.dispatchEvent(event);
-            for (var binding : event.process().recipe().events()) {
-                if (event.propagationStopped()) break;
-                binding.accept(event);
-            }
+            RecipeEventBinding.dispatch(event.process().recipe().events(), event);
             return event;
         } catch (RuntimeException | Error failure) {
             try {
@@ -112,7 +110,7 @@ public final class RecipeEvents {
         try {
             var type = event.machine().type();
             if (type != null) type.dispatchEvent(event);
-            for (var binding : event.process().recipe().events()) binding.accept(event);
+            RecipeEventBinding.dispatch(event.process().recipe().events(), event);
         } catch (RuntimeException | Error failure) {
             PrototypeEngineering.LOGGER.error("Recipe output event failed for {}", event.process().recipe().id(), failure);
             throw failure;

@@ -1,6 +1,7 @@
 package com.circulation.prototype_eng.network;
 
 import ae2.api.config.Actionable;
+import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.api.component.ComponentType;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.MachineType;
@@ -32,11 +33,20 @@ import com.circulation.prototype_eng.api.recipe.scanning.RecipeCatalog;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanning;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
+import com.circulation.prototype_eng.api.structure.MachineStructureHost;
+import com.circulation.prototype_eng.api.structure.StructureBounds;
+import com.circulation.prototype_eng.api.structure.StructureConfiguration;
+import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
+import com.circulation.prototype_eng.api.structure.StructurePattern;
+import com.circulation.prototype_eng.api.structure.StructureQuery;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolution;
 import com.circulation.prototype_eng.api.team.OwnerTeamResolutionStatus;
 import com.circulation.prototype_eng.api.team.OwnerTeamType;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.localization.GuiText;
+import com.circulation.prototype_eng.structure.TemplateStructure;
+import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectSets;
 import it.unimi.dsi.fastutil.objects.Reference2DoubleMaps;
@@ -50,6 +60,10 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,6 +79,87 @@ class MachineNetworkDeviceTest {
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation("network_device_test", path);
+    }
+
+    @Test
+    void structureAndSupplyProofsKeepTheirOwnThreadsAndRevokeOldPermits() throws Exception {
+        for (boolean bindingAsync : List.of(false, true)) {
+            for (boolean supplyAsync : List.of(false, true)) {
+                try (var fixture = new Fixture()) {
+                    var host = new StructureHost(bindingAsync);
+                    var supplyThread = new AtomicReference<Thread>();
+                    BooleanSupplier supply = () -> {
+                        supplyThread.set(Thread.currentThread());
+                        return true;
+                    };
+                    var device = MachineNetworkDevice.capturedComponent(id("custom_device"), fixture.ownershipType,
+                        (_, identity) -> new NetworkRuntime.Capture(new NetworkDeviceSnapshot(identity.identity(),
+                            NetworkDeviceRole.NETWORK_CENTER, 1, true, identity.loadOrder(), Reference2DoubleMaps.emptyMap(),
+                            NetworkResourceModifier.EMPTY, 0, 0), supplyAsync ? (NetworkRuntime.ConcurrentProof) supply::getAsBoolean : supply),
+                        _ -> fixture.network);
+                    var type = MachineType.builder(id("machine"), GuiText.ResourceStorage, id("structure"))
+                        .component(fixture.ownershipType).component(device).build();
+                    var assembly = MachineAssembly.builder(type, "v1").component(fixture.ownershipType, MachineOwnership.CODEC)
+                        .recreated(device).build();
+                    var machine = fixture.attach(assembly.create(host, new MachineLifecycleRegistry()), 50);
+                    assertTrue(fixture.network.refresh());
+                    var attachment = Objects.requireNonNull(machine.owner.components().get(device));
+                    var permit = Objects.requireNonNull(attachment.workPermit());
+                    supplyThread.set(null);
+                    host.proofThread = null;
+                    var calls = new RecipeOwnerCalls();
+                    var task = new FutureTask<>(() -> calls.runLane(() -> assertTrue(permit.authorized())), null);
+                    var worker = Thread.startVirtualThread(task);
+                    if (!bindingAsync || !supplyAsync) {
+                        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                        while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+                    }
+                    task.get(5, TimeUnit.SECONDS);
+                    assertSame(bindingAsync ? worker : Thread.currentThread(), host.proofThread);
+                    assertSame(supplyAsync ? worker : Thread.currentThread(), supplyThread.get());
+                    host.configuration = new StructureConfiguration(host.configuration.definition(), BlockOrientation.NORTH_UP);
+                    assertFalse(permit.authorized());
+                    assertNull(attachment.workPermit());
+                }
+            }
+        }
+    }
+
+    private static final class StructureHost implements MachineStructureHost {
+        private final Thread owner = Thread.currentThread();
+        private final boolean concurrent;
+        private volatile Thread proofThread;
+        private volatile StructureConfiguration configuration = new StructureConfiguration(
+            new TemplateStructure(id("structure"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN, false,
+                new StructurePattern(new BlockPos2ObjectMap<>()), List.of(), List.of()), BlockOrientation.NORTH_UP);
+
+        StructureHost(boolean concurrent) {
+            this.concurrent = concurrent;
+        }
+
+        @Override public MachineIdentity identity() { return new MachineIdentity(id("machine"), 0, BlockPos.ORIGIN); }
+        @Override public Object worldIdentity() { return this; }
+        @Override public World world() { throw new AssertionError("Unexpected world read"); }
+        @Override public UUID placementPlayer() { return OWNER; }
+        @Override public void requireServerThread() { assertSame(owner, Thread.currentThread()); }
+        @Override public boolean isAreaLoaded(StructureBounds bounds) { throw new AssertionError("Unexpected area query"); }
+        @Override public <T> T read(StructureQuery<T> query, BlockPos position) { throw new AssertionError("Unexpected block read"); }
+        @Override public StructureHatchBinding hatchesAt(BlockPos position) { throw new AssertionError("Unexpected hatch query"); }
+
+        @Override public StructureConfiguration structureConfiguration() {
+            requireServerThread();
+            proofThread = Thread.currentThread();
+            return configuration;
+        }
+
+        @Override public NetworkRuntime.@Nullable ConcurrentProof networkStructureProof(StructureConfiguration captured) {
+            requireServerThread();
+            if (!concurrent) return null;
+            return () -> {
+                proofThread = Thread.currentThread();
+                return configuration == captured;
+            };
+        }
     }
 
     @Test

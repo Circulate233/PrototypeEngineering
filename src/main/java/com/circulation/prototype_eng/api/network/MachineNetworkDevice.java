@@ -175,16 +175,37 @@ public final class MachineNetworkDevice implements MachineLifecycleListener {
         boolean formed = lifecycle.formed();
         var captured = source.apply(owner, identity);
         var snapshot = captured.snapshot();
-        BooleanSupplier physical = () -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed
-            && (structureHost == null || structureHost.structureConfiguration() == configuration);
         var supply = captured.current();
         BooleanSupplier current;
-        if (structureHost instanceof ControllerLifecycleHost nativeHost && nativeHost.nativeNetworkProof())
-            current = new AttachmentProof(physical, supply);
-        else if (structureHost == null && supply instanceof NetworkRuntime.ConcurrentProof)
-            current = (NetworkRuntime.ConcurrentProof) () -> physical.getAsBoolean() && supply.getAsBoolean();
-        else current = () -> physical.getAsBoolean() && supply.getAsBoolean();
+        if (structureHost instanceof ControllerLifecycleHost nativeHost && nativeHost.nativeNetworkProof()) {
+            current = new AttachmentProof(() -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed
+                && structureHost.structureConfiguration() == configuration, supply);
+        } else {
+            var binding = structureHost == null ? NetworkRuntime.ConcurrentProof.FIXED : structureHost.networkStructureProof(configuration);
+            BooleanSupplier physical = binding == null
+                ? () -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed && structureHost.structureConfiguration() == configuration
+                : (NetworkRuntime.ConcurrentProof) () -> lifecycle.schedulingAllowed() && lifecycle.formed() == formed && binding.getAsBoolean();
+            current = combine(physical, supply);
+        }
         return new NetworkRuntime.Capture(snapshot, current, captured.centerPower(), captured.computerWork());
+    }
+
+    private static BooleanSupplier combine(BooleanSupplier physical, BooleanSupplier supply) {
+        if (supply == NetworkRuntime.ConcurrentProof.FIXED) return physical;
+        if (physical instanceof NetworkRuntime.ConcurrentProof binding) {
+            if (supply instanceof NetworkRuntime.ConcurrentProof)
+                return (NetworkRuntime.ConcurrentProof) () -> binding.getAsBoolean() && supply.getAsBoolean();
+            return new SplitProof(supply, binding);
+        }
+        if (supply instanceof NetworkRuntime.ConcurrentProof concurrent) return new SplitProof(physical, concurrent);
+        return () -> physical.getAsBoolean() && supply.getAsBoolean();
+    }
+
+    record SplitProof(BooleanSupplier owner, NetworkRuntime.ConcurrentProof concurrent) implements BooleanSupplier {
+        @Override
+        public boolean getAsBoolean() {
+            return concurrent.getAsBoolean() && owner.getAsBoolean();
+        }
     }
 
     /** Native attachment changes revoke the publication directly after initial physical validation. */

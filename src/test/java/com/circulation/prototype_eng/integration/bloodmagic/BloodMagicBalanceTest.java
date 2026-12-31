@@ -3,21 +3,101 @@ package com.circulation.prototype_eng.integration.bloodmagic;
 import WayofTime.bloodmagic.core.data.BMWorldSavedData;
 import WayofTime.bloodmagic.soul.DemonWillHolder;
 import WayofTime.bloodmagic.soul.EnumDemonWillType;
+import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.recipe.MachineRecipe;
+import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
+import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements;
+import com.circulation.prototype_eng.api.recipe.requirement.BloodMagicRequirements.WillType;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceTransactions;
+import com.circulation.prototype_eng.api.storage.StorageFence;
+import com.circulation.prototype_eng.recipe.RecipeStageExecutor;
+import net.minecraft.util.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BloodMagicBalanceTest {
+    @Test
+    void simultaneousDiscoveryUsesTheSameDomainForEachAccountAndChunkAspect() throws Exception {
+        var owner = UUID.randomUUID();
+        var chunk = new BloodMagicNetworks.Aura();
+        var start = new CountDownLatch(1);
+        var tasks = new FutureTask<?>[16];
+        for (int i = 0; i < tasks.length; i++) {
+            var task = new FutureTask<>(() -> {
+                start.await();
+                return List.of(BloodMagicNetworks.soul(owner), chunk.balance(WillType.CORROSIVE), chunk.balance(WillType.DEFAULT));
+            });
+            tasks[i] = task;
+            Thread.startVirtualThread(task);
+        }
+        start.countDown();
+        for (var task : tasks) {
+            var domains = (List<?>) task.get(10, TimeUnit.SECONDS);
+            assertSame(BloodMagicNetworks.soul(owner), domains.get(0));
+            assertSame(chunk.balance(WillType.CORROSIVE), domains.get(1));
+            assertSame(chunk.balance(WillType.DEFAULT), domains.get(2));
+            assertNotSame(domains.get(1), domains.get(2));
+        }
+        assertNotSame(chunk.balance(WillType.DEFAULT), new BloodMagicNetworks.Aura().balance(WillType.DEFAULT));
+    }
+
+    @Test
+    void missingHatchesBlockWithoutAnOwnerRoundTrip() throws Exception {
+        var calls = new RecipeOwnerCalls();
+        var id = new ResourceLocation("blood_test", "missing");
+        var task = new FutureTask<>(() -> calls.runLane(() -> {
+            for (var requirement : List.of(BloodMagicRequirements.lifeEssence(id, 1, 0, 0, 0),
+                BloodMagicRequirements.demonWillInput(id, WillType.DEFAULT, 1, 0))) {
+                var process = new RecipeProcess(new MachineInstance(), new MachineRecipe(id, 1, List.of(requirement)), 1);
+                assertTrue(process.declaredStorageContexts().isEmpty());
+                assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.probeStart(process));
+            }
+        }), null);
+        Thread.startVirtualThread(task);
+        task.get(10, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void competingOwnerCallbackCannotWaitForAnotherRecipesBalance() throws Exception {
+        var balance = new BloodMagicBalance();
+        var account = new BloodMagicBalance.Access() {
+            @Override public boolean valid() { return true; }
+            @Override public double read() { return 12; }
+            @Override public void write(double amount) { throw new AssertionError("Reservation changed the account"); }
+        };
+        var fence = Objects.requireNonNull(StorageFence.tryAcquire(List.of(balance.context())));
+        try {
+            var other = new FutureTask<>(() -> balance.reserve(account, 4, 0, 0, 12));
+            Thread.startVirtualThread(other);
+            assertNull(other.get(5, TimeUnit.SECONDS));
+            assertTrue(fence.tryAccessWithinBudget(() -> {
+                var token = Objects.requireNonNull(balance.reserve(account, 4, 0, 0, 12));
+                token.rollback();
+            }));
+        } finally {
+            fence.release();
+        }
+        var retry = Objects.requireNonNull(balance.reserve(account, 12, 0, 0, 12));
+        ResourceTransactions.rollback(List.of(retry));
+    }
+
     @Test
     void offlineSoulNetworkSharesOneBalanceAndReversesAPartlyCommittedStage() {
         var owner = UUID.randomUUID();

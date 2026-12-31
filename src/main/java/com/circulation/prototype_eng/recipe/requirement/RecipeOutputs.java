@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.recipe.requirement;
 
-import com.circulation.prototype_eng.api.scheduler.CallbackThread;
-import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import ae2.api.stacks.GenericStack;
 import com.circulation.prototype_eng.api.persistence.ResourceKeyNbt;
 import com.circulation.prototype_eng.api.recipe.event.RecipeOutputEvent;
@@ -19,6 +17,8 @@ import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransacti
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.SelectiveRequirement;
 import com.circulation.prototype_eng.api.recipe.selective.SelectiveState;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.recipe.RecipeEvents;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
@@ -106,9 +106,17 @@ public final class RecipeOutputs {
         if (paths.isEmpty() && !publish) return;
         var inputs = process.heldInputs();
         if (publish) {
-            for (var callback : callbacks) {
-                if (callback.thread() == CallbackThread.OWNER) RecipeOwnerCalls.run(() -> callback.prepare(process, inputs, outputs));
-                else callback.prepare(process, inputs, outputs);
+            boolean worker = RecipeOwnerCalls.onWorker();
+            for (int i = 0, size = callbacks.size(); i < size; ) {
+                int start = i;
+                while (worker && i < size && callbacks.get(i).thread() == CallbackThread.OWNER) i++;
+                if (i > start) {
+                    int end = i;
+                    RecipeOwnerCalls.run(() -> {
+                        for (int j = start; j < end; j++) callbacks.get(j).prepare(process, inputs, outputs);
+                    });
+                }
+                if (i < size) callbacks.get(i++).prepare(process, inputs, outputs);
             }
             RecipeEvents.output(new RecipeOutputEvent(process, inputs, outputs));
         }

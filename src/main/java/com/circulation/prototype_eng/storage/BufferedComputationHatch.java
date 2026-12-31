@@ -30,7 +30,7 @@ import java.util.function.Consumer;
 /**
  * Fixed four-tier shared storage; component discovery is driven by its change notifications.
  */
-public final class BufferedComputationHatch implements ComputationHatch {
+public final class BufferedComputationHatch implements ComputationHatch.Concurrent {
     private static final ResourceKeyNbt KEYS = ResourceKeyNbt.INSTANCE;
     private final SlottedResourceBuffer inventory;
     private final AEKey[] installedItems;

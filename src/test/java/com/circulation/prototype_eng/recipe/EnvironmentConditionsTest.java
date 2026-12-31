@@ -1,9 +1,9 @@
 package com.circulation.prototype_eng.recipe;
 
-import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineIdentity;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycle;
+import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleEvent;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleHost;
 import com.circulation.prototype_eng.api.machine.lifecycle.MachineLifecycleRegistry;
 import com.circulation.prototype_eng.api.recipe.MachineRecipe;
@@ -11,8 +11,10 @@ import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions;
 import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions.Weather;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.localization.RecipeText;
 import net.minecraft.init.Biomes;
 import net.minecraft.init.Bootstrap;
@@ -32,12 +34,15 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnvironmentConditionsTest {
     private static final ResourceLocation CONDITION = new ResourceLocation("fixture", "condition");
@@ -72,6 +77,72 @@ class EnvironmentConditionsTest {
             assertSame(ProcessResult.SUCCESS, worker.submit(() -> condition.check(captured)).get());
         }
         assertInstanceOf(ProcessResult.Blocked.class, condition.check(EnvironmentSnapshot.capture(host)));
+    }
+
+    @Test
+    void locationChecksUseTheAttachedIdentityWithoutTouchingTheWorld() throws Exception {
+        Bootstrap.register();
+        var world = new EnvironmentWorld();
+        var machine = machine(world);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var result = worker.submit(() -> RecipeStageExecutor.probeStart(process(machine,
+                EnvironmentConditions.dimension(CONDITION, 17),
+                EnvironmentConditions.height(new ResourceLocation("fixture", "height"), 74, 74))));
+            assertSame(ProcessResult.SUCCESS, result.get());
+        }
+        assertEquals(0, world.samples);
+    }
+
+    @Test
+    void candidatesShareOneOwnerCaptureAndStartAndTheNextDispatchSeeFreshWeather() throws Exception {
+        Bootstrap.register();
+        var world = new EnvironmentWorld();
+        var machine = machine(world);
+        var lifecycle = Objects.requireNonNull(machine.lifecycle());
+        lifecycle.load(MachineLifecycleEvent.LoadBoundary.FRESH);
+        var clear = EnvironmentConditions.weather(CONDITION, Weather.CLEAR);
+        var execution = Objects.requireNonNull(lifecycle.beginScheduled());
+        var calls = new RecipeOwnerCalls();
+        var owner = Thread.currentThread();
+        EnvironmentSnapshot.Source<Long> time = machineLifecycle -> {
+            assertSame(owner, Thread.currentThread());
+            return machineLifecycle.host().world().getWorldTime();
+        };
+        EnvironmentSnapshot.Source<Boolean> rain = machineLifecycle -> machineLifecycle.host().world().isRaining();
+        var scan = execution.delegateWorker(() -> {
+            assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process(machine, clear)));
+            assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process(machine, clear)));
+        });
+        var task = new FutureTask<>(() -> calls.runLane(scan), null);
+        Thread.startVirtualThread(task);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!task.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+        task.get(1, TimeUnit.SECONDS);
+        execution.finishWorker(scan);
+        assertEquals(1, world.samples);
+        world.rain = true;
+        execution.run(() -> {
+            assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.execute(process(machine, clear), RecipeStage.START));
+            var first = process(machine, clear);
+            assertEquals(world.time, first.environment(time));
+            assertEquals(Boolean.TRUE, first.environment(rain));
+            world.time++;
+            var second = process(machine, clear);
+            assertEquals(world.time - 1, second.environment(time));
+            assertEquals(Boolean.TRUE, second.environment(rain));
+            assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.execute(process(machine, clear), RecipeStage.START));
+        });
+        assertEquals(2, world.samples);
+        assertTrue(execution.tryFinish());
+        world.rain = false;
+        var next = Objects.requireNonNull(lifecycle.beginScheduled());
+        next.run(() -> {
+            var fresh = process(machine, clear);
+            assertEquals(world.time, fresh.environment(time));
+            assertEquals(Boolean.FALSE, fresh.environment(rain));
+            assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.execute(fresh, RecipeStage.START));
+        });
+        assertTrue(next.tryFinish());
     }
 
     @Test
@@ -134,6 +205,7 @@ class EnvironmentConditionsTest {
 
     private static final class EnvironmentWorld extends World {
         private BlockPos biomeQuery;
+        private int samples;
         private long time;
         private boolean rain;
         private boolean thunder;
@@ -157,6 +229,7 @@ class EnvironmentConditionsTest {
 
         @Override
         public @NotNull Biome getBiome(@NotNull BlockPos pos) {
+            samples++;
             biomeQuery = pos.toImmutable();
             return CONTROLLER.equals(pos) ? Biomes.DESERT : Biomes.PLAINS;
         }

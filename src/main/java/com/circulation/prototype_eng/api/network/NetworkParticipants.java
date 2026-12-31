@@ -10,20 +10,20 @@ import com.circulation.prototype_eng.machine.ServerNetworkRuntime;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
  * External participant attachments and original work receipts owned by one NetworkRuntime.
- * No independent scheduler, tick budget, team store or world persistence is created here.
- * All methods except immutable value access require the runtime owner thread.
+ * Attachment and settlement require the runtime owner. Workers verify only published concurrent proofs.
  */
 public final class NetworkParticipants {
     private static final ResourceLocation BUDGET_SOURCE = new ResourceLocation("prototype_eng", "external_participant");
@@ -166,10 +166,11 @@ public final class NetworkParticipants {
     }
 
     CaptureSet capture(long tick, long epoch) {
+        if (registrations.isEmpty()) return CaptureSet.EMPTY;
         boolean previous = operating;
         operating = true;
         try {
-            var result = new CaptureSet(registrations.size());
+            var result = new CaptureSet(registrations.size(), teams instanceof OwnerTeamResolver.Concurrent);
             for (var registration : registrations.values()) {
                 var state = registration.participant.state();
                 if (state == NetworkParticipant.State.UNREGISTERED) {
@@ -182,7 +183,7 @@ public final class NetworkParticipants {
                     result.contributions.add(new NetworkContribution(registration.id, registration.owner, epoch,
                         snapshot.version(), snapshot.concurrencyPerTick(), snapshot.resources()));
                 }
-                result.observed.put(registration, new Observed(state, capture));
+                result.add(new Observed(registration, state, capture));
             }
             return result;
         } finally {
@@ -191,31 +192,38 @@ public final class NetworkParticipants {
     }
 
     boolean current(CaptureSet captures) {
-        if (captures.observed.isEmpty()) return true;
+        return ownerCurrent(captures, true);
+    }
+
+    boolean ownerCurrent(CaptureSet captures, boolean all) {
+        if (captures.checks.length == 0) return true;
         boolean previous = operating;
         operating = true;
         try {
-            for (var it = captures.observed.reference2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
-                var entry = it.next();
-                var registration = entry.getKey();
-                var observed = entry.getValue();
-                if (!registration.active || registrations.get(registration.id) != registration) return false;
-
-                if (registration.participant.state() != observed.state) return false;
-                var capture = observed.capture;
-                if (capture != null) {
-                    if (!capture.current().getAsBoolean()) return false;
-                    var expected = captures.owners.get(registration.owner);
-                    if (expected != null && !sameOwner(expected, teams.resolve(registration.owner)))
-                        return false;
-
-                    if (registration.participant.state() != observed.state) return false;
-                }
+            if (!captures.concurrentTeams && !teamsCurrent(captures)) return false;
+            for (int i = 0; i < captures.ownerCount; i++) {
+                if (!captures.checks[i].current()) return false;
             }
-            return true;
+            return !all || concurrentCurrent(captures);
         } finally {
             operating = previous;
         }
+    }
+
+    boolean concurrentCurrent(CaptureSet captures) {
+        if (captures.concurrentTeams && !teamsCurrent(captures)) return false;
+        for (int i = captures.ownerCount; i < captures.checks.length; i++) {
+            if (!captures.checks[i].current()) return false;
+        }
+        return true;
+    }
+
+    private boolean teamsCurrent(CaptureSet captures) {
+        for (int i = 0; i < captures.teams.length; i++) {
+            var expected = captures.teams[i];
+            if (!sameOwner(expected, teams.resolve(expected.ownerId()))) return false;
+        }
+        return true;
     }
 
     public enum PlanStatus {
@@ -228,27 +236,51 @@ public final class NetworkParticipants {
     public enum WorkResult {COMMITTED, ALREADY_COMMITTED, CANCELLED, ALREADY_CANCELLED, CLEANUP_PENDING}
 
     static final class CaptureSet {
-        final ObjectArrayList<NetworkContribution> contributions = new ObjectArrayList<>();
-        private final Reference2ObjectLinkedOpenHashMap<Registration, Observed> observed;
+        private static final Observed[] NO_CHECKS = {};
+        private static final OwnerTeamResolution[] NO_TEAMS = {};
+        private static final CaptureSet EMPTY = new CaptureSet(0, false);
+        final List<NetworkContribution> contributions;
+        private final Reference2ObjectOpenHashMap<Registration, Observed> observed;
         private final Object2ObjectOpenHashMap<UUID, OwnerTeamResolution> owners = new Object2ObjectOpenHashMap<>(1);
+        private final Observed[] checks;
+        private final boolean concurrentTeams;
+        private int ownerCount;
+        private int concurrentStart;
+        private OwnerTeamResolution[] teams = NO_TEAMS;
 
-        private CaptureSet(int count) {
-            observed = new Reference2ObjectLinkedOpenHashMap<>(count);
+        private CaptureSet(int count, boolean concurrentTeams) {
+            contributions = count == 0 ? List.of() : new ObjectArrayList<>(count);
+            observed = new Reference2ObjectOpenHashMap<>(count);
+            checks = count == 0 ? NO_CHECKS : new Observed[count];
+            concurrentStart = count;
+            this.concurrentTeams = concurrentTeams;
         }
 
-        boolean hasObservers() {
-            return !observed.isEmpty();
+        private void add(Observed value) {
+            int index = value.registration.participant instanceof NetworkParticipant.Concurrent ? --concurrentStart : ownerCount++;
+            checks[index] = value;
+            observed.put(value.registration, value);
+        }
+
+        boolean needsOwner() {
+            return ownerCount != 0 || !concurrentTeams && teams.length != 0;
         }
 
         void bindOwners(NetworkPlanner.Inputs inputs) {
+            if (contributions.isEmpty()) return;
             for (int i = 0; i < contributions.size(); i++) {
                 var owner = contributions.get(i).ownerId();
                 owners.put(owner, inputs.owner(owner));
             }
+            teams = owners.values().toArray(NO_TEAMS);
         }
     }
 
-    private record Observed(NetworkParticipant.State state, @Nullable NetworkParticipant.Capture capture) {
+    private record Observed(Registration registration, NetworkParticipant.State state, @Nullable NetworkParticipant.Capture capture) {
+        private boolean current() {
+            if (!registration.active || registration.participant.state() != state) return false;
+            return capture == null || capture.current().getAsBoolean() && registration.active && registration.participant.state() == state;
+        }
     }
 
     public record PlanResult(PlanStatus status, @Nullable Work work) {

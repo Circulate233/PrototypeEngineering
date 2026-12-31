@@ -1471,7 +1471,8 @@ public final class RecipeStageExecutor {
                 ? ResourceBatch.tryAcquireSequential(process.declaredStorageContexts(), reservations, transactions)
                 : ResourceBatch.tryAcquire(reservations, transactions);
             if (synchronousBatch == null) {
-                rollbackUnclaimed(null);
+                if (RecipeOwnerCalls.onWorker()) rollbackSynchronously();
+                else rollbackUnclaimed(null);
                 return RecipeText.StorageChanged.blocked();
             }
             var batch = synchronousBatch;
@@ -1624,7 +1625,7 @@ public final class RecipeStageExecutor {
                 throw new IllegalStateException("Completed stage cannot roll back");
             }
             if (synchronousBatch == null && RecipeOwnerCalls.onWorker() && !reservations.isEmpty() && inventoryComplete)
-                synchronousBatch = ResourceBatch.tryAcquire(originalTokens(), transactions);
+                synchronousBatch = ResourceBatch.acquireForRollback(originalTokens(), transactions);
             if (synchronousBatch != null) {
                 executing = true;
                 try {

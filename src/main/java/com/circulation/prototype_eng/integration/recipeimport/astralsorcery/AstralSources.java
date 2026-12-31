@@ -15,24 +15,23 @@ import com.circulation.prototype_eng.api.recipe.importing.astralsorcery.Transmut
 import com.circulation.prototype_eng.api.recipe.matching.NamedResourceMatcher;
 import com.circulation.prototype_eng.api.recipe.probability.ChanceMath;
 import com.circulation.prototype_eng.api.recipe.probability.ResourceChance;
-import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.DynamicInputGroup;
-import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourcePresenceRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.integration.astralsorcery.StarlightPort;
+import com.circulation.prototype_eng.integration.astralsorcery.StarlightRequirements;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeImportSupport;
 import com.circulation.prototype_eng.integration.recipeimport.RecipeSourceOrder;
 import com.circulation.prototype_eng.integration.recipeimport.RegisteredRecipeImports;
 import hellfirepvp.astralsorcery.common.base.LightOreTransmutations;
 import hellfirepvp.astralsorcery.common.base.WellLiquefaction;
+import hellfirepvp.astralsorcery.common.block.network.BlockCollectorCrystalBase.CollectorCrystalType;
 import hellfirepvp.astralsorcery.common.constellation.IConstellation;
-import hellfirepvp.astralsorcery.common.constellation.distribution.ConstellationSkyHandler;
 import hellfirepvp.astralsorcery.common.crafting.IAltarUpgradeRecipe;
 import hellfirepvp.astralsorcery.common.crafting.INighttimeRecipe;
 import hellfirepvp.astralsorcery.common.crafting.ItemHandle;
@@ -58,7 +57,16 @@ import hellfirepvp.astralsorcery.common.crafting.helper.ShapedRecipeSlot;
 import hellfirepvp.astralsorcery.common.crafting.infusion.AbstractInfusionRecipe;
 import hellfirepvp.astralsorcery.common.crafting.infusion.InfusionRecipeRegistry;
 import hellfirepvp.astralsorcery.common.crafting.infusion.recipes.InfusionRecipeChargeTool;
+import hellfirepvp.astralsorcery.common.item.block.ItemCollectorCrystal;
+import hellfirepvp.astralsorcery.common.item.crystal.CrystalProperties;
+import hellfirepvp.astralsorcery.common.item.crystal.ToolCrystalProperties;
+import hellfirepvp.astralsorcery.common.item.crystal.base.ItemTunedCrystalBase;
+import hellfirepvp.astralsorcery.common.item.tool.ChargedCrystalToolBase;
+import hellfirepvp.astralsorcery.common.item.tool.ItemCrystalSword;
+import hellfirepvp.astralsorcery.common.item.tool.ItemCrystalToolBase;
+import hellfirepvp.astralsorcery.common.item.tool.ItemSkyResonator;
 import hellfirepvp.astralsorcery.common.item.tool.sextant.ItemSextant;
+import hellfirepvp.astralsorcery.common.item.wearable.ItemCape;
 import hellfirepvp.astralsorcery.common.lib.BlocksAS;
 import hellfirepvp.astralsorcery.common.tile.TileAltar;
 import hellfirepvp.astralsorcery.common.tile.TileStarlightInfuser;
@@ -67,7 +75,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -158,15 +165,19 @@ public final class AstralSources {
 
     public static List<MachineRecipe> lightwell(ResourceLocation id, @Nullable LightwellRecipePool.OnCreate callback) {
         RecipeImportSupport.requireMod("astralsorcery");
-        var sources = WellLiquefaction.getRegisteredLiquefactions();
-        for (var entry : WellLiquefaction.mtLiquefactions.values()) {
-            if (WellLiquefaction.getLiquefactionEntry(entry.catalyst) == entry) sources.add(entry);
-        }
+        var sources = RecipeOwnerCalls.call(AstralSources::lightwellSources);
         return RegisteredRecipeImports.read("astralsorcery", id, "lightwell", sources, source ->
                 RegisteredRecipeImports.stackKey(source.catalyst) + "|" + source.producing.getName(),
             AstralSources::lightwellRecipe, callback == null ? null : (recipe, name, source) ->
                 callback.create(recipe, name, source.catalyst.copy(), new FluidStack(source.producing, 1),
                     source.productionMultiplier, source.shatterMultiplier, source.catalystColor == null ? 0 : source.catalystColor.getRGB()));
+    }
+
+    static List<WellLiquefaction.LiquefactionEntry> lightwellSources() {
+        var sources = WellLiquefaction.getRegisteredLiquefactions();
+        sources.addAll(WellLiquefaction.mtLiquefactions.values());
+        sources.removeIf(source -> WellLiquefaction.getLiquefactionEntry(source.catalyst) != source);
+        return sources;
     }
 
     private static <S> List<MachineRecipe> read(ResourceLocation pool, String machine, Collection<S> sources,
@@ -251,12 +262,7 @@ public final class AstralSources {
         if (focus != null)
             recipe.addRequirement(AstralRequirements.starlightFocus(RecipeImportSupport.requirementId(recipe, "focus"), focus));
         if (source instanceof INighttimeRecipe) {
-            recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "night"),
-                RecipeCondition.onOwner((process, _) -> {
-                    var lifecycle = process.owner().lifecycle();
-                    return lifecycle != null && ConstellationSkyHandler.getInstance().isNight(lifecycle.host().world())
-                        ? ProcessResult.SUCCESS : ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.starlight.night"));
-                })));
+            recipe.addRequirement(RecipeRequirements.CONDITION.requirement(RecipeImportSupport.requirementId(recipe, "night"), StarlightRequirements.night()));
         }
         ItemStack output;
         if (source instanceof IAltarUpgradeRecipe upgrade) {
@@ -272,28 +278,47 @@ public final class AstralSources {
         if (slot != null) {
             var center = Objects.requireNonNull(source.getNativeRecipe().getExpectedStackHandle(slot), "Missing dynamic altar input");
             var preview = RecipeImportSupport.item(output);
-            recipe.onResults((process, inputs, outputs) -> {
-                // TileEntity construction dispatches Forge's AttachCapabilitiesEvent.
-                var altar = RecipeOwnerCalls.call(() -> new TileAltar(source.getNeededLevel()) {
-                    @Override
-                    public void markForUpdate() {
-                    }
-                });
-                var shape = new ShapeMap();
-                replaceItemResults(process, inputs, outputs, preview,
-                    stack -> center.matchCrafting(stack) && (source.getClass() != SextantUpgradeRecipe.class || !ItemSextant.isAdvanced(stack)),
-                    (_, stack) -> {
-                        shape.put(slot, new ItemHandle(stack));
-                        altar.getInventoryHandler().setStackInSlot(slot.getSlotID(), stack);
-                        return source.getOutput(shape, altar);
-                    });
-            });
+            Predicate<ItemStack> matches = source.getClass() == SextantUpgradeRecipe.class
+                ? stack -> center.matchCrafting(stack) && !ItemSextant.isAdvanced(stack) : center::matchCrafting;
+            var transform = altarTransform(source, output);
+            recipe.onResults((process, inputs, outputs) -> replaceItemResults(process, inputs, outputs, preview, matches, transform));
         } else if (source.getClass() == CrystalToolRecipe.class) {
             var preview = RecipeImportSupport.item(output);
             recipe.onResults((process, inputs, outputs) -> replaceCrystalToolResults(process, inputs, outputs, preview, source));
         }
         starlight(recipe, source.getPassiveStarlightRequired());
         return recipe;
+    }
+
+    // The converter receives a private copy of the consumed stack, including its original NBT.
+    private static BiFunction<AEItemKey, ItemStack, ItemStack> altarTransform(AbstractAltarRecipe source, ItemStack output) {
+        var type = source.getClass();
+        if (type == LensRecipe.class || type == PrismLensRecipe.class)
+            return (_, stack) -> lensOutput(output.copy(), stack, type == LensRecipe.class);
+        if (type == CollectorCrystalRecipe.class) {
+            var collectorType = output.getItem() == Item.getItemFromBlock(BlocksAS.celestialCollectorCrystal)
+                ? CollectorCrystalType.CELESTIAL_CRYSTAL : CollectorCrystalType.ROCK_CRYSTAL;
+            return (_, stack) -> collectorOutput(output.copy(), stack, collectorType);
+        }
+        if (type == SextantUpgradeRecipe.class) return (_, stack) -> {
+            ItemSextant.setAdvanced(stack);
+            return stack;
+        };
+        if (type == CapeAttunementRecipe.class) {
+            var constellation = Objects.requireNonNull(ItemCape.getAttunedConstellation(output), "Missing cape output constellation");
+            return (_, stack) -> {
+                if (!(stack.getItem() instanceof ItemCape)) return output.copy();
+                ItemCape.setAttunedConstellation(stack, constellation);
+                return stack;
+            };
+        }
+        if (type == ResonatorLiquidRecipe.class) return (_, stack) -> {
+            if (!(stack.getItem() instanceof ItemSkyResonator)) return output.copy();
+            ItemSkyResonator.setEnhanced(stack);
+            ItemSkyResonator.setUpgradeUnlocked(stack, ItemSkyResonator.ResonatorUpgrade.FLUID_FIELDS);
+            return stack;
+        };
+        throw new IllegalArgumentException("Missing dynamic altar output for " + type.getName());
     }
 
     static RecipeBuilder infusionRecipe(ResourceLocation id, AbstractInfusionRecipe source, boolean allowAdapter) {
@@ -306,13 +331,10 @@ public final class AstralSources {
         var preview = needsAdapter ? ItemStack.EMPTY : source.getOutputForMatching();
         materials.finish(preview);
         if (source.getClass() == InfusionRecipeChargeTool.class) {
-            recipe.onResults((process, inputs, outputs) -> {
-                var infuser = RecipeOwnerCalls.call(TileStarlightInfuser::new);
-                replaceItemResults(process, inputs, outputs, RecipeImportSupport.item(preview), source.getInput()::matchCrafting, (_, stack) -> {
-                    infuser.setStack(stack);
-                    return source.getOutput(infuser);
-                });
-            });
+            var product = RecipeImportSupport.item(preview);
+            Predicate<ItemStack> matches = source.getInput()::matchCrafting;
+            BiFunction<AEItemKey, ItemStack, ItemStack> charge = (_, stack) -> chargeTool(preview, stack);
+            recipe.onResults((process, inputs, outputs) -> replaceItemResults(process, inputs, outputs, product, matches, charge));
         }
         int pools = TileStarlightInfuser.offsetsLiquidStarlight.length;
         int bucket = 1_000;
@@ -332,6 +354,21 @@ public final class AstralSources {
             recipe.addRequirement(RecipeRequirements.RESOURCES.requirement(RecipeImportSupport.requirementId(recipe, "liquid_starlight"), liquid));
         }
         return recipe;
+    }
+
+    static ItemStack chargeTool(ItemStack preview, ItemStack stack) {
+        var output = preview.copy();
+        var item = stack.getItem();
+        ToolCrystalProperties properties;
+        if (item instanceof ChargedCrystalToolBase) properties = ChargedCrystalToolBase.getToolProperties(stack);
+        else if (item instanceof ItemCrystalToolBase) properties = ItemCrystalToolBase.getToolProperties(stack);
+        else if (item instanceof ItemCrystalSword) properties = ItemCrystalSword.getToolProperties(stack);
+        else return output;
+        output.setTagCompound(stack.getTagCompound());
+        ChargedCrystalToolBase.applyToolProperties(output, new ToolCrystalProperties(properties.getSize(), properties.getPurity(),
+            Math.max(100, properties.getCollectiveCapability()), properties.getFracturation(), properties.getSizeOverride()));
+        if (item instanceof ChargedCrystalToolBase) ChargedCrystalToolBase.removeChargeRevertCounter(output);
+        return output;
     }
 
     static RecipeBuilder transmutationRecipe(ResourceLocation id, LightOreTransmutations.Transmutation source) {
@@ -367,8 +404,11 @@ public final class AstralSources {
             throw new IllegalArgumentException("Invalid lightwell production or shatter multiplier");
         var recipe = new RecipeBuilder(id, LIGHTWELL_TICKS);
         var catalyst = RecipeImportSupport.item(source.catalyst);
+        var catalystItem = source.catalyst.getItem();
+        int catalystMetadata = source.catalyst.getMetadata();
         var matcher = new NamedResourceMatcher(RecipeImportSupport.id(id, "catalyst"),
-            (candidate, _) -> candidate instanceof AEItemKey item && WellLiquefaction.getLiquefactionEntry(item.toStack(1)) == source);
+            (candidate, _) -> candidate instanceof AEItemKey item && catalystItem.equals(item.getItem())
+                && catalystMetadata == item.getReadOnlyStack().getMetadata());
         var group = new DynamicInputGroup(matcher, catalyst.what(), 1, List.of(catalyst.what()), Integer.MAX_VALUE);
         var liquid = RecipeImportSupport.fluid(new FluidStack(source.producing, 1)).what();
         starlight(recipe, LIGHTWELL_TICKS * StarlightPort.POINTS_PER_BEAM_UNIT);
@@ -385,8 +425,7 @@ public final class AstralSources {
             var tuning = process.probabilityTuning();
             long activeTicks = 0;
             for (var input : inputs) {
-                // Lightwell matching reads the mutable Astral Sorcery recipe registry.
-                if (!RecipeOwnerCalls.call(() -> matcher.matches(input.what(), null))) continue;
+                if (!matcher.matches(input.what(), null)) continue;
                 int used = (int) Math.min(unmatched, input.amount());
                 int remaining = used;
                 for (int tick = 0; tick < LIGHTWELL_TICKS && remaining > 0; tick++) {
@@ -405,6 +444,26 @@ public final class AstralSources {
             }
         });
         return recipe;
+    }
+
+    static ItemStack lensOutput(ItemStack output, ItemStack crystal, boolean scalesWithSize) {
+        var properties = CrystalProperties.getCrystalProperties(crystal);
+        CrystalProperties.applyCrystalProperties(output, properties);
+        if (scalesWithSize) output.setCount(Math.max(1, properties.getSize() / 80));
+        return output;
+    }
+
+    static ItemStack collectorOutput(ItemStack output, ItemStack crystal, CollectorCrystalType type) {
+        if (crystal.isEmpty() || !(crystal.getItem() instanceof ItemTunedCrystalBase)) return ItemStack.EMPTY;
+        var constellation = ItemTunedCrystalBase.getMainConstellation(crystal);
+        var trait = ItemTunedCrystalBase.getTrait(crystal);
+        var properties = CrystalProperties.getCrystalProperties(crystal);
+        if (constellation == null || properties == null) return ItemStack.EMPTY;
+        ItemCollectorCrystal.setConstellation(output, constellation);
+        ItemCollectorCrystal.setTraitConstellation(output, trait);
+        CrystalProperties.applyCrystalProperties(output, properties);
+        ItemCollectorCrystal.setType(output, type);
+        return output;
     }
 
     static RecipeBuilder grindstoneRecipe(ResourceLocation id, GrindstoneRecipe source) {

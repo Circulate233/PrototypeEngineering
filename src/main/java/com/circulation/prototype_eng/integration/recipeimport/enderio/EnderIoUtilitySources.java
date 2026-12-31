@@ -44,6 +44,7 @@ public final class EnderIoUtilitySources {
         EnderIoImports.require();
         int fluidPerTick = EnderIoImports.rate(CapacitorKey.WEATHER_POWER_FLUID_USE);
         int fePerTick = EnderIoImports.rate(CapacitorKey.WEATHER_POWER_USE);
+        var weatherUnavailable = ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.enderio.weather"));
         var recipes = new ObjectArrayList<MachineRecipe>(3);
         for (var task : WeatherTask.values()) {
             var fluid = task.getRequiredFluidAmountType();
@@ -68,10 +69,11 @@ public final class EnderIoUtilitySources {
                             : WeatherTask.CLEAR;
                         if (current != task) return ProcessResult.SUCCESS;
                     }
-                    return ProcessResult.blocked(new TextComponentTranslation("recipe.prototype_eng.enderio.weather"));
+                    return weatherUnavailable;
                 }));
             recipe.onEvent(RecipeFinishEvent.class, event -> {
-                var host = Objects.requireNonNull(event.machine().lifecycle(), "Weather recipe needs a machine world").host();
+                var lifecycle = Objects.requireNonNull(event.machine().lifecycle(), "Weather recipe needs a machine world");
+                var pos = lifecycle.identity().controllerPos();
                 event.addTransaction(new RequirementTransaction() {
                     @Override
                     public ProcessResult result() {
@@ -85,8 +87,7 @@ public final class EnderIoUtilitySources {
                     @Override
                     public void complete() {
                         RecipeOwnerCalls.run(() -> {
-                            var world = host.world();
-                            var pos = host.identity().controllerPos();
+                            var world = lifecycle.host().world();
                             var entity = new EntityWeatherRocket(world, task);
                             entity.setPosition(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
                             if (!world.spawnEntity(entity)) PrototypeEngineering.LOGGER.error("Ender IO weather rocket could not spawn at {}", pos);

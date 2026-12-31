@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.api.network.resource;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKey2LongMap;
 import com.circulation.prototype_eng.api.machine.MachineInstance;
+import com.circulation.prototype_eng.api.network.NetworkRuntime;
 import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
 import com.circulation.prototype_eng.api.storage.StorageContext;
 import com.circulation.prototype_eng.util.AEKeyLinkedOpenHashMap;
@@ -25,6 +26,7 @@ public final class NetworkComputerComponentInventory {
     private final LongArrayList revisions;
     private final Reference2DoubleMap<NetworkResourceType> resources;
     private final boolean capturedValid;
+    private final boolean concurrentProviders;
     private final List<Installed> components;
     private final Reference2DoubleOpenHashMap<NetworkResourceType> required = new Reference2DoubleOpenHashMap<>();
     private final long energy;
@@ -39,10 +41,12 @@ public final class NetworkComputerComponentInventory {
         components = new ObjectArrayList<>(installed.size());
         var resources = new Reference2DoubleOpenHashMap<NetworkResourceType>();
         long total = 0, energyTotal = 0;
+        boolean concurrent = true;
         for (var entry : installed.object2LongEntrySet()) {
             var key = entry.getKey();
             long count = entry.getLongValue();
             var captured = registry.capture(key, computer);
+            concurrent &= captured.current() instanceof NetworkRuntime.ConcurrentProof;
             components.add(new Installed(key, count, captured));
             total = Math.addExact(total, Math.multiplyExact(count, captured.concurrencyPerItem()));
             energyTotal = Math.addExact(energyTotal, Math.multiplyExact(count, captured.energyPerTick()));
@@ -58,6 +62,7 @@ public final class NetworkComputerComponentInventory {
             }
         }
         this.resources = resources;
+        concurrentProviders = concurrent;
         concurrency = total;
         energy = energyTotal;
     }
@@ -151,6 +156,10 @@ public final class NetworkComputerComponentInventory {
     public boolean current() {
         if (!capturedValid || !currentStorages()) return false;
         return providersCurrent();
+    }
+
+    public boolean concurrentProviders() {
+        return concurrentProviders;
     }
 
     /**

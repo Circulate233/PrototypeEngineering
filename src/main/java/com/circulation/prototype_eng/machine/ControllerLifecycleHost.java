@@ -117,6 +117,11 @@ public class ControllerLifecycleHost implements ReloadableStructureHost {
     }
 
     @Override
+    public long sampledWorldTick() {
+        return controller instanceof MachineControllerBlockEntity tile ? tile.sampledWorldTick() : Long.MIN_VALUE;
+    }
+
+    @Override
     @Nullable
     public UUID placementPlayer() {
         return placementPlayer;

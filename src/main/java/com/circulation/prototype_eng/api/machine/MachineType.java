@@ -1,7 +1,5 @@
 package com.circulation.prototype_eng.api.machine;
 
-import com.circulation.prototype_eng.api.scheduler.CallbackThread;
-import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import ae2.core.localization.LocalizationEnum;
 import com.circulation.prototype_eng.api.component.ComponentMap;
 import com.circulation.prototype_eng.api.component.ComponentType;
@@ -11,6 +9,7 @@ import com.circulation.prototype_eng.api.machine.event.MachineEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineEventHandlers;
 import com.circulation.prototype_eng.api.machine.event.MachineGuiInfoEvent;
 import com.circulation.prototype_eng.api.machine.event.MachineTickEvent;
+import com.circulation.prototype_eng.api.machine.event.RecipeExecutionEvent;
 import com.circulation.prototype_eng.api.machine.persistence.MachineComponentCodec;
 import com.circulation.prototype_eng.api.machine.workslot.MachineWorkSlots;
 import com.circulation.prototype_eng.api.machine.workslot.WorkSlotDefinition;
@@ -20,9 +19,11 @@ import com.circulation.prototype_eng.api.network.resource.ComputerInputRecipe;
 import com.circulation.prototype_eng.api.recipe.RecipeRegistry;
 import com.circulation.prototype_eng.api.recipe.event.RecipeCallback;
 import com.circulation.prototype_eng.api.recipe.event.RecipeEvent;
+import com.circulation.prototype_eng.api.recipe.event.RecipeEventBinding;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanner;
 import com.circulation.prototype_eng.api.recipe.scanning.RecipeScanning;
 import com.circulation.prototype_eng.api.recipe.scanning.ScanLimits;
+import com.circulation.prototype_eng.api.scheduler.CallbackThread;
 import com.circulation.prototype_eng.api.scheduler.ControllerExecutionPolicy;
 import com.circulation.prototype_eng.api.scheduler.ExecutionMode;
 import it.unimi.dsi.fastutil.objects.Object2DoubleLinkedOpenHashMap;
@@ -49,7 +50,7 @@ import java.util.function.ToIntFunction;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public final class MachineType {
-    private final List<EventHandler<?>> machineEvents;
+    private final List<RecipeEventBinding<?>> machineEvents;
     private final boolean guiInfoHandlers;
     private final boolean recipeHandlers;
     private final boolean executionHandlers;
@@ -151,12 +152,6 @@ public final class MachineType {
         return idleRecipeScanTicks;
     }
 
-    private record EventHandler<E extends MachineEvent>(Class<E> type, CallbackThread thread, Consumer<E> handler) {
-        private void accept(MachineEvent event) {
-            if (type.isInstance(event)) thread.accept(handler, type.cast(event));
-        }
-    }
-
     public boolean handles(Class<? extends MachineEvent> event) {
         for (int i = 0; i < machineEvents.size(); i++)
             if (machineEvents.get(i).type().isAssignableFrom(event)) return true;
@@ -180,10 +175,7 @@ public final class MachineType {
     }
 
     public void dispatchEvent(MachineEvent event) {
-        for (var handler : machineEvents) {
-            if (event instanceof RecipeEvent recipe && recipe.propagationStopped()) break;
-            handler.accept(event);
-        }
+        RecipeEventBinding.dispatch(machineEvents, event);
     }
 
     public List<Consumer<NetworkDeviceEvent>> networkEvents() {
@@ -288,7 +280,7 @@ public final class MachineType {
         private final List<Consumer<NetworkDeviceEvent>> networkEvents = new ObjectArrayList<>();
         private final List<ComputerInputRecipe> computerInputRecipes = new ObjectArrayList<>();
 
-        private final List<EventHandler<?>> machineEvents = new ObjectArrayList<>();
+        private final List<RecipeEventBinding<?>> machineEvents = new ObjectArrayList<>();
         private boolean guiInfoHandlers, recipeHandlers, executionHandlers;
         private final ResourceLocation id;
         private final Map<ComponentType<MachineInstance, ?>, MachineComponentCodec<?>> componentCodecs = new Object2ObjectLinkedOpenHashMap<>();
@@ -343,8 +335,7 @@ public final class MachineType {
 
         @SuppressWarnings("UnusedReturnValue")
         public <E extends RecipeEvent> Builder onEvent(Class<E> type, CallbackThread thread, RecipeCallback<E> callback) {
-            Objects.requireNonNull(callback);
-            return onEvent(type, thread, (Consumer<E>) event -> event.acceptResult(callback.handle(event)));
+            return addEvent(RecipeEventBinding.control(type, thread, callback));
         }
 
         @SuppressWarnings("UnusedReturnValue")
@@ -354,11 +345,16 @@ public final class MachineType {
 
         @SuppressWarnings("UnusedReturnValue")
         public <E extends MachineEvent> Builder onEvent(Class<E> eventType, CallbackThread thread, Consumer<E> handler) {
+            return addEvent(RecipeEventBinding.observer(eventType, thread, handler));
+        }
+
+        private Builder addEvent(RecipeEventBinding<?> binding) {
+            var eventType = binding.type();
             if (machineEvents.isEmpty()) component(MachineEventHandlers.TYPE);
             guiInfoHandlers |= eventType.isAssignableFrom(MachineGuiInfoEvent.class);
             recipeHandlers |= RecipeEvent.class.isAssignableFrom(eventType) || eventType.isAssignableFrom(RecipeEvent.class);
             executionHandlers |= eventType.isAssignableFrom(RecipeExecutionEvent.class);
-            machineEvents.add(new EventHandler<>(eventType, Objects.requireNonNull(thread), Objects.requireNonNull(handler)));
+            machineEvents.add(binding);
             return this;
         }
 

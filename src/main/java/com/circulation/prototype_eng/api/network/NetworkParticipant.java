@@ -10,14 +10,22 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
- * External owner-bound machine, device or material provider. All callbacks run on the network owner
- * thread and must return before work proceeds. Only Snapshot and Command may cross worker boundaries.
+ * External owner-bound machine, device or material provider. Callbacks run on the network owner
+ * thread unless the participant opts into concurrent validation.
  * Callbacks must not mutate network registrations, publish a batch or invoke another participant work
  * operation. A host may revoke the current network publication when its captured state changes.
  * Participant ID, owner ID and kind remain stable for the registration lifetime.
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public interface NetworkParticipant {
+    /**
+     * Opts only state() and Capture.current() into concurrent validation. Both must be read-only,
+     * nonblocking and safe without world or storage access, including for previously captured versions.
+     * Activation changes must invalidate earlier proofs even if the participant becomes active again.
+     */
+    interface Concurrent extends NetworkParticipant {
+    }
+
     UUID participantId();
 
     UUID ownerId();
@@ -27,8 +35,8 @@ public interface NetworkParticipant {
     State state();
 
     /**
-     * Captures actual capabilities without changing host/world state. The proof is owner-only,
-     * read-only and must detect every change affecting identity, resources, work or material sources.
+     * Captures actual capabilities without changing host/world state. The read-only proof must detect
+     * every change affecting identity, resources, work or material sources.
      * The snapshot must preserve the registered identity and requested tick/epoch.
      * Versions may repeat in one actual tick only for identical capabilities; later ticks advance them.
      */

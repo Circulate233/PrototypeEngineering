@@ -18,14 +18,17 @@ import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementSys
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementType;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirements;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeStage;
+import com.circulation.prototype_eng.api.recipe.requirement.RequirementContinuation;
 import com.circulation.prototype_eng.api.recipe.requirement.RequirementTransaction;
 import com.circulation.prototype_eng.api.recipe.requirement.ResourceRequirement;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedCancellationToken;
 import com.circulation.prototype_eng.api.scheduler.planned.PlannedDeadline;
+import com.circulation.prototype_eng.api.storage.RecipeOwnerCalls;
 import com.circulation.prototype_eng.api.storage.ReservationResult;
 import com.circulation.prototype_eng.api.storage.ResourceHatch;
 import com.circulation.prototype_eng.api.storage.ResourceReservation;
 import com.circulation.prototype_eng.api.storage.StorageContext;
+import com.circulation.prototype_eng.api.storage.StorageFence;
 import com.circulation.prototype_eng.energy.EnergyBuffer;
 import com.circulation.prototype_eng.scheduler.planned.PlannedRecipeCoordinator;
 import com.circulation.prototype_eng.scheduler.planned.PlannedTaskExecutor;
@@ -43,8 +46,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -148,6 +153,98 @@ class CheckpointSequentialExecutionTest {
 
     private static PlannedDeadline deadline() {
         return PlannedDeadline.after(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void reservedDomainContentionLeavesTheOwnerFreeToReleaseTheCompetingFence() throws Exception {
+        var first = new EnergyBuffer(100, () -> {});
+        var second = new EnergyBuffer(100, () -> {});
+        first.receiveEnergy(40, Actionable.MODULATE);
+        second.receiveEnergy(60, Actionable.MODULATE);
+        var a = Objects.requireNonNull(first.reserveExtractEnergy(first.energySnapshot(), 10).reservation());
+        var b = Objects.requireNonNull(second.reserveExtractEnergy(second.energySnapshot(), 20).reservation());
+        var entered = new CountDownLatch(1);
+        var rolledBack = new AtomicInteger();
+        var requirement = external("contested", (_, _) -> new RequirementTransaction() {
+            @Override public ProcessResult result() { return ProcessResult.SUCCESS; }
+            @Override public List<ResourceReservation> reservations() {
+                entered.countDown();
+                return List.of(b, a);
+            }
+            @Override public void commit() { fail("Probe cannot commit"); }
+            @Override public void rollback() {
+                assertTrue(RecipeOwnerCalls.onWorker());
+                rolledBack.incrementAndGet();
+            }
+        });
+        var process = process(machine(null, null), 1, requirement);
+        var competing = Objects.requireNonNull(StorageFence.tryAcquire(List.of(second.context())));
+        var calls = new RecipeOwnerCalls();
+        var release = new FutureTask<>(() -> calls.runLane(() -> RecipeOwnerCalls.run(competing::release)), null);
+        var task = new FutureTask<>(() -> calls.runLane(() ->
+            assertSame(ProcessResult.SUCCESS, RecipeStageExecutor.probeStart(process))), null);
+        var worker = Thread.startVirtualThread(task);
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (worker.getState() != Thread.State.WAITING && !task.isDone() && System.nanoTime() < deadline)
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+            assertEquals(Thread.State.WAITING, worker.getState());
+            var free = Objects.requireNonNull(StorageFence.tryAcquire(List.of(first.context())));
+            free.release();
+            Thread.startVirtualThread(release);
+            while (!release.isDone() && System.nanoTime() < deadline) calls.service(TimeUnit.MILLISECONDS.toNanos(1));
+            release.get(5, TimeUnit.SECONDS);
+        } finally {
+            if (!release.isDone()) competing.release();
+        }
+        task.get(5, TimeUnit.SECONDS);
+        assertEquals(1, rolledBack.get());
+        assertEquals(40, first.energySnapshot().availableEnergy());
+        assertEquals(60, second.energySnapshot().availableEnergy());
+    }
+
+    @Test
+    void busyContinuationDomainDoesNotMoveTheFreePrefixRollbackOffTheWorker() throws Exception {
+        var storage = storage();
+        var energy = new EnergyBuffer(100, () -> {});
+        energy.receiveEnergy(40, Actionable.MODULATE);
+        var rolledBack = new AtomicInteger();
+        var system = new RecipeRequirementSystem<String>() {
+            @Override
+            public boolean continuedAcquisition(String payload) {
+                return true;
+            }
+
+            @Override
+            public RequirementTransaction start(RecipeProcess process, RecipeRequirement<String> requirement) {
+                var token = Objects.requireNonNull(energy.reserveExtractEnergy(energy.energySnapshot(), 20).reservation());
+                return new RequirementTransaction() {
+                    @Override public ProcessResult result() { return ProcessResult.SUCCESS; }
+                    @Override public List<ResourceReservation> reservations() { return List.of(token); }
+                    @Override public RequirementContinuation continuation() { return () -> fail("The next domain is busy"); }
+                    @Override public void commit() { fail("The first step cannot commit"); }
+                    @Override public void rollback() {
+                        assertTrue(RecipeOwnerCalls.onWorker());
+                        rolledBack.incrementAndGet();
+                    }
+                };
+            }
+        };
+        var requirement = new RecipeRequirementType<>(id("prefix"), system).requirement(id("busy"), "prefix");
+        var process = process(machine(storage, energy), 1, requirement);
+        var busy = Objects.requireNonNull(StorageFence.tryAcquire(List.of(storage.context())));
+        try {
+            var calls = new RecipeOwnerCalls();
+            var task = new FutureTask<>(() -> calls.runLane(() ->
+                assertInstanceOf(ProcessResult.Blocked.class, RecipeStageExecutor.probeStart(process))), null);
+            Thread.startVirtualThread(task);
+            task.get(10, TimeUnit.SECONDS);
+            assertEquals(1, rolledBack.get());
+            assertEquals(40, energy.energySnapshot().availableEnergy());
+        } finally {
+            busy.release();
+        }
     }
 
     @Test

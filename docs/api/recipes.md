@@ -37,7 +37,7 @@ final class OreRecipe {
 
 ### 环境条件
 
-Java 的 `com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions` 和 ZenScript 的 `mods.prototype_eng.recipe.Requirement` 提供以下工厂。每个工厂返回一项普通配方需求，可直接放进配方的需求列表。扫描准入和开工分别在服务端主线程采集控制器的环境快照，再按各自阶段的线程策略判断条件。条件未满足时返回可重试的提示，配方开工后可正常跨过时间、天气和月相变化。所有工厂均可直接使用，无需搭建检测仓。
+Java 的 `com.circulation.prototype_eng.api.recipe.requirement.EnvironmentConditions` 和 ZenScript 的 `mods.prototype_eng.recipe.Requirement` 提供以下工厂。每个工厂返回一项普通配方需求，可直接放进配方的需求列表，无需搭建检测仓。高度和维度直接使用控制器绑定信息，其他条件按需读取[环境快照](recipe-execution-policy.md#环境快照)。同一轮候选共享采样结果，正式开工时重新判断。条件未满足时返回可重试的提示，开工后时间、天气和月相变化不影响已开始的配方。
 
 | 条件 | 工厂 | 判定 |
 | --- | --- | --- |
@@ -68,6 +68,8 @@ val conditions as Requirement[] = [
 ## 燃料与工具
 
 燃料和工具预设分别为 Java 的 `ItemProcessingRequirement.fuel/tool` 和 ZS 的 `Requirement.fuel/toolDurability`。燃料使用 Forge 熔炉燃烧时间补足并行所需的总 tick 数，最后一件燃料按整件消耗。工具按每并行一件扣耐久，保留物品身份及 NBT，达到原版损坏条件时销毁。燃料容器、尚可使用的受损工具与输入占用在同一 START 事务内交付至输出仓。
+
+`ItemProcessingRequirement.tool(id, matcher, damage)` 默认在当前配方线程按 `AEItemKey` 筛选候选，ZS 的 `toolDurability` 按物品类型筛选。匹配器必须无副作用，可以收到不可损坏的物品或不同仓室中的相同物品。需要读取主线程数据时使用 `ItemProcessingRequirement.tool(id, CallbackThread.OWNER, matcher, damage)`，此时只检查可损坏的物品，选够后停止。
 
 ## 机器事件
 

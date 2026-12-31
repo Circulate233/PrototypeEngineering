@@ -364,6 +364,10 @@ class ControllerExecutionPolicyTest {
                             assertSame(owner, Thread.currentThread());
                             events.add("pre");
                         });
+                        builder.onEvent(MachineTickEvent.Pre.class, CallbackThread.OWNER, _ -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("pre-2");
+                        });
                         builder.onEvent(MachineTickEvent.Pre.class, _ -> {
                             assertNotSame(owner, Thread.currentThread());
                             events.add("worker-pre");
@@ -375,6 +379,14 @@ class ControllerExecutionPolicyTest {
                             return ProcessResult.SUCCESS;
                         });
                     }, builder -> {
+                        builder.onResults(CallbackThread.OWNER, (_, _, _) -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("owner-results");
+                        });
+                        builder.onResults(CallbackThread.OWNER, (_, _, _) -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("owner-results-2");
+                        });
                         builder.onResults((_, _, _) -> {
                             assertNotSame(owner, Thread.currentThread());
                             events.add("results");
@@ -387,7 +399,18 @@ class ControllerExecutionPolicyTest {
                             assertSame(owner, Thread.currentThread());
                             events.add("owner-start");
                             event.addTransaction(effect("owner", events));
+                            return ProcessResult.SUCCESS;
+                        });
+                        builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, event -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("owner-start-2");
+                            event.addTransaction(effect("owner-2", events));
                             return reject ? RecipeText.Cancelled.blocked() : ProcessResult.SUCCESS;
+                        });
+                        builder.onEvent(RecipeStartEvent.class, CallbackThread.OWNER, _ -> {
+                            assertSame(owner, Thread.currentThread());
+                            events.add("owner-after");
+                            return ProcessResult.SUCCESS;
                         });
                         builder.onEvent(RecipeStartEvent.class, CallbackThread.ASYNC, _ -> {
                             assertNotSame(owner, Thread.currentThread());
@@ -397,13 +420,15 @@ class ControllerExecutionPolicyTest {
                     });
                 try {
                     scheduler.tick();
-                    var expected = new ArrayList<>(List.of("pre", "worker-pre", "select", "select", "worker-start", "owner-start"));
+                    var expected = new ArrayList<>(List.of("pre", "pre-2", "worker-pre", "select", "select", "worker-start",
+                        "owner-start", "owner-start-2"));
                     if (reject) {
-                        expected.addAll(List.of("owner-rollback", "worker-rollback"));
+                        expected.addAll(List.of("owner-2-rollback", "owner-rollback", "worker-rollback"));
                         assertEquals(6, Objects.requireNonNull(fixture.resources.input()).amount(fixture.raw));
                     } else {
                         fixture.assertCompleted();
-                        expected.addAll(List.of("after", "worker-commit", "owner-commit", "results", "output"));
+                        expected.addAll(List.of("owner-after", "after", "worker-commit", "owner-commit", "owner-2-commit",
+                            "owner-results", "owner-results-2", "results", "output"));
                     }
                     assertEquals(expected, events);
                 } finally {

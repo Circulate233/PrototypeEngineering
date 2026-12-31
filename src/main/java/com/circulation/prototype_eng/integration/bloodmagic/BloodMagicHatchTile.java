@@ -34,14 +34,14 @@ import java.util.Locale;
 import java.util.UUID;
 
 public final class BloodMagicHatchTile extends AEBaseTile implements StructureComponentProvider {
-    static final ComponentType<MachineInstance, BloodMagicHatchTile> TYPE = new ComponentType<>(
+    static final ComponentType<MachineInstance, RecipePort> TYPE = new ComponentType<>(
         new ResourceLocation(Tags.MOD_ID, "blood_magic_hatch"), _ -> {
         throw new UnsupportedOperationException("Blood Magic hatch ports are discovered in the structure");
     }, List.of());
-    private final List<Entry<?>> ports = List.of(new Entry<>(TYPE, "blood_magic", this));
+    private volatile @Nullable RecipePort port;
     private Kind kind;
     private @Nullable OrbInventory inventory;
-    private @Nullable OrbLink link;
+    private volatile @Nullable OrbLink link;
     private @Nullable SoulAccess connectedSoul;
     private volatile OrbAppearance orbAppearance = OrbAppearance.EMPTY;
 
@@ -59,15 +59,12 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
     }
 
     private void configure(Kind type) {
+        port = null;
         kind = type;
         inventory = type == Kind.LIFE_ESSENCE ? new OrbInventory() : null;
         link = null;
         connectedSoul = null;
         orbAppearance = OrbAppearance.EMPTY;
-    }
-
-    Kind kind() {
-        return kind;
     }
 
     OrbAppearance orbAppearance() {
@@ -81,32 +78,38 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
 
     @Override
     public Collection<Entry<?>> createStructureComponents(Context context) {
-        return ports;
+        var current = port;
+        if (current == null) {
+            var server = usableWorld();
+            if (server == null) return List.of();
+            var aura = kind == Kind.LIFE_ESSENCE ? null : BloodMagicNetworks.aura(server, pos.getX() >> 4, pos.getZ() >> 4);
+            port = current = new RecipePort(this, kind, aura);
+        }
+        return current.entries;
+    }
+
+    @Override
+    protected void onChunkUnloaded() {
+        port = null;
+        connectedSoul = null;
+    }
+
+    @Override
+    protected void setRemoved() {
+        port = null;
+        connectedSoul = null;
     }
 
     private @Nullable WorldServer usableWorld() {
         return !isInvalid() && world instanceof WorldServer server && server.isBlockLoaded(pos) ? server : null;
     }
 
-    @Nullable BloodMagicBalance balance(@Nullable WillType type) {
-        var server = usableWorld();
-        if (server == null) return null;
-        if (type == null) return link == null ? null : BloodMagicNetworks.soul(link.owner());
-        if (kind == Kind.LIFE_ESSENCE) return null;
-        return BloodMagicNetworks.aura(server, pos.getX() >> 4, pos.getZ() >> 4, type);
-    }
-
     @Nullable SoulAccess soul() {
         var current = link;
         if (current == null || usableWorld() == null) return null;
         if (connectedSoul == null)
-            connectedSoul = new SoulAccess(this, current, NetworkHelper.getSoulNetwork(current.owner()));
+            connectedSoul = new SoulAccess(this, current, NetworkHelper.getSoulNetwork(current.owner()), BloodMagicNetworks.soul(current.owner()));
         return connectedSoul;
-    }
-
-    @Nullable WillAccess will(WillType type) {
-        return kind == Kind.LIFE_ESSENCE || usableWorld() == null ? null
-            : new WillAccess(this, EnumDemonWillType.valueOf(type.name()), WorldDemonWillHandler.getWillChunk(world, pos));
     }
 
     private void refreshOrb(ItemStack stack) {
@@ -189,18 +192,47 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
 
     public enum Kind {LIFE_ESSENCE, WILL_INPUT, WILL_OUTPUT}
 
-    record SoulAccess(BloodMagicHatchTile tile, OrbLink link, SoulNetwork network) implements BloodMagicBalance.Access {
+    static final class RecipePort {
+        private final BloodMagicHatchTile tile;
+        private final Kind kind;
+        private final @Nullable BloodMagicNetworks.Aura aura;
+        private final List<Entry<?>> entries = List.of(new Entry<>(TYPE, "blood_magic", this));
+
+        private RecipePort(BloodMagicHatchTile tile, Kind kind, @Nullable BloodMagicNetworks.Aura aura) {
+            this.tile = tile;
+            this.kind = kind;
+            this.aura = aura;
+        }
+
+        boolean available(Kind expected) {
+            return kind == expected && tile.port == this && (kind != Kind.LIFE_ESSENCE || tile.link != null);
+        }
+
+        @Nullable BloodMagicBalance balance(@Nullable WillType type) {
+            if (aura != null && type != null) return aura.balance(type);
+            var current = tile.link;
+            return current == null ? null : BloodMagicNetworks.soul(current.owner());
+        }
+
+        @Nullable SoulAccess soul() {
+            return tile.soul();
+        }
+
+        @Nullable WillAccess will(WillType type) {
+            var server = tile.usableWorld();
+            return server == null || aura == null ? null : new WillAccess(this, EnumDemonWillType.valueOf(type.name()),
+                WorldDemonWillHandler.getWillChunk(server, tile.pos), aura.balance(type));
+        }
+    }
+
+    record SoulAccess(BloodMagicHatchTile tile, OrbLink link, SoulNetwork network, BloodMagicBalance balance) implements BloodMagicBalance.Access {
         int capacity() {
             return link.capacity();
         }
 
-        BloodMagicBalance balance() {
-            return BloodMagicNetworks.soul(link.owner());
-        }
-
         @Override
         public boolean valid() {
-            return tile.usableWorld() != null && link.equals(tile.link);
+            return tile.connectedSoul == this && tile.usableWorld() != null;
         }
 
         @Override
@@ -216,11 +248,12 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         }
     }
 
-    record WillAccess(BloodMagicHatchTile tile, EnumDemonWillType type,
-                      WillChunk chunk) implements BloodMagicBalance.Access {
+    record WillAccess(RecipePort port, EnumDemonWillType type,
+                      WillChunk chunk, BloodMagicBalance balance) implements BloodMagicBalance.Access {
         @Override
         public boolean valid() {
-            return !tile.isInvalid() && tile.world instanceof WorldServer server && currentChunk(server);
+            var tile = port.tile;
+            return tile.port == port && !tile.isInvalid() && tile.world instanceof WorldServer server && currentChunk(server);
         }
 
         @Override
@@ -229,12 +262,14 @@ public final class BloodMagicHatchTile extends AEBaseTile implements StructureCo
         }
 
         private boolean currentChunk(World world) {
+            var tile = port.tile;
             return world.isBlockLoaded(tile.pos) && WorldDemonWillHandler.getWillChunk(world, tile.pos) == chunk;
         }
 
         @Override
         public void write(double amount) {
             // A held reservation may need to roll back after the hatch was invalidated.
+            var tile = port.tile;
             var world = tile.world;
             if (world == null || !currentChunk(world))
                 throw new IllegalStateException("Demon Will chunk changed at " + tile.pos);

@@ -4,6 +4,7 @@ import com.circulation.prototype_eng.api.recipe.process.ProcessResult;
 import com.circulation.prototype_eng.api.recipe.process.RecipeParallelism;
 import com.circulation.prototype_eng.api.recipe.process.RecipeProcess;
 import com.circulation.prototype_eng.api.recipe.requirement.AstralRequirements.Starlight;
+import com.circulation.prototype_eng.api.recipe.requirement.EnvironmentSnapshot;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeCondition;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirement;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeRequirementSystem;
@@ -23,36 +24,58 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public final class StarlightRequirements {
+    private static final String[] NONE_VISIBLE = {};
+    private static final EnvironmentSnapshot.Source<Boolean> NIGHT = lifecycle ->
+        ConstellationSkyHandler.getInstance().isNight(lifecycle.host().world());
+    private static final EnvironmentSnapshot.Source<String[]> VISIBLE = lifecycle -> {
+        if (!Loader.isModLoaded("astralsorcery")) return NONE_VISIBLE;
+        var world = lifecycle.host().world();
+        var handler = ConstellationSkyHandler.getInstance();
+        var sky = handler.getWorldHandler(world);
+        if (sky == null || !handler.isNight(world)) return NONE_VISIBLE;
+        var active = sky.getActiveConstellations();
+        if (active.isEmpty() || !MiscUtils.canSeeSky(world, lifecycle.identity().controllerPos().up(), false, false))
+            return NONE_VISIBLE;
+        // Astral Sorcery returns a live view that can change on subsequent world ticks.
+        var names = new String[active.size()];
+        int i = 0;
+        for (var constellation : active) {
+            var name = constellation.getUnlocalizedName();
+            if (constellation.equals(ConstellationRegistry.getConstellationByName(name))) names[i++] = name;
+        }
+        return names;
+    };
+
     private StarlightRequirements() {
+    }
+
+    public static RecipeCondition night() {
+        var unavailable = blocked("night");
+        return (process, _) -> Boolean.TRUE.equals(process.environment(NIGHT)) ? ProcessResult.SUCCESS : unavailable;
     }
 
     public static RecipeCondition constellation(String name) {
         String key = constellationKey(name);
         var blocked = blocked("constellation", new TextComponentTranslation(key));
-        return RecipeCondition.onOwner((process, _) -> {
-            var lifecycle = process.owner().lifecycle();
-            if (lifecycle == null || !Loader.isModLoaded("astralsorcery")) return blocked;
-            var host = lifecycle.host();
-            host.requireServerThread();
-            var world = host.world();
-            var handler = ConstellationSkyHandler.getInstance();
-            var sky = handler.getWorldHandler(world);
-            var constellation = ConstellationRegistry.getConstellationByName(key);
-            return constellation != null && sky != null && sky.isActive(constellation)
-                && handler.isNight(world) && MiscUtils.canSeeSky(world, host.identity().controllerPos().up(), false, false) ? ProcessResult.SUCCESS : blocked;
-        });
+        return (process, _) -> {
+            var visible = process.environment(VISIBLE);
+            if (visible != null) {
+                for (String candidate : visible) if (key.equals(candidate)) return ProcessResult.SUCCESS;
+            }
+            return blocked;
+        };
     }
 
     public static RecipeCondition focus(String name) {
         String key = constellationKey(name);
         var unavailable = blocked("focus", new TextComponentTranslation(key));
-        return RecipeCondition.onOwner((process, _) -> {
+        return (process, _) -> {
             var bindings = ports(process);
             for (int i = 0; i < bindings.size(); i++) {
-                if (bindings.get(i).entry().component().hasFocus(key)) return ProcessResult.SUCCESS;
+                if (bindings.get(i).entry().component().hasFocus(process, key)) return ProcessResult.SUCCESS;
             }
             return unavailable;
-        });
+        };
     }
 
     private static String constellationKey(String name) {

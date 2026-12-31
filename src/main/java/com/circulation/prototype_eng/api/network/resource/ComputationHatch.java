@@ -9,6 +9,10 @@ import com.circulation.prototype_eng.api.storage.SlottedResourceStorage;
  * Listeners must only signal pending work; subscribe/unsubscribe at the owning machine boundary.
  */
 public interface ComputationHatch extends SlottedResourceHatch {
+    /** isValid() is a nonblocking, safely published read. Inventory access still follows its StorageContext. */
+    interface Concurrent extends ComputationHatch {
+    }
+
     SlottedResourceStorage inventory();
 
     void addListener(Runnable listener);

@@ -77,23 +77,31 @@ public final class ResourceBatch {
             complete, rollback)));
     }
 
-    @SuppressWarnings("StatementWithEmptyBody") // The original cursor performs every synchronous drain step.
     public static @Nullable ResourceBatch tryAcquire(List<? extends ResourceReservation> reservations,
                                                      List<? extends ReversibleTransaction> transactions) {
-        var acquisition = beginAcquire(reservations, transactions);
-        while (!acquisition.advance(unlimited())) {
-        }
-        return acquisition.result();
+        return drain(beginAcquire(reservations, transactions)).result();
     }
 
-    @SuppressWarnings("StatementWithEmptyBody") // The original cursor performs every synchronous drain step.
+    /** Wait on the recipe lane, leaving the server free to service the competing batch's callbacks. */
+    public static ResourceBatch acquireForRollback(List<? extends ResourceReservation> reservations,
+                                                    List<? extends ReversibleTransaction> transactions) {
+        var acquisition = drain(beginAcquire(reservations, transactions));
+        var batch = acquisition.batch;
+        if (batch.fence == null) batch.fence = acquisition.claim.claimForRollback();
+        return batch;
+    }
+
     public static @Nullable ResourceBatch tryAcquireSequential(Collection<StorageContext> contexts,
                                                                List<? extends ResourceReservation> reservations,
                                                                List<? extends ReversibleTransaction> transactions) {
-        var acquisition = beginAcquireSequential(contexts, reservations, transactions);
+        return drain(beginAcquireSequential(contexts, reservations, transactions)).result();
+    }
+
+    @SuppressWarnings("StatementWithEmptyBody")
+    private static Acquire drain(Acquire acquisition) {
         while (!acquisition.advance(unlimited())) {
         }
-        return acquisition.result();
+        return acquisition;
     }
 
     private static @Nullable Throwable accumulate(@Nullable Throwable first, Throwable next) {
