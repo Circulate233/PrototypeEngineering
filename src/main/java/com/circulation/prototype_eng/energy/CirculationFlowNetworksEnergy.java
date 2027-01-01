@@ -3,12 +3,13 @@ package com.circulation.prototype_eng.energy;
 import com.circulation.circulation_networks.api.API;
 import com.circulation.circulation_networks.api.EnergyAmount;
 import com.circulation.circulation_networks.api.EnergyAmounts;
+import com.circulation.circulation_networks.api.EnergyNumericType;
+import com.circulation.circulation_networks.api.HandlerBindingPolicy;
+import com.circulation.circulation_networks.api.HandlerInvalidationSink;
 import com.circulation.circulation_networks.api.HandlerTickResult;
 import com.circulation.circulation_networks.api.IEnergyHandler;
 import com.circulation.circulation_networks.api.IEnergyHandlerManager;
-import com.circulation.circulation_networks.manager.HandlerBindingPolicy;
-import com.circulation.circulation_networks.manager.HandlerInvalidationSink;
-import com.circulation.circulation_networks.network.nodes.HubNode;
+import com.circulation.circulation_networks.api.hub.HubMetadata;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import org.jetbrains.annotations.Nullable;
@@ -19,6 +20,7 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
 
     static void register() {
         API.registerEnergyHandler(new CirculationFlowNetworksEnergy());
+        API.registerParallelWhitelist(EnergyHatchBlockEntity.class);
     }
 
     @Override
@@ -51,7 +53,7 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
         throw new UnsupportedOperationException("PE energy hatches use block-entity bindings");
     }
 
-    private static final class HatchHandler implements IEnergyHandler {
+    private static final class HatchHandler implements IEnergyHandler.OnDemandCleanCheck {
         private static final HandlerBindingPolicy POLICY = HandlerBindingPolicy.of(
             HandlerBindingPolicy.TickLifecycle.BEGIN_TICK,
             HandlerBindingPolicy.RoleScope.RUNTIME_DYNAMIC,
@@ -114,7 +116,7 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
         }
 
         @Override
-        public void bindItem(ItemStack stack, HubNode.@Nullable HubMetadata metadata) {
+        public void bindItem(ItemStack stack, @Nullable HubMetadata metadata) {
             throw new UnsupportedOperationException("PE energy hatches use block-entity bindings");
         }
 
@@ -124,51 +126,110 @@ final class CirculationFlowNetworksEnergy implements IEnergyHandlerManager {
         }
 
         @Override
-        public EnergyType getType(HubNode.@Nullable HubMetadata metadata) {
+        public EnergyType getType(@Nullable HubMetadata metadata) {
             return role;
         }
 
         @Override
-        public EnergyAmount receiveEnergy(EnergyAmount maximum, HubNode.@Nullable HubMetadata metadata) {
-            long amount = transfer(maximum.asLongClamped(), true, false);
-            received += amount;
-            return energyAmount(amount);
+        public EnergyNumericType getNumericType(@Nullable HubMetadata metadata) {
+            return EnergyNumericType.LONG;
         }
 
         @Override
-        public EnergyAmount extractEnergy(EnergyAmount maximum, HubNode.@Nullable HubMetadata metadata) {
-            long amount = transfer(maximum.asLongClamped(), false, false);
-            extracted += amount;
-            return energyAmount(amount);
+        public boolean hasReadOnlyLimits() {
+            return true;
         }
 
         @Override
-        public EnergyAmount canReceiveValue(HubNode.@Nullable HubMetadata metadata) {
-            return energyAmount(transfer(Long.MAX_VALUE, true, true));
+        public boolean isClean() {
+            return canReceiveLong(null) == 0 && canExtractLong(null) == 0;
         }
 
         @Override
-        public EnergyAmount canExtractValue(HubNode.@Nullable HubMetadata metadata) {
-            return energyAmount(transfer(Long.MAX_VALUE, false, true));
+        public boolean hasUnmetReceiveDemand() {
+            return canReceiveLong(null) > 0;
         }
 
-        @Override
-        public boolean canReceive(IEnergyHandler sender, HubNode.@Nullable HubMetadata metadata) {
-            return transfer(Long.MAX_VALUE, true, true) > 0;
-        }
-
-        @Override
-        public boolean canExtract(IEnergyHandler receiver, HubNode.@Nullable HubMetadata metadata) {
-            return transfer(Long.MAX_VALUE, false, true) > 0;
-        }
-
-        private long transfer(long requested, boolean receive, boolean simulate) {
+        private @Nullable EnergyBuffer buffer(boolean receive) {
             var bound = hatch;
-            if (bound == null || bound.isInvalid()) return 0;
-            var buffer = receive ? bound.inputStorage() : bound.outputStorage();
-            if (buffer == null) return 0;
-            long remaining = receive ? buffer.externalReceiveLimit() - received : buffer.externalExtractLimit() - extracted;
-            return NativeEnergyPort.transfer(buffer, Math.min(requested, remaining), receive, simulate);
+            if (bound == null || bound.isInvalid()) return null;
+            return receive ? bound.inputStorage() : bound.outputStorage();
+        }
+
+        @Override
+        public long canReceiveLong(@Nullable HubMetadata metadata) {
+            var input = buffer(true);
+            return input == null ? 0 : input.availableExternal(true, received);
+        }
+
+        @Override
+        public long canExtractLong(@Nullable HubMetadata metadata) {
+            var output = buffer(false);
+            return output == null ? 0 : output.availableExternal(false, extracted);
+        }
+
+        @Override
+        public long receiveLong(long maximum, @Nullable HubMetadata metadata) {
+            long amount = NativeEnergyPort.transfer(buffer(true), maximum, true, false, received);
+            received += amount;
+            return amount;
+        }
+
+        @Override
+        public long extractLong(long maximum, @Nullable HubMetadata metadata) {
+            long amount = NativeEnergyPort.transfer(buffer(false), maximum, false, false, extracted);
+            extracted += amount;
+            return amount;
+        }
+
+        @Override
+        public int canReceiveInt(@Nullable HubMetadata metadata) {
+            return (int) Math.min(Integer.MAX_VALUE, canReceiveLong(metadata));
+        }
+
+        @Override
+        public int canExtractInt(@Nullable HubMetadata metadata) {
+            return (int) Math.min(Integer.MAX_VALUE, canExtractLong(metadata));
+        }
+
+        @Override
+        public int receiveInt(int maximum, @Nullable HubMetadata metadata) {
+            return (int) receiveLong(maximum, metadata);
+        }
+
+        @Override
+        public int extractInt(int maximum, @Nullable HubMetadata metadata) {
+            return (int) extractLong(maximum, metadata);
+        }
+
+        @Override
+        public EnergyAmount canReceiveBig(@Nullable HubMetadata metadata) {
+            return energyAmount(canReceiveLong(metadata));
+        }
+
+        @Override
+        public EnergyAmount canExtractBig(@Nullable HubMetadata metadata) {
+            return energyAmount(canExtractLong(metadata));
+        }
+
+        @Override
+        public EnergyAmount receiveBig(EnergyAmount maximum, @Nullable HubMetadata metadata) {
+            return energyAmount(receiveLong(maximum.asLongClamped(), metadata));
+        }
+
+        @Override
+        public EnergyAmount extractBig(EnergyAmount maximum, @Nullable HubMetadata metadata) {
+            return energyAmount(extractLong(maximum.asLongClamped(), metadata));
+        }
+
+        @Override
+        public boolean canReceive(IEnergyHandler sender, @Nullable HubMetadata metadata) {
+            return buffer(true) != null;
+        }
+
+        @Override
+        public boolean canExtract(IEnergyHandler receiver, @Nullable HubMetadata metadata) {
+            return buffer(false) != null;
         }
     }
 }

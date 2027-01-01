@@ -106,6 +106,17 @@ public final class EnergyBuffer implements EnergyHatch {
         return maxExtract;
     }
 
+    long availableExternal(boolean receive, long transferred) {
+        if (!context.tryOrdinaryLock()) return 0;
+        try {
+            if (!context.isValid()) return 0;
+            long remaining = (receive ? maxReceive : maxExtract) - transferred;
+            return remaining <= 0 ? 0 : Math.min(remaining, receive ? capacity - stored - reservedReceive : stored - reservedExtract);
+        } finally {
+            context.unlockDeferred();
+        }
+    }
+
     @Override
     public EnergySnapshot energySnapshot() {
         context.lock();

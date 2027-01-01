@@ -233,9 +233,11 @@ Java 在 `ParallelControllerRegistrationEvent` 中向 `event.registry()` 注册 
 
 `ResourceHatch` 暴露输入和输出 `ResourceStorage`，`EnergyInput`、`EnergyOutput` 提供独立 FE 接口。结构匹配后发现的仓室保存在机器的 `MachineHatches` 组件中。
 
-机器内部必须通过 `EnergyInput.extractEnergy/reserveExtractEnergy` 扣能，通过 `EnergyOutput.receiveEnergy/reserveReceiveEnergy` 写入产能，仅受未预留电量或剩余容量约束。禁止用 `EnergySnapshot.maxExtract/maxReceive` 限制机器消耗、配方并行分配或内部产能；这两个值只限制 Forge 接口和仓室自动传输。外部限速设为 0 时关闭对应外部转移，内部仍可使用缓存。已有预留的应用、完成和回滚沿原事务执行，不会因为调整外部限速失效。
+机器内部必须通过 `EnergyInput.extractEnergy/reserveExtractEnergy` 扣能，通过 `EnergyOutput.receiveEnergy/reserveReceiveEnergy` 写入产能，仅受未预留电量或剩余容量约束。禁止用 `EnergySnapshot.maxExtract/maxReceive` 限制机器消耗、配方并行分配或内部产能；这两个值只限制外部端口和仓室自动传输。外部限速设为 0 时关闭对应外部转移，内部仍可使用缓存。已有预留的应用、完成和回滚沿原事务执行，不会因为调整外部限速失效。
 
 外部端口可在持有 StorageContext 锁时调用 `EnergyHatch.externalReceiveLimit/externalExtractLimit` 读取限速。默认实现读取快照，内置 EnergyBuffer 直接读取字段，外部转移不会为取得限速额外创建能源快照。
+
+安装环流网络 `2.0.0-beta` 或更高版本后，PE 在 Forge `init` 阶段注册原生能源仓处理器。环流网络按 `long` 类型的 FE 数量收发，交互仓的输入和输出分别计算每刻剩余额度。内置 `EnergyHatchBlockEntity` 可并行读取未预留的电量与容量，实际收发时在服务端主线程重新核对余额和限速。自定义子类不继承这项并行许可。
 
 普通搬运可以调用 `ResourceStorage.insert/extract`，传 `Actionable.SIMULATE` 先计算可处理数量，传 `MODULATE` 实际修改。配方执行使用需求系统的快照和预留，以保证多个需求或多台机器共享仓室时不会重复占用。
 

@@ -1,11 +1,13 @@
 package com.circulation.prototype_eng;
 
+import com.circulation.prototype_eng.energy.EnergyCompatibility;
 import com.circulation.prototype_eng.integration.crafttweaker.ZenComponentDataType;
 import com.circulation.prototype_eng.proxy.CommonProxy;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.SidedProxy;
 import net.minecraftforge.fml.common.event.FMLConstructionEvent;
+import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
@@ -25,7 +27,7 @@ import org.apache.logging.log4j.Logger;
         + "after:appbot;"
         + "after:appflux@[1.0.0,);"
         + "after:bloodmagic;"
-        + "after:circulation_networks@[1.3.4,);"
+        + "after:circulation_networks@[2.0.0-beta,);"
         + "after:crafttweaker@[4.1.20,);"
         + "after:ctm;"
         + "after:enderio;"
@@ -58,6 +60,11 @@ public class PrototypeEngineering {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         proxy.preInit(event);
+    }
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        EnergyCompatibility.registerCirculationFlowNetworks();
     }
 
     @Mod.EventHandler

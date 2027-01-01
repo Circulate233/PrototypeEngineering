@@ -12,6 +12,7 @@ configurations {
 }
 
 def enderIoVersion = 'curse.maven:ender-io-64578:4674244'
+def circulationNetworks = 'curse.maven:circulation-flow-networks-1519385:10802059'
 def enderIoLibraries = layout.buildDirectory.dir('enderio-libraries')
 def extractEnderIoLibraries = tasks.register('extractEnderIoLibraries', Sync) {
     from({ zipTree(configurations.enderIoDistribution.singleFile) }) {
@@ -69,8 +70,8 @@ dependencies {
     modImplementation(files(tasks.named('prepareCraftTweakerDistribution')))
     modCompileOnly('curse.maven:industrialcraft-2-242638:3078604') { transitive = false }
     modCompileOnly('curse.maven:flux-networks-248020:3178199') { transitive = false }
-    modCompileOnly('curse.maven:circulation-flow-networks-1519385:10050424') { transitive = false }
-    modRuntimeOnly('curse.maven:circulation-flow-networks-1519385:10050424') { transitive = false }
+    modCompileOnly(circulationNetworks) { transitive = false }
+    modRuntimeOnly(circulationNetworks) { transitive = false }
     modCompileOnly('curse.maven:mekanism-ce-unofficial-840735:9339590') { transitive = false }
     modCompileOnly('curse.maven:nuclearcraft-overhauled-336895:6605808') { transitive = false }
     modCompileOnly('curse.maven:tinkers-construct-74072:2902483') { transitive = false }
