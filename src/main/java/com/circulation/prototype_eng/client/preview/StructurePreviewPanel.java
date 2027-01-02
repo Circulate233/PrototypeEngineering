@@ -39,9 +39,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-/**
- * PM's implemented 184x220 preview UI, shared unchanged by the standalone and JEI hosts.
- */
 @SuppressWarnings("resource") // The client lifecycle owns the borrowed shared preview service.
 public final class StructurePreviewPanel implements AutoCloseable {
     public static final int WIDTH = 184, HEIGHT = 220;
@@ -49,7 +46,9 @@ public final class StructurePreviewPanel implements AutoCloseable {
     private static final int MATERIAL_COLUMNS = 5, MATERIAL_ROWS = 8, MATERIAL_STEP = 19;
     private static final Rect MATERIAL_PANEL = new Rect(29, 31, 134, 163);
     private static final Rect MATERIAL_CONTENT = new Rect(32, 34, 107, 157);
-    private static final Rect MATERIAL_SCROLL = new Rect(152, 34, 10, 157);
+    private static final Rect MATERIAL_SCROLL = new Rect(MATERIAL_PANEL.x + 113, MATERIAL_PANEL.y + 4, 7, 155);
+    private static final int MATERIAL_THUMB_HEIGHT = 12;
+    private static final int MATERIAL_TRAVEL = (int) MATERIAL_SCROLL.height - MATERIAL_THUMB_HEIGHT;
     private final StructurePreviewView view;
     private final StructurePreviewScene scene;
     private final EntityPlayer player;
@@ -216,7 +215,7 @@ public final class StructurePreviewPanel implements AutoCloseable {
         boolean materialsVisible = view.materialsOpen;
         boolean pointer = mouseY >= 31 && mouseY < 195
             && !(!construction && view.picked() != null && new Rect(9, 31, 18, 181).contains(mouseX, mouseY))
-            && !(materialsVisible && new Rect(29, 31, 134, 163).contains(mouseX, mouseY))
+            && !(materialsVisible && MATERIAL_PANEL.contains(mouseX, mouseY))
             && !(!view.threeDimensional && new Rect(165, 33, 10, 158).contains(mouseX, mouseY));
         scene.pointer(mouseX - SCENE_X, mouseY - SCENE_Y, pointer);
         sprite("base", 0, 0, WIDTH, HEIGHT);
@@ -486,7 +485,7 @@ public final class StructurePreviewPanel implements AutoCloseable {
     }
 
     private void materialGrid(List<ConstructionMaterial> rows, @Nullable StructureDisplay display, @Nullable BlockPos cell) {
-        sprite("base_material_preview_ui", 29, 31, 134, 163);
+        sprite("base_material_preview_ui", MATERIAL_PANEL.x, MATERIAL_PANEL.y, (int) MATERIAL_PANEL.width, (int) MATERIAL_PANEL.height);
         materialsScroll.identity(display);
         materialsCount = (rows.size() + MATERIAL_COLUMNS - 1) / MATERIAL_COLUMNS;
         clipped(MATERIAL_CONTENT.x, MATERIAL_CONTENT.y, (int) MATERIAL_CONTENT.width, (int) MATERIAL_CONTENT.height, () -> {
@@ -507,9 +506,10 @@ public final class StructurePreviewPanel implements AutoCloseable {
             }
         });
         int maximum = Math.max(0, materialsCount - MATERIAL_ROWS);
-        int thumbY = 35 + (int) Math.round(maximum == 0 ? 0 : 143.0 * materialsScroll.first(materialsCount, MATERIAL_ROWS) / maximum);
-        sprite(materialsDragging ? "slider_press" : MATERIAL_SCROLL.contains(mouseX, mouseY) ? "slider_selected" : "slider_default", 154, thumbY, 7, 12);
-        area("materialsScroll", MATERIAL_SCROLL.x, MATERIAL_SCROLL.y, (int) MATERIAL_SCROLL.width, (int) MATERIAL_SCROLL.height, List.of(), null);
+        int offset = maximum == 0 ? 0 : (int) Math.round((double) MATERIAL_TRAVEL * materialsScroll.first(materialsCount, MATERIAL_ROWS) / maximum);
+        sprite(materialsDragging ? "slider_press" : MATERIAL_SCROLL.contains(mouseX, mouseY) ? "slider_selected" : "slider_default",
+            MATERIAL_SCROLL.x, MATERIAL_SCROLL.y + offset, (int) MATERIAL_SCROLL.width, MATERIAL_THUMB_HEIGHT);
+        actions.add(new Action("materialsScroll", MATERIAL_SCROLL, currentClip, List.of(), null));
     }
 
     private void chooseConstruction(StructureDisplay display, @Nullable BlockPos position, int option) {
@@ -603,7 +603,7 @@ public final class StructurePreviewPanel implements AutoCloseable {
                 Minecraft.getMinecraft().getSoundHandler().playSound(PositionedSoundRecord.getMasterRecord(SoundEvents.UI_BUTTON_CLICK, 1));
             return true;
         }
-        if (view.materialsOpen && new Rect(29, 31, 134, 163).contains(x, y)) return true;
+        if (view.materialsOpen && MATERIAL_PANEL.contains(x, y)) return true;
         var rect = scene.viewport();
         return scene.press(rect.x() + x - SCENE_X, rect.y() + y - SCENE_Y, button);
     }
@@ -633,7 +633,7 @@ public final class StructurePreviewPanel implements AutoCloseable {
     }
 
     private void updateMaterialsScroll(int y) {
-        materialsScroll.position((y - 41) / 143.0, materialsCount, MATERIAL_ROWS);
+        materialsScroll.position((y - MATERIAL_SCROLL.y - MATERIAL_THUMB_HEIGHT / 2.0) / MATERIAL_TRAVEL, materialsCount, MATERIAL_ROWS);
     }
 
     public boolean drag(int x, int y) {
@@ -698,7 +698,7 @@ public final class StructurePreviewPanel implements AutoCloseable {
             invalidateSlots();
             return true;
         }
-        if (view.materialsOpen && new Rect(29, 31, 134, 163).contains(x, y)) {
+        if (view.materialsOpen && MATERIAL_PANEL.contains(x, y)) {
             materialsScroll.wheel(delta, materialsCount, MATERIAL_ROWS);
             invalidateSlots();
             return true;
@@ -713,7 +713,6 @@ public final class StructurePreviewPanel implements AutoCloseable {
             var action = actions.get(index1);
             if (action.contains(x, y)) return true;
         }
-        if (view.materialsOpen && new Rect(29, 31, 134, 163).contains(x, y)) return true;
         var rect = scene.viewport();
         return scene.wheel(rect.x() + x - SCENE_X, rect.y() + y - SCENE_Y, delta);
     }
