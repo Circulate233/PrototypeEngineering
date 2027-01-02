@@ -256,8 +256,9 @@ class SchedulerThreadStrategyTest {
             assertTrue(sourceThread.get().isAlive());
             ready.set(true);
             scheduler.tick();
-            assertFalse(sourceThread.get().isAlive(), "Original virtual source executor terminates only after whole cleanup");
             assertSame(replacement, scheduler.effectiveSettings());
+            // The executor can report termination while its last worker is still exiting.
+            assertTrue(sourceThread.get().join(Duration.ofSeconds(5)), "Original virtual source worker exits after cleanup");
             assertEquals(2, registeredCalls.get());
             assertEquals(2, onceCalls.get());
             assertEquals(1, boundaryCalls.get());
