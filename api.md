@@ -217,6 +217,10 @@ ZS 必须在支持线程选择的回调前传入[布尔参数](docs/api/recipe-e
 
 `NORTH_UP` 下，X 正方向为右，Y 为上，Z 负方向为机器正前方。子结构偏移相对父结构计算。切片会重复自己的 pattern，子结构只连接到最后一次重复处，因此可以用一个切片表示机身，再用子结构表示随长度移动的顶盖。[Java 示例](docs/api-examples/java/ExampleMachines.java)展示了 1 至 4 层铁块和一次性金块顶盖。
 
+父结构的子结构列表可以写成 `List.of(body, StructureDefinitions.optional(extension))`。`body` 必需，`extension` 这一处分支可选。服务端仅在分支本体、验证器和所有必需后代都匹配时才计入该分支的方块、仓室与模型。分支搭了一半时主体仍可成型，检查中遇到无法读取的区块时不能据此认定分支缺失。`StructureMatch.children()` 只列出已匹配的子结构，使用 `childEdge(i)` 取得第 `i` 个匹配项在声明列表中的原始下标。
+
+构建器结构树只给可选子结构显示勾选框，默认勾选。取消勾选会从预览、投影、材料清单、自动搭建和拆卸中排除整条分支。选择按引用路径区分，JEI 和快速模式共用；重新勾选会恢复之前的切片数量和子分支选择。切片数量调至 0 时仍保留端盖，关闭分支则一并排除端盖。开关只影响客户端选择和本次施工范围，世界成型根据实际方块判定。
+
 通过 `event.definition(new StructureDefinition(shape, titleKey, displays))` 提交结构，displays 使用 `BlockPos2ObjectMap<StructureDisplay>`，没有额外显示声明时用 `BlockPos2ObjectMap.emptyMap()`。明确方块条件能自动提供预览材料；自定义布尔条件需要通过 `withDisplay(...)` 或显式 displays 提供代表材料，否则匹配可以成功，预览和构造器仍无法知道该放什么。
 
 ### 并行控制器
@@ -638,6 +642,8 @@ shape.register();
 ```
 
 `template` 的 `x/y/z` 移动整个节点，pattern 中的坐标再相对此节点计算。`validators` 放整体检查，`children` 放子结构。`slice` 在 pattern 后接 `minCount/maxCount` 和 `stepX/Y/Z`；上例的 `1, 4, 0, 1, 0` 表示沿 Y 正方向重复 1 至 4 次。顶盖是切片的 child，只在最后一段连接一次。
+
+将上例 `shape` 的 `[column]` 改为 `[column.optional()]`，即可允许整根立柱连同顶盖一起省略。只把 `[cap]` 改为 `[cap.optional()]` 时，立柱仍然必需。
 
 `.translated(key)` 返回设置了名称的新结构，必须保留该返回值。每个需要进入目录的定义调用 `register()`。结构中复用的 child 必须保留原对象，不能另建同 ID 的结构代替。
 

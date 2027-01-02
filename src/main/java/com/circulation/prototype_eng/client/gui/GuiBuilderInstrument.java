@@ -206,7 +206,6 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
                 fontRenderer.drawString(line, left, textY, enabled ? 0xffffff : 0xff969696);
                 textY += fontRenderer.FONT_HEIGHT;
             }
-            // The exact switch used by the structure selector: no custom sprite or stretched frame.
             StructureToolDraw.image("gui_states/switch/s_normal/" + (settingOn(index) ? "on" : "off")
                 + (enabled && settingHover(index, mouseX, mouseY) ? "_selected" : ""), left + 56, top + 3, 20, 13);
         }
@@ -320,7 +319,7 @@ public final class GuiBuilderInstrument extends AEBaseGui<ContainerStructureTool
 
     @Override
     protected void mouseReleased(int x, int y, int button) {
-        tree.release(x - guiLeft - 191, y - guiTop - 8, button);
+        tree.release(preview == null ? null : preview.view(), x - guiLeft - 191, y - guiTop - 8, button);
         if (preview != null) preview.release(x - guiLeft - 4, y - guiTop - 2, button);
         super.mouseReleased(x, y, button);
     }

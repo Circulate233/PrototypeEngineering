@@ -71,7 +71,7 @@ public final class ControllerRenderSnapshots {
                     geometry == null ? BlockPos.ORIGIN : geometry.sliceOffset(), shape.hideWorldBlocks(), accepted.blocks()));
                 positions.addAll(accepted.blocks());
                 for (int child = accepted.children().size() - 1; child >= 0; child--)
-                    stack.add(new Frame(accepted.children().get(child), index, child));
+                    stack.add(new Frame(accepted.children().get(child), index, accepted.childEdge(child)));
             }
         }
         var ids = new ObjectArrayList<ResourceLocation>();

@@ -88,7 +88,7 @@ public final class StructurePreviewExpansion {
         }
         if (!started) {
             started = true;
-            push(root, StructurePreviewPath.ROOT, BlockPos.ORIGIN);
+            push(root, StructurePreviewPath.ROOT, BlockPos.ORIGIN, false);
             return;
         }
         if (!stack.isEmpty()) {
@@ -126,7 +126,7 @@ public final class StructurePreviewExpansion {
             : new StructureBounds(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ)));
     }
 
-    private void push(int node, StructurePreviewPath path, BlockPos anchor) {
+    private void push(int node, StructurePreviewPath path, BlockPos anchor, boolean optional) {
         if (occurrenceCount == settings.maxOccurrences())
             throw new IllegalArgumentException("Preview occurrence limit exceeded");
         var shape = view.nodes().get(node);
@@ -137,11 +137,14 @@ public final class StructurePreviewExpansion {
             case SLICE ->
                 Math.clamp(settings.sliceCounts().getOrDefault(path, shape.minCount()), shape.minCount(), shape.maxCount());
         };
+        boolean enabled = !optional || !settings.disabledBranches().contains(path);
+        output.addOccurrence(new StructurePreviewModel.Occurrence(path, node, origin, count,
+            shape.kind() == StructurePreviewProvider.Kind.OPAQUE, optional, enabled));
+        occurrenceCount++;
+        if (!enabled) return;
         var sliceStep = rotation.apply(shape.sliceOffset());
         var childOrigin = shape.kind() == StructurePreviewProvider.Kind.SLICE
             ? add(origin, multiply(sliceStep, (long) count - 1)) : origin;
-        output.addOccurrence(new StructurePreviewModel.Occurrence(path, node, origin, count, shape.kind() == StructurePreviewProvider.Kind.OPAQUE));
-        occurrenceCount++;
         stack.add(new Frame(node, path, shape, origin, sliceStep, childOrigin, count));
     }
 
@@ -171,7 +174,7 @@ public final class StructurePreviewExpansion {
         }
         if (frame.child < frame.shape.children().size()) {
             int edge = frame.child++;
-            push(frame.shape.children().getInt(edge), frame.path.child(edge), frame.childOrigin);
+            push(frame.shape.children().getInt(edge), frame.path.child(edge), frame.childOrigin, frame.shape.optionalChildren().contains(edge));
             return;
         }
         stack.removeLast();

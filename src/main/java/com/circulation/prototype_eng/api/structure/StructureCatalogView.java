@@ -4,6 +4,8 @@ import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
@@ -50,18 +52,25 @@ public final class StructureCatalogView {
             var geometry = shape instanceof StructurePreviewProvider provider ? provider.previewGeometry()
                 : new StructurePreviewProvider.Geometry(StructurePreviewProvider.Kind.OPAQUE, BlockPos.ORIGIN, 0, 0, BlockPos.ORIGIN, List.of(), List.of());
             var children = new IntArrayList(geometry.children().size());
+            IntSet optional = null;
             var elements = geometry.children();
-            for (int index1 = 0; index1 < elements.size(); index1++) {
-                var child = elements.get(index1);
+            for (int edge = 0; edge < elements.size(); edge++) {
+                var child = elements.get(edge);
+                if (child.optional()) {
+                    if (optional == null) optional = new IntOpenHashSet();
+                    optional.add(edge);
+                }
                 children.add(index(child, indexes, shapes));
             }
             nodes.add(new Node(shape.id(), shape.orientation(), shape.hideWorldBlocks(), geometry.kind(), geometry.offset(),
-                geometry.minCount(), geometry.maxCount(), geometry.sliceOffset(), geometry.cells(), children, shape.displays()));
+                geometry.minCount(), geometry.maxCount(), geometry.sliceOffset(), geometry.cells(), children, shape.displays(),
+                optional == null ? IntSet.of() : optional));
         }
         return new StructureCatalogView(session, sequence, nodes, entries);
     }
 
     private static int index(MachineStructure shape, Reference2IntOpenHashMap<MachineStructure> indexes, ObjectArrayList<MachineStructure> shapes) {
+        if (shape instanceof OptionalStructure reference) shape = reference.child();
         int previous = indexes.getInt(shape);
         if (previous >= 0) return previous;
         int next = shapes.size();
@@ -92,7 +101,13 @@ public final class StructureCatalogView {
     public record Node(ResourceLocation id, BlockOrientation orientation, boolean hideWorldBlocks,
                        StructurePreviewProvider.Kind kind, BlockPos offset, int minCount, int maxCount,
                        BlockPos sliceOffset, List<BlockPos> cells, IntList children,
-                       BlockPos2ObjectMap<StructureDisplay> displays) {
+                       BlockPos2ObjectMap<StructureDisplay> displays, IntSet optionalChildren) {
+        public Node(ResourceLocation id, BlockOrientation orientation, boolean hideWorldBlocks,
+                    StructurePreviewProvider.Kind kind, BlockPos offset, int minCount, int maxCount,
+                    BlockPos sliceOffset, List<BlockPos> cells, IntList children, BlockPos2ObjectMap<StructureDisplay> displays) {
+            this(id, orientation, hideWorldBlocks, kind, offset, minCount, maxCount, sliceOffset, cells, children, displays, IntSet.of());
+        }
+
         public Node(ResourceLocation id, BlockOrientation orientation, boolean hideWorldBlocks,
                     StructurePreviewProvider.Kind kind, BlockPos offset, int minCount, int maxCount,
                     BlockPos sliceOffset, List<BlockPos> cells, IntList children) {

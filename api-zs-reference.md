@@ -262,6 +262,8 @@ var atMostTwo = ParallelismSelection.create(function(suggested as int) {
 
 父结构的 `children` 应直接引用之后注册的结构对象。共享子结构可以被多个父结构复用，但同一个 ID 不能用不同对象重复声明。切片 child 只附加在最后一段，可用于随结构长度移动的顶部或端盖。
 
+在父结构中传入 `[body, extension.optional()]` 可将 `extension` 及其后代标为可选分支。`optional()` 返回新引用，原来的 `extension` 仍能在其他位置作为必需结构使用。只有完整匹配的分支才参与成型。构建器中取消勾选会忽略整条分支，重新勾选会恢复切片数量和下级开关。
+
 ### 自定义验证器
 
 `Predicate.custom(validator)` 仅开放默认基点的基础事实。需要其它世界信息时，使用带 `facts`、`customFacts`、`offsets` 和 `controllerOffsets` 的形式声明所有读取项。两种偏移都随结构朝向变换：`offsets` 相对当前结构基点，`controllerOffsets` 相对控制器。

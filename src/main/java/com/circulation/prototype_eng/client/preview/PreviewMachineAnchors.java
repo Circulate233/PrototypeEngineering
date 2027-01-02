@@ -89,6 +89,7 @@ public final class PreviewMachineAnchors {
                     break;
                 }
                 var next = model.occurrences().get(cursor++);
+                if (!next.enabled()) continue;
                 var node = model.generation().nodes().get(next.node());
                 var binding = bindings.structures().get(new MachineRenderBindings.StructureKey(machine.id(), node.id()));
                 if (binding == null) continue;

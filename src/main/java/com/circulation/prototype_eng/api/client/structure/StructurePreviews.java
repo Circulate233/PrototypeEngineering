@@ -3,6 +3,7 @@ package com.circulation.prototype_eng.api.client.structure;
 import java.util.Map;
 import java.util.HashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 
@@ -48,7 +49,7 @@ public final class StructurePreviews implements AutoCloseable {
         if (saved == null) return base;
         var rotated = saved.withOrientation(base.orientation());
         return new StructurePreviewSettings(base.orientation(), rotated.sliceCounts(), base.maxOccurrences(), base.maxCellVisits(),
-            rotated.displayOptions(), rotated.cellOptions());
+            rotated.displayOptions(), rotated.cellOptions(), rotated.disabledBranches());
     }
 
     public void configure(ResourceLocation id, StructurePreviewSettings settings) {
@@ -65,9 +66,11 @@ public final class StructurePreviews implements AutoCloseable {
                 local.put(entry.getLongKey(), choice);
         }
         var slices = new Object2IntOpenHashMap<>(settings.sliceCounts());
-        var next = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(), global, local);
+        var disabled = settings.disabledBranches();
+        var next = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(),
+            global, local, disabled.isEmpty() ? java.util.Set.of() : new ObjectOpenHashSet<>(disabled));
         if (next.equals(configurations.get(id))) return;
-        if (global.isEmpty() && local.isEmpty() && slices.isEmpty()) {
+        if (global.isEmpty() && local.isEmpty() && slices.isEmpty() && disabled.isEmpty()) {
             if (configurations.remove(id) == null) return;
         } else configurations.put(id, next);
         configurationRevision++;

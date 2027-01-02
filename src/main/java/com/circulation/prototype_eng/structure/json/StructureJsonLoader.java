@@ -5,6 +5,7 @@ import com.circulation.prototype_eng.api.resource.ModResources;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
+import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
 import com.circulation.prototype_eng.api.structure.StructurePredicate;
@@ -159,12 +160,16 @@ public final class StructureJsonLoader {
             elements.add(cell);
         }
 
-        var children = new ObjectArrayList<Reference>();
+        var children = new ObjectArrayList<ChildReference>();
         if (root.has("children")) {
-            var elements2 = root.array("children");
-            for (int index2 = 0; index2 < elements2.size(); index2++) {
-                var child = elements2.get(index2);
-                children.add(new Reference(child.id(), child));
+            for (var child : root.array("children")) {
+                if (child.isString()) {
+                    children.add(new ChildReference(child.id(), false, child));
+                } else {
+                    child.fields("id", "optional");
+                    var identifier = child.at("id");
+                    children.add(new ChildReference(identifier.id(), child.bool("optional", false), identifier));
+                }
             }
         }
         return new Data(id, root.has("translationKey") ? root.nonBlank("translationKey") : null, type,
@@ -390,7 +395,8 @@ public final class StructureJsonLoader {
                     var reference = frame.data.children.get(frame.nextChild);
                     var child = resolved.get(reference.id);
                     if (child != null) {
-                        frame.children.add(child.shape());
+                        var shape = child.shape();
+                        frame.children.add(reference.optional ? StructureDefinitions.optional(shape) : shape);
                         frame.nextChild++;
                     } else {
                         var childData = pending.get(reference.id);
@@ -468,8 +474,11 @@ public final class StructureJsonLoader {
 
     private record Data(ResourceLocation id, @Nullable String translationKey, String type, BlockPos offset,
                         boolean hide,
-                        List<Cell> pattern, List<Spec> validators, List<Reference> children,
+                        List<Cell> pattern, List<Spec> validators, List<ChildReference> children,
                         int min, int max, BlockPos sliceOffset, StructureJsonParameters location) {
+    }
+
+    private record ChildReference(ResourceLocation id, boolean optional, StructureJsonParameters location) {
     }
 
     public static void compileVariables(String source, InputStream input, Path output) throws IOException {

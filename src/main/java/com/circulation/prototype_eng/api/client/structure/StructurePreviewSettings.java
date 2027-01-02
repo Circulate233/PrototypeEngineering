@@ -7,6 +7,7 @@ import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 
+import java.util.Set;
 
 /**
  * Frozen preview choices; limits concern presentation memory/work, never gameplay quantities.
@@ -16,9 +17,15 @@ import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 public record StructurePreviewSettings(BlockOrientation orientation, Object2IntMap<StructurePreviewPath> sliceCounts,
                                        int maxOccurrences, int maxCellVisits,
                                        Object2IntMap<StructureDisplay> displayOptions,
-                                       BlockPos2ObjectMap<CellChoice> cellOptions) {
+                                       BlockPos2ObjectMap<CellChoice> cellOptions, Set<StructurePreviewPath> disabledBranches) {
     public StructurePreviewSettings {
         if (maxOccurrences <= 0 || maxCellVisits <= 0) throw new IllegalArgumentException("Nonpositive preview limits");
+    }
+
+    public StructurePreviewSettings(BlockOrientation orientation, Object2IntMap<StructurePreviewPath> sliceCounts,
+                                    int maxOccurrences, int maxCellVisits, Object2IntMap<StructureDisplay> displayOptions,
+                                    BlockPos2ObjectMap<CellChoice> cellOptions) {
+        this(orientation, sliceCounts, maxOccurrences, maxCellVisits, displayOptions, cellOptions, Set.of());
     }
 
     public StructurePreviewSettings(BlockOrientation orientation, Object2IntMap<StructurePreviewPath> sliceCounts,
@@ -46,7 +53,7 @@ public record StructurePreviewSettings(BlockOrientation orientation, Object2IntM
             var entry = entries.next();
             cells.put(rotation.apply(entry.getLongKey()), entry.getValue());
         }
-        return new StructurePreviewSettings(next, sliceCounts, maxOccurrences, maxCellVisits, displayOptions, cells);
+        return new StructurePreviewSettings(next, sliceCounts, maxOccurrences, maxCellVisits, displayOptions, cells, disabledBranches);
     }
 
     /**

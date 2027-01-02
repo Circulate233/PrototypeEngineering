@@ -19,6 +19,11 @@ public interface MachineStructure {
 
     BlockOrientation orientation();
 
+    /** Only the parent interprets this flag; a root must always match. */
+    default boolean optional() {
+        return false;
+    }
+
     @SuppressWarnings("unused")
         // External render/preview consumers use this preserved visual flag.
     boolean hideWorldBlocks();

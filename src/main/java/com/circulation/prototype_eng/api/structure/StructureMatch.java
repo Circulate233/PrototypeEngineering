@@ -18,12 +18,25 @@ import java.util.List;
  * List arguments and results, including nested lists, must support constant-time indexed access.
  */
 public record StructureMatch(MachineStructure structure, BlockPos origin, int repetitions,
-                             List<BlockPos> blocks, List<StructureMatch> children) {
+                             List<BlockPos> blocks, List<StructureMatch> children, int skippedSiblings) {
+    public StructureMatch(MachineStructure structure, BlockPos origin, int repetitions,
+                          List<BlockPos> blocks, List<StructureMatch> children) {
+        this(structure, origin, repetitions, blocks, children, 0);
+    }
+
+    /** The declaration path remains stable when earlier optional siblings are absent. */
+    public int childEdge(int index) {
+        return index + children.get(index).skippedSiblings;
+    }
+
+    StructureMatch withSkippedSiblings(int skipped) {
+        return skipped == skippedSiblings ? this : new StructureMatch(structure, origin, repetitions, blocks, children, skipped);
+    }
+
     public StructureMatch {
         if (repetitions < 0) {
             throw new IllegalArgumentException("Negative matched repetition count");
         }
-
     }
 
     /**

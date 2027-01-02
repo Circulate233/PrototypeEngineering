@@ -31,6 +31,8 @@ public enum StructureToolText implements LocalizationEnum {
     BuildInstrumentOffset,
     BuildInstrumentSliceSuffix,
     BuildInstrumentSubstructureLabel,
+    BuildInstrumentEnableSubstructure,
+    BuildInstrumentDisableSubstructure,
     BuildInstrumentSliceSlider,
     BuildInstrumentMaterialsTitleWithCount,
     BuildInstrumentMaterialAnyofEntry,

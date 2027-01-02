@@ -130,6 +130,17 @@ researches 可以包含其他命名空间的已注册研究，layout 支持 auto
 
 模板局部 Y 和旋转后的 Y 范围为 `-2048～2047`，实际位置还须在世界允许建造的范围内。可用子结构或重复切片分段描述大型结构。
 
+模板和切片的 `children` 可混合使用必需引用和可选引用，JSON 与预编译 `.bin` 使用同一规则：
+
+```json
+"children": [
+  "example:body",
+  { "id": "example:cooling_tower", "optional": true }
+]
+```
+
+字符串和省略 `optional` 的对象都表示必需引用。可选分支仍须提供对应定义。上例允许机器不建冷却塔；塔身和必需后代全部匹配时，机器才使用塔内的仓室。构建器里取消勾选会同时排除塔身、切片和端盖。同一结构在其他位置是否可选由各处引用分别决定。
+
 `config/prototype_eng/structures/` 中同 ID 的结构会整体覆盖模组定义。客户端与服务端各自读取结构文件。执行 `/pe structures reload` 只重载服务端结构。
 
 研究配置目录为 `config/prototype_eng/research_content/`。基础内容位于 `data/<namespace>/<研究路径>.json`，翻译位于 `<语言>/<namespace>/<研究路径>.json`，分页位于 `data/<分页ID>.json`。对象按字段合并，数组整体替换。编辑器将修改写到配置目录，删除覆盖文件后重载即可恢复模组内容。

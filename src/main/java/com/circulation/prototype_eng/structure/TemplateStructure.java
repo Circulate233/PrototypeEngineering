@@ -176,13 +176,9 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
             }
         }
         var matchedChildren = new ObjectArrayList<StructureMatch>(children.size());
-        for (int index8 = 0; index8 < children.size(); index8++) {
-            MachineStructure child = children.get(index8);
-            StructureMatch result = child.match(snapshot, origin, controller);
-            if (result == null) {
+        for (int index = 0; index < children.size(); index++) {
+            if (!StructureMatchResult.matchChild(children.get(index), snapshot, origin, controller, index, matchedChildren))
                 return null;
-            }
-            matchedChildren.add(result);
         }
         return new StructureMatch(this, origin, 1, blocks, matchedChildren);
     }
@@ -338,11 +334,10 @@ public class TemplateStructure implements MachineStructure, StructurePreviewProv
                     }
                     if (!child.advance(work)) return false;
                     var outcome = child.result();
-                    if (outcome.status() != StructurePredicateResult.MATCHED) {
+                    if (!outcome.acceptChild(children.get(childIndex), childIndex, matchedChildren)) {
                         finish(outcome);
                         return true;
                     }
-                    matchedChildren.add(outcome.match());
                     child = null;
                     childIndex++;
                 }

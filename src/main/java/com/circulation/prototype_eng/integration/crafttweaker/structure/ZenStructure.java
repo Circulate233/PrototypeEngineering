@@ -19,7 +19,11 @@ import java.util.Locale;
 @ZenRegister
 @ZenClass("mods.prototype_eng.structure.Structure")
 @SuppressWarnings("unused") // ZenScript resolves the registered public factories.
-public record ZenStructure(StructureDefinition definition) {
+public record ZenStructure(StructureDefinition definition, boolean optionalChild) {
+
+    public ZenStructure(StructureDefinition definition) {
+        this(definition, false);
+    }
 
     @ZenMethod
     public static ZenStructure template(String id, String orientation, int x, int y, int z, boolean hideWorldBlocks,
@@ -41,13 +45,21 @@ public record ZenStructure(StructureDefinition definition) {
 
     private static List<MachineStructure> values(ZenStructure[] structures) {
         var values = new ObjectArrayList<MachineStructure>(structures.length);
-        for (var structure : structures) values.add(structure.definition.shape());
+        for (var structure : structures) {
+            var shape = structure.definition.shape();
+            values.add(structure.optionalChild ? StructureDefinitions.optional(shape) : shape);
+        }
         return values;
     }
 
     @ZenMethod
+    public ZenStructure optional() {
+        return new ZenStructure(definition, true);
+    }
+
+    @ZenMethod
     public ZenStructure translated(String translationKey) {
-        return new ZenStructure(new StructureDefinition(definition.shape(), translationKey, definition.displays()));
+        return new ZenStructure(new StructureDefinition(definition.shape(), translationKey, definition.displays()), optionalChild);
     }
 
     @ZenMethod

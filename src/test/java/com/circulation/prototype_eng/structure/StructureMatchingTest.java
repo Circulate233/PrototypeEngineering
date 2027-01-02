@@ -4,10 +4,12 @@ import ae2.api.orientation.BlockOrientation;
 import com.circulation.prototype_eng.api.recipe.requirement.RecipeWorkBudget;
 import com.circulation.prototype_eng.api.structure.MachineStructure;
 import com.circulation.prototype_eng.api.structure.StructureBounds;
+import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
 import com.circulation.prototype_eng.api.structure.StructurePlan;
 import com.circulation.prototype_eng.api.structure.StructurePredicate;
+import com.circulation.prototype_eng.api.structure.StructurePredicateResult;
 import com.circulation.prototype_eng.api.structure.StructurePredicates;
 import com.circulation.prototype_eng.api.structure.StructureQuery;
 import com.circulation.prototype_eng.api.structure.StructureReadPlan;
@@ -62,6 +64,46 @@ class StructureMatchingTest {
                                         StructurePredicate predicate, List<MachineStructure> children) {
         return new SliceStructure(id(name), BlockOrientation.NORTH_UP, offset, false,
             new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, predicate))), min, max, step, List.of(), children);
+    }
+
+    @Test
+    void optionalBranchContributesOnlyAfterItsRequiredDescendantsMatch() {
+        var base = BlockPos.ORIGIN.up();
+        var end = base.east();
+        var sibling = base.west();
+        var cap = template("cap", BlockPos.ORIGIN.east(), Map.of(BlockPos.ORIGIN, marker("cap")), List.of(), List.of());
+        var arm = slice("arm", BlockPos.ORIGIN.up(), 1, 1, BlockPos.ORIGIN.east(), marker("arm"), List.of(cap));
+        var required = template("required", sibling, Map.of(BlockPos.ORIGIN, marker("required")), List.of(), List.of());
+        var children = List.of(StructureDefinitions.optional(arm), required);
+        var root = template("root", BlockPos.ORIGIN, Map.of(), List.of(), children);
+        var repeated = SliceStructure.create(id("root_slice"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN, false,
+            root.pattern(), 1, 1, BlockPos.ORIGIN.up(), List.of(), children);
+        for (var shape : List.<MachineStructure>of(root, repeated)) {
+            var plan = new StructurePlan(shape, BlockPos.ORIGIN, BlockOrientation.NORTH_UP);
+            var source = new Source();
+            source.values.put(base, "arm");
+            var failure = plan.evaluate(StructureSnapshot.capture(plan.reads(), source));
+            assertEquals(sibling, failure.mismatchPosition());
+            source.values.put(sibling, "required");
+            var snapshot = StructureSnapshot.capture(plan.reads(), source);
+            var match = Objects.requireNonNull(plan.match(snapshot));
+            assertEquals(List.of(sibling), match.allBlocks());
+            assertEquals(1, match.childEdge(0));
+            var partial = plan.beginEvaluate(snapshot);
+            while (!partial.advance(new RecipeWorkBudget(1))) assertFalse(partial.complete());
+            assertEquals(List.of(sibling), Objects.requireNonNull(partial.result().match()).allBlocks());
+            assertNull(partial.result().mismatchPosition());
+            source.values.put(end, "cap");
+            assertFalse(partial.result().isCurrent(source));
+            var full = Objects.requireNonNull(plan.evaluate(StructureSnapshot.capture(plan.reads(), source)).match());
+            assertEquals(Set.of(base, end, sibling), Set.copyOf(full.allBlocks()));
+            assertEquals(0, full.childEdge(0));
+            assertEquals(1, full.childEdge(1));
+            source.unloaded.add(StructureBounds.at(end));
+            var unloaded = StructureSnapshot.capture(plan.reads(), source);
+            assertNull(plan.match(unloaded));
+            assertEquals(StructurePredicateResult.UNAVAILABLE, plan.evaluate(unloaded).status());
+        }
     }
 
     @Test

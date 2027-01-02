@@ -146,7 +146,11 @@ public final class StructurePreviewModel {
     }
 
     public record Occurrence(StructurePreviewPath path, int node, BlockPos origin, int selectedSlices,
-                             boolean opaque) {
+                             boolean opaque, boolean optional, boolean enabled) {
+        public Occurrence(StructurePreviewPath path, int node, BlockPos origin, int selectedSlices, boolean opaque) {
+            this(path, node, origin, selectedSlices, opaque, false, true);
+        }
+
         public Occurrence {
             origin = origin.toImmutable();
         }

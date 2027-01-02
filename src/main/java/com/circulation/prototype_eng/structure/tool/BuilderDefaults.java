@@ -13,6 +13,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 public final class BuilderDefaults {
+    /** A disabled optional branch replaces its slice choice for this request only. */
+    public static final int DISABLED_BRANCH = -1;
     public static final BuilderDefaults EMPTY = new BuilderDefaults(Map.of(), List.of());
     private final Map<String, String> materials;
     private final List<Cell> cells;
@@ -40,7 +42,7 @@ public final class BuilderDefaults {
 
     private void validate() {
         for (var entry : slices.object2IntEntrySet())
-            if (entry.getIntValue() < 0 || BuilderState.slicePath(entry.getKey()) == null)
+            if (entry.getIntValue() < DISABLED_BRANCH || BuilderState.slicePath(entry.getKey()) == null)
                 throw new IllegalArgumentException("Invalid builder slice choice");
         materials.forEach((key, option) -> {
             if (key == null || key.isEmpty() || option == null || option.isEmpty())

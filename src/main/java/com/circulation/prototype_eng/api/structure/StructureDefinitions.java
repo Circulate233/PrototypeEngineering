@@ -16,6 +16,11 @@ public final class StructureDefinitions {
     private StructureDefinitions() {
     }
 
+    /** Mark this child reference as optional without changing other uses of the same shape. */
+    public static MachineStructure optional(MachineStructure child) {
+        return child.optional() ? child : new OptionalStructure(child);
+    }
+
     public static MachineStructure template(ResourceLocation id, BlockOrientation orientation, BlockPos offset,
                                             boolean hideWorldBlocks, StructurePattern pattern,
                                             List<StructurePredicate> validators, List<MachineStructure> children) {

@@ -274,9 +274,12 @@ public final class StructureBuildPlan {
             }
             if (visit.child < node.children().size()) {
                 int child = visit.child++;
+                var path = visit.path + "/" + child;
+                if (node.optionalChildren().contains(child) && slices.getInt(path) == BuilderDefaults.DISABLED_BRANCH)
+                    return true;
                 var childOrigin = node.kind() == StructurePreviewProvider.Kind.SLICE
                     ? stepAt(visit.origin, visit.step, (long) visit.count - 1) : visit.origin;
-                pending.add(new Visit(node.children().getInt(child), visit.path + "/" + child, childOrigin));
+                pending.add(new Visit(node.children().getInt(child), path, childOrigin));
             } else pending.removeLast();
             return true;
         }

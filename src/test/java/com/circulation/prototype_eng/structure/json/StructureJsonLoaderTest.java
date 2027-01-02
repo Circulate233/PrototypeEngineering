@@ -25,6 +25,8 @@ import com.circulation.prototype_eng.api.structure.json.StructureBlockResolver;
 import com.circulation.prototype_eng.api.structure.json.StructureJsonException;
 import com.circulation.prototype_eng.api.structure.json.StructurePredicateRegistry;
 import com.circulation.prototype_eng.localization.RecipeText;
+import com.circulation.prototype_eng.resource.StrictJson;
+import com.circulation.prototype_eng.resource.StructureCompiler;
 import com.circulation.prototype_eng.structure.TemplateStructure;
 import com.circulation.prototype_eng.testsupport.ModResourceJar;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
@@ -37,6 +39,7 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -255,6 +258,58 @@ class StructureJsonLoaderTest {
     }
 
     @Test
+    void childReferenceModesArePreservedInJsonAndCompiledStructures(@TempDir Path root) throws Exception {
+        var sources = Map.of(
+            "parent.json", """
+                {"id":"test:parent","type":"template","pattern":[],"children":[
+                  "test:required", {"id":"test:default"}, {"id":"test:explicit","optional":false},
+                  {"id":"test:shared","optional":true}]}
+                """,
+            "other.json", """
+                {"id":"test:other","type":"template","pattern":[],"children":["test:shared"]}
+                """,
+            "required.json", "{\"id\":\"test:required\",\"type\":\"template\",\"pattern\":[]}",
+            "default.json", "{\"id\":\"test:default\",\"type\":\"template\",\"pattern\":[]}",
+            "explicit.json", "{\"id\":\"test:explicit\",\"type\":\"template\",\"pattern\":[]}",
+            "shared.json", "{\"id\":\"test:shared\",\"type\":\"template\",\"pattern\":[]}");
+        for (var entry : sources.entrySet()) {
+            var source = entry.getKey();
+            StructureCompiler.write(root.resolve(source.replace(".json", ".bin")),
+                StrictJson.read(source, new StringReader(entry.getValue())));
+        }
+        for (var loader : List.of(StructureJsonLoader.readSources(sources), StructureJsonLoader.readDirectory(root))) {
+            var catalog = loader.resolve(emptyCatalog(), builtins(), new FakeBlocks());
+            var children = ((TemplateStructure) definition(catalog, "parent").shape()).children();
+            assertEquals(List.of(id("required"), id("default"), id("explicit"), id("shared")),
+                children.stream().map(MachineStructure::id).toList());
+            assertEquals(List.of(false, false, false, true), children.stream().map(MachineStructure::optional).toList());
+            var shared = definition(catalog, "shared").shape();
+            assertFalse(shared.optional());
+            assertSame(shared, ((TemplateStructure) definition(catalog, "other").shape()).children().getFirst());
+        }
+    }
+
+    @Test
+    void malformedChildReferencesAreRejectedByJsonAndOfflineCompilation(@TempDir Path root) throws Exception {
+        var malformed = Map.of(
+            "[false]", "$.children[0]",
+            "[{\"optional\":true}]", "$.children[0].id",
+            "[{\"id\":\"child\",\"optional\":true}]", "$.children[0].id",
+            "[{\"id\":\"test:child\",\"optional\":\"true\"}]", "$.children[0].optional",
+            "[{\"id\":\"test:child\",\"optional\":null}]", "$.children[0].optional",
+            "[{\"id\":\"test:child\",\"required\":false}]", "$.children[0].required",
+            "{\"id\":\"test:child\",\"optional\":true}", "$.children");
+        for (var entry : malformed.entrySet()) {
+            String json = """
+                {"id":"test:parent","type":"template","pattern":[],"children":%s}
+                """.formatted(entry.getKey());
+            assertEquals(entry.getValue(), assertThrows(StructureJsonException.class, () -> load(json)).path());
+            var document = StrictJson.read("parent.json", new StringReader(json));
+            assertThrows(IllegalArgumentException.class, () -> StructureCompiler.write(root.resolve("parent.bin"), document));
+        }
+    }
+
+    @Test
     void cyclesAndMissingChildrenRetainTheirReferenceFieldAndFile() {
         var cycle = StructureJsonLoader.readSources(Map.of(
             "a.json", "{\"id\":\"test:a\",\"type\":\"template\",\"pattern\":[],\"children\":[\"test:b\"]}",
@@ -266,6 +321,19 @@ class StructureJsonLoaderTest {
         var missing = load("{\"id\":\"test:a\",\"type\":\"template\",\"pattern\":[],\"children\":[\"test:missing\"]}");
         assertEquals("$.children[0]", assertThrows(StructureJsonException.class,
             () -> missing.resolve(emptyCatalog(), builtins(), new FakeBlocks())).path());
+    }
+
+    @Test
+    void optionalChildrenStillRequireAnExistingAcyclicDefinition() {
+        String shape = """
+            {"id":"test:parent","type":"template","pattern":[],"children":[{"id":"test:%s","optional":true}]}
+            """;
+        for (String child : List.of("missing", "parent")) {
+            var loader = load(shape.formatted(child));
+            var failure = assertThrows(StructureJsonException.class, () -> loader.resolve(emptyCatalog(), builtins(), new FakeBlocks()));
+            assertEquals("shape.json", failure.source());
+            assertEquals("$.children[0].id", failure.path());
+        }
     }
 
     @Test

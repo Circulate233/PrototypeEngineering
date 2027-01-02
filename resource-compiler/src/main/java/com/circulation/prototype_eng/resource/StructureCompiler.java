@@ -187,7 +187,24 @@ public final class StructureCompiler {
             }
         }
         specs(root, "validators");
-        if (root.has("children")) for (var child : root.getAsJsonArray("children")) id(child);
+        if (root.has("children")) {
+            var children = root.get("children");
+            if (!children.isJsonArray()) throw new IllegalArgumentException("children must be an array");
+            for (var child : children.getAsJsonArray()) {
+                if (!child.isJsonObject()) {
+                    id(child);
+                    continue;
+                }
+                var reference = child.getAsJsonObject();
+                fields(reference, "id", "optional");
+                id(reference.get("id"));
+                if (reference.has("optional")) {
+                    var optional = reference.get("optional");
+                    if (!optional.isJsonPrimitive() || !optional.getAsJsonPrimitive().isBoolean())
+                        throw new IllegalArgumentException("Child reference optional must be a boolean");
+                }
+            }
+        }
     }
 
     private static int coordinate(JsonObject position, String name) {

@@ -20,6 +20,7 @@ import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureCheckPolicy;
 import com.circulation.prototype_eng.api.structure.StructureConfiguration;
 import com.circulation.prototype_eng.api.structure.StructureDefinition;
+import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
 import com.circulation.prototype_eng.api.structure.StructurePredicate;
@@ -136,6 +137,41 @@ class StructureReloadTest {
                 fixture.coordinator.worldChanged(world, east);
                 assertEquals(before + 1, fixture.host.worldLookups);
             }
+        }
+    }
+
+    @Test
+    void worldChangeOutsideTheRequiredBodyRefreshesOptionalHatchesWithoutReforming() {
+        try (var fixture = new Fixture()) {
+            var world = fixture.observeWorld();
+            var optionalPosition = new BlockPos(17, 0, 0);
+            var optional = shape("optional", optionalPosition.getX(), () -> {
+            });
+            var pattern = shape("body", 1, () -> {
+            }).pattern();
+            var root = TemplateStructure.create(id("shape"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN,
+                false, pattern, List.of(), List.of(StructureDefinitions.optional(optional)));
+            fixture.host.configuration = new StructureConfiguration(root, BlockOrientation.NORTH_UP);
+            fixture.host.missingMarker = optionalPosition;
+            fixture.check(0);
+            assertTrue(fixture.lifecycle.formed());
+            var formation = fixture.lifecycle.formationGeneration();
+            assertEquals(List.of(fixture.host.first), MachineHatches.get(fixture.machine).resources());
+
+            fixture.host.missingMarker = null;
+            fixture.check(1);
+            assertEquals(List.of(fixture.host.first), MachineHatches.get(fixture.machine).resources());
+            fixture.coordinator.worldChanged(world, optionalPosition);
+            fixture.check(2);
+            assertEquals(List.of(fixture.host.first, fixture.host.second), MachineHatches.get(fixture.machine).resources());
+            assertEquals(formation, fixture.lifecycle.formationGeneration());
+
+            fixture.host.missingMarker = optionalPosition;
+            fixture.coordinator.worldChanged(world, optionalPosition);
+            fixture.check(3);
+            assertTrue(fixture.lifecycle.formed());
+            assertEquals(List.of(fixture.host.first), MachineHatches.get(fixture.machine).resources());
+            assertEquals(formation, fixture.lifecycle.formationGeneration());
         }
     }
 
@@ -642,6 +678,7 @@ class StructureReloadTest {
         private int worldLookups;
         private World world;
         private MachineLifecycle ownerLifecycle;
+        private @Nullable BlockPos missingMarker;
 
         @Override
         public void installStructureConfiguration(@Nullable StructureConfiguration value) {
@@ -691,7 +728,7 @@ class StructureReloadTest {
             requireServerThread();
             assertSame(MARKER, query);
             reads++;
-            return (T) "body";
+            return (T) (position.equals(missingMarker) ? "air" : "body");
         }
 
         @Override

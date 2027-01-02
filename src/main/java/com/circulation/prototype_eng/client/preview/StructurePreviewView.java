@@ -422,7 +422,8 @@ public final class StructurePreviewView {
             return true;
         alternatives.clear();
         alternatives.putAll(global);
-        settings = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(), global, local);
+        settings = new StructurePreviewSettings(settings.orientation(), slices, settings.maxOccurrences(), settings.maxCellVisits(),
+            global, local, settings.disabledBranches());
         configurationChanged();
         request = null;
         restorePick = picked == null ? null : picked.position();
@@ -442,25 +443,49 @@ public final class StructurePreviewView {
         return replaceAlternatives(expected, options, local);
     }
 
-    public boolean slices(Object expected, StructurePreviewPath path, int count) {
+    private @Nullable StructurePreviewModel.Occurrence occurrence(Object expected, StructurePreviewPath path) {
         var complete = model();
-        if (expected != token || complete == null) return false;
-        var elements3 = complete.occurrences();
-        for (int index3 = 0; index3 < elements3.size(); index3++) {
-            var occurrence = elements3.get(index3);
-            if (!occurrence.path().equals(path)) continue;
-            var node = complete.generation().nodes().get(occurrence.node());
-            if (node.kind() != StructurePreviewProvider.Kind.SLICE || count < node.minCount() || count > node.maxCount())
-                return false;
-            var choices = new Object2IntOpenHashMap<>(settings.sliceCounts());
-            choices.put(path, count);
-            settings = new StructurePreviewSettings(settings.orientation(), choices, settings.maxOccurrences(), settings.maxCellVisits(), settings.displayOptions(), settings.cellOptions());
-            configurationChanged();
-            request = null;
-            forgetModel();
-            return true;
+        if (expected != token || complete == null) return null;
+        var occurrences = complete.occurrences();
+        for (int i = 0; i < occurrences.size(); i++) {
+            var occurrence = occurrences.get(i);
+            if (occurrence.path().equals(path)) return occurrence;
         }
-        return false;
+        return null;
+    }
+
+    public boolean branch(Object expected, StructurePreviewPath path, boolean enabled) {
+        var occurrence = occurrence(expected, path);
+        if (occurrence == null || !occurrence.optional()) return false;
+        if (occurrence.enabled() == enabled) return true;
+        var disabled = new ObjectOpenHashSet<>(settings.disabledBranches());
+        if (enabled) disabled.remove(path);
+        else disabled.add(path);
+        changeLayout(new StructurePreviewSettings(settings.orientation(), settings.sliceCounts(), settings.maxOccurrences(),
+            settings.maxCellVisits(), settings.displayOptions(), settings.cellOptions(), disabled));
+        return true;
+    }
+
+    public boolean slices(Object expected, StructurePreviewPath path, int count) {
+        var occurrence = occurrence(expected, path);
+        if (occurrence == null || !occurrence.enabled()) return false;
+        var node = model.generation().nodes().get(occurrence.node());
+        if (node.kind() != StructurePreviewProvider.Kind.SLICE || count < node.minCount() || count > node.maxCount())
+            return false;
+        var choices = new Object2IntOpenHashMap<>(settings.sliceCounts());
+        choices.put(path, count);
+        changeLayout(new StructurePreviewSettings(settings.orientation(), choices, settings.maxOccurrences(),
+            settings.maxCellVisits(), settings.displayOptions(), settings.cellOptions(), settings.disabledBranches()));
+        return true;
+    }
+
+    private void changeLayout(StructurePreviewSettings next) {
+        settings = next;
+        alternatives.clear();
+        alternatives.putAll(next.displayOptions());
+        configurationChanged();
+        request = null;
+        forgetModel();
     }
 
     public boolean choose(Click click) {

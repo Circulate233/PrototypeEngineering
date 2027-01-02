@@ -18,6 +18,7 @@ import com.circulation.prototype_eng.api.structure.StructureBounds;
 import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructureConfiguration;
+import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureHatchBinding;
 import com.circulation.prototype_eng.api.structure.StructureMatch;
 import com.circulation.prototype_eng.api.structure.StructurePattern;
@@ -113,6 +114,30 @@ class MachineRenderSnapshotTest {
             fixture.host.configuration = null;
             assertNull(ControllerRenderSnapshots.capture(fixture.machine, fixture.configuration, fixture.view,
                 snapshot.display(), BlockPos.ORIGIN, () -> true));
+        }
+    }
+
+    @Test
+    void captureAndCodecPreserveDeclaredPathsWhenAnEarlierOptionalChildIsMissing() {
+        var optional = new TemplateStructure(id("optional"), BlockOrientation.NORTH_UP, new BlockPos(1, 0, 0), true,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, StructurePredicates.any(List.of())))),
+            List.of(), List.of());
+        var tail = new TemplateStructure(id("tail"), BlockOrientation.NORTH_UP, new BlockPos(0, 0, 1), true,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, YES))), List.of(), List.of());
+        var required = new TemplateStructure(id("required"), BlockOrientation.NORTH_UP, new BlockPos(2, 0, 0), true,
+            new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, YES))), List.of(), List.of(tail));
+        var root = TemplateStructure.create(id("root"), BlockOrientation.NORTH_UP, BlockPos.ORIGIN, true,
+            new StructurePattern(BlockPos2ObjectMap.emptyMap()), List.of(), List.of(StructureDefinitions.optional(optional), required));
+        try (var fixture = new Fixture(root, BlockOrientation.NORTH_UP)) {
+            fixture.accept();
+            var snapshot = fixture.capture();
+            assertNotNull(snapshot);
+            assertEquals(List.of(root.id(), required.id(), tail.id()),
+                snapshot.occurrences().stream().map(MachineRenderSnapshot.Occurrence::structure).toList());
+            assertEquals(List.of(1), snapshot.path(1));
+            assertEquals(List.of(1, 0), snapshot.path(2));
+            assertFalse(snapshot.hidePositions().contains(optional.offset()));
+            assertEquals(snapshot, ControllerRenderSnapshotCodec.decode(ControllerRenderSnapshotCodec.encode(snapshot)));
         }
     }
 

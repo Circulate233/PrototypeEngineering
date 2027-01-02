@@ -135,13 +135,15 @@ public final class ControllerRenderSnapshotCodec {
             ResourceLocation structure = bool(in) ? id(in) : null;
             int nodes = count(in, MachineRenderSnapshot.MAX_OCCURRENCES, 19);
             var occurrences = new ObjectArrayList<MachineRenderSnapshot.Occurrence>(nodes);
-            var childCounts = new int[nodes];
+            var lastEdge = new int[nodes];
             var positions = new ObjectLinkedOpenHashSet<BlockPos>();
             int memberships = 0;
             for (int i = 0; i < nodes; i++) {
                 int parent = in.readInt(), edge = in.readInt();
-                if (i == 0 ? parent != -1 || edge != -1 : parent < 0 || parent >= i || edge != childCounts[parent]++)
+                if (i == 0 ? parent != -1 || edge != -1 : parent < 0 || parent >= i || edge <= lastEdge[parent])
                     throw new IllegalArgumentException("Invalid accepted occurrence parent/child edge");
+                lastEdge[i] = -1;
+                if (i != 0) lastEdge[parent] = edge;
                 var nodeId = id(in);
                 var origin = position(in);
                 int repetitions = in.readInt();

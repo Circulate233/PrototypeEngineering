@@ -11,17 +11,24 @@ import com.circulation.prototype_eng.api.client.structure.StructurePreviews;
 import com.circulation.prototype_eng.api.client.structure.StructureProjectionOptions;
 import com.circulation.prototype_eng.api.machine.MachineType;
 import com.circulation.prototype_eng.api.structure.StructureAnchorRotation;
+import com.circulation.prototype_eng.api.structure.StructureCatalog;
 import com.circulation.prototype_eng.api.structure.StructureCatalogView;
 import com.circulation.prototype_eng.api.structure.StructureConstructionRegistry;
+import com.circulation.prototype_eng.api.structure.StructureDefinition;
+import com.circulation.prototype_eng.api.structure.StructureDefinitions;
 import com.circulation.prototype_eng.api.structure.StructureDisplay;
+import com.circulation.prototype_eng.api.structure.StructurePattern;
+import com.circulation.prototype_eng.api.structure.StructurePredicates;
 import com.circulation.prototype_eng.api.structure.StructurePreviewProvider;
 import com.circulation.prototype_eng.localization.StructurePreviewText;
 import com.circulation.prototype_eng.localization.StructureToolText;
 import com.circulation.prototype_eng.structure.tool.BuilderState;
+import com.circulation.prototype_eng.structure.tool.BuilderDefaults;
 import com.circulation.prototype_eng.structure.tool.StructureBuildPlan;
 import com.circulation.prototype_eng.util.BlockPos2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import net.minecraft.block.BlockStairs;
 import net.minecraft.init.Blocks;
@@ -168,6 +175,66 @@ class StructurePreviewInteractionTest {
             f.catalog.install(view(f.session, 1));
             assertTrue(f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).displayOptions().isEmpty());
             assertTrue(f.service.configuration(ROOT, new StructurePreviewSettings(BlockOrientation.NORTH_UP)).cellOptions().isEmpty());
+        }
+    }
+
+    @Test
+    void branchChoicesFollowPathsAcrossSharedPreviewsAndConstructionWithoutChangingSliceLengths() {
+        var north = BlockOrientation.NORTH_UP;
+        var empty = new StructurePattern(BlockPos2ObjectMap.emptyMap());
+        var block = new StructurePattern(new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, StructurePredicates.all(List.of()))));
+        var end = StructureDefinitions.template(new ResourceLocation("test:cap"), north, BlockPos.ORIGIN.up(), false,
+            block, List.of(), List.of());
+        var column = StructureDefinitions.slice(CHILD, north, BlockPos.ORIGIN.up(), false, block, 0, 3,
+            BlockPos.ORIGIN.up(), List.of(), List.of(StructureDefinitions.optional(end)));
+        var left = StructureDefinitions.template(new ResourceLocation("test:left"), north, BlockPos.ORIGIN.west(), false,
+            empty, List.of(), List.of(StructureDefinitions.optional(column)));
+        var right = StructureDefinitions.template(new ResourceLocation("test:right"), north, BlockPos.ORIGIN.east(), false,
+            empty, List.of(), List.of(column));
+        var root = StructureDefinitions.template(ROOT, north, BlockPos.ORIGIN, false, empty, List.of(),
+            List.of(StructureDefinitions.optional(left), right));
+        var catalog = new StructureCatalog(List.of(new StructureDefinition(root),
+            new StructureDefinition(column, null, new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, A))),
+            new StructureDefinition(end, null, new BlockPos2ObjectMap<>(Map.of(BlockPos.ORIGIN, B)))));
+        var generation = StructureCatalogView.capture(catalog, UUID.randomUUID(), 1);
+        var arm = StructurePreviewPath.ROOT.child(0);
+        var optional = arm.child(0);
+        var required = StructurePreviewPath.ROOT.child(1).child(0);
+        try (var service = new StructurePreviews(ClientStructureCatalog.local(generation))) {
+            var builder = new StructurePreviewView(service, ROOT, new StructurePreviewSettings(north));
+            var jei = new StructurePreviewView(service, ROOT, new StructurePreviewSettings(BlockOrientation.EAST_UP));
+            builder.shareConfiguration();
+            jei.shareConfiguration();
+            builder.advance(1000);
+            assertFalse(builder.branch(builder.token(), StructurePreviewPath.ROOT, false));
+            assertFalse(builder.branch(builder.token(), required, false));
+            assertEquals(2, builder.model().cells().size(), "A zero-length slice retains its end cap");
+            assertTrue(builder.slices(builder.token(), optional, 3));
+            builder.advance(1000);
+            var stale = builder.token();
+            assertTrue(builder.branch(stale, optional.child(0), false));
+            builder.advance(1000);
+            assertFalse(builder.branch(stale, arm, false));
+            assertTrue(builder.branch(builder.token(), arm, false));
+            builder.advance(1000);
+            jei.advance(1000);
+            assertFalse(builder.slices(builder.token(), optional, 1));
+            assertEquals(1, jei.model().cells().size());
+            assertEquals(required.child(0), jei.model().cells().getFirst().occurrence());
+            var request = builderMaterials(service, ROOT, BlockOrientation.EAST_UP);
+            assertEquals(1, request.slices().size());
+            var forged = new Object2IntOpenHashMap<>(request.slices());
+            forged.put(BuilderState.sliceKey(required), BuilderDefaults.DISABLED_BRANCH);
+            forged.put("0", BuilderDefaults.DISABLED_BRANCH);
+            var plan = StructureBuildPlan.expand(generation, ROOT, BlockOrientation.EAST_UP, forged);
+            assertEquals(jei.model().cells().getFirst().position(), plan.cells().getFirst().position());
+            assertEquals(1, plan.cells().size());
+            assertTrue(builder.branch(builder.token(), arm, true));
+            jei.advance(1000);
+            assertEquals(4, jei.model().cells().size());
+            assertEquals(3, jei.settings().sliceCounts().getInt(optional));
+            assertTrue(jei.settings().disabledBranches().contains(optional.child(0)));
+            assertEquals(BuilderState.optionKey(A.options().getFirst()), builderMaterials(service, ROOT, north).materials().get(A.key()));
         }
     }
 
